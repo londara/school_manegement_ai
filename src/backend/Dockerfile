@@ -14,6 +14,10 @@ RUN --mount=type=cache,target=/root/.m2 bash mvnw -B -ntp -q -DskipTests package
  && java -Djarmode=tools -jar target/school-management-backend-*.jar extract --layers --launcher --destination /layers
 
 FROM eclipse-temurin:25-jre-noble
+# Security fixes Ubuntu published after the base image was built (Trivy blocks fixable HIGH / CRITICAL, ADR-008 #3)
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
 WORKDIR /app
 # Layers from least to most often changed, for small image updates.
