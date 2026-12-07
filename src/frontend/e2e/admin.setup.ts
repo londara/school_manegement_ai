@@ -14,7 +14,7 @@ setup("super admin: first login, locations, school, two directors", async ({ pag
 
   // 2. Import one district and one commune (the seed has provinces only)
   await page.goto("/settings/locations");
-  await page.locator("#csv").setInputFiles({
+  await page.locator("#csv:visible").setInputFiles({
     name: "gazetteer.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(
@@ -29,7 +29,7 @@ setup("super admin: first login, locations, school, two directors", async ({ pag
   // 3. Create a school
   const schoolName = `វិទ្យាល័យសាកល្បង ${Date.now()}`;
   await page.goto("/schools/new");
-  await page.locator("#nameKh").fill(schoolName);
+  await page.locator("#nameKh:visible").fill(schoolName);
   await choose(page, "provinceId", "ភ្នំពេញ");
   await choose(page, "districtId", "ខណ្ឌដូនពេញ");
   await page.getByRole("checkbox", { name: "មធ្យមសិក្សាទុតិយភូមិ" }).check();
@@ -43,8 +43,8 @@ setup("super admin: first login, locations, school, two directors", async ({ pag
     const username = `e2e.director.${project}.${Date.now()}`;
     const displayName = `នាយក ${project}`;
     await page.goto("/users/new");
-    await page.locator("#username").fill(username);
-    await page.locator("#displayName").fill(displayName);
+    await page.locator("#username:visible").fill(username);
+    await page.locator("#displayName:visible").fill(displayName);
     await choose(page, "roleCode", "នាយកសាលា");
     await choose(page, "schoolId", new RegExp(schoolName));
     await page.getByRole("button", { name: km.common.create, exact: true }).click();

@@ -22,7 +22,7 @@ test.describe("login flows", () => {
     await login(page, `nobody.${Date.now()}`, "Wrong-password-1");
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page).toHaveURL(/\/login/);
-    await expect(page.locator("#password")).toHaveValue("");
+    await expect(page.locator("#password:visible")).toHaveValue("");
   });
 
   test("E2E 3: new director: temporary password → forced change → director menu", async ({ page }) => {
@@ -31,8 +31,10 @@ test.describe("login flows", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText(director.displayName);
 
     await openMenu(page, "km");
-    await expect(page.getByRole("link", { name: km.nav.users, exact: true })).toBeVisible();
-    // Role-based menu: system screens are not offered to a director
+    // the sidebar menu (the home page also shows the same items as quick-link cards)
+    const menu = page.locator('[data-sidebar="menu-button"]:visible');
+    await expect(menu.filter({ hasText: km.nav.users })).toHaveCount(1);
+    // Role-based menu: system screens are not offered to a director (neither in the menu nor as quick links)
     await expect(page.getByRole("link", { name: km.nav.roles })).toHaveCount(0);
     await expect(page.getByRole("link", { name: km.nav.locations })).toHaveCount(0);
   });
@@ -40,9 +42,9 @@ test.describe("login flows", () => {
   test("E2E 4: pages need a session; after login the user returns to the page they asked for", async ({ page }) => {
     await page.goto("/users");
     await expect(page).toHaveURL(/\/login\?next=%2Fusers$/);
-    await page.locator("#username").fill(director.username);
-    await page.locator("#password").fill(password);
-    await page.locator('form button[type="submit"]').click();
+    await page.locator("#username:visible").fill(director.username);
+    await page.locator("#password:visible").fill(password);
+    await page.locator('form button[type="submit"]:visible').click();
     await expect(page).toHaveURL(/\/users$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(km.users.title);
   });

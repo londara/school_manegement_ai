@@ -33,7 +33,7 @@ test("E2E 6: director imports 300 students into 7A; the homeroom teacher sees th
   await login(page, `syn.s${school}.director`, password);
   await expect(page).toHaveURL(/\/$/);
   await page.goto("/students/import");
-  await page.locator("#import-file").setInputFiles({
+  await page.locator("#import-file:visible").setInputFiles({
     name: "students.xlsx",
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: xlsx(rows),

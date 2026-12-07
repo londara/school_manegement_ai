@@ -36,21 +36,25 @@ export function newPassword(): string {
   return `E2e-${crypto.randomUUID()}`;
 }
 
-/** Fills the login form (the page language is whatever the device remembers). */
+/**
+ * Fills the login form (the page language is whatever the device remembers).
+ * Selectors use :visible — Next.js 16 keeps recently left pages alive but hidden (e.g. /login after logging in),
+ * so the same id or a second submit button can be in the DOM.
+ */
 export async function login(page: Page, username: string, password: string) {
   await page.goto("/login");
-  await page.locator("#username").fill(username);
-  await page.locator("#password").fill(password);
-  await page.locator('form button[type="submit"]').click();
+  await page.locator("#username:visible").fill(username);
+  await page.locator("#password:visible").fill(password);
+  await page.locator('form button[type="submit"]:visible').click();
 }
 
 /** Completes the forced first-login password change and lands on the home page. */
 export async function changePassword(page: Page, current: string, next: string) {
   await expect(page).toHaveURL(/\/change-password$/);
-  await page.locator("#currentPassword").fill(current);
-  await page.locator("#newPassword").fill(next);
-  await page.locator("#confirmPassword").fill(next);
-  await page.locator('form button[type="submit"]').click();
+  await page.locator("#currentPassword:visible").fill(current);
+  await page.locator("#newPassword:visible").fill(next);
+  await page.locator("#confirmPassword:visible").fill(next);
+  await page.locator('form button[type="submit"]:visible').click();
   await expect(page).toHaveURL(/\/$/);
 }
 
@@ -62,6 +66,6 @@ export async function openMenu(page: Page, lang: Lang) {
 
 /** Picks an option of a Radix select by the trigger's id. */
 export async function choose(page: Page, triggerId: string, option: string | RegExp) {
-  await page.locator(`#${triggerId}`).click();
+  await page.locator(`#${triggerId}:visible`).click();
   await page.getByRole("option", { name: option }).click();
 }

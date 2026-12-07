@@ -41,6 +41,8 @@ export function LoginForm() {
   const login = useMutation({
     mutationFn: (values: Values) => api<Me>("/api/v1/auth/login", { method: "POST", body: values }),
     onSuccess: (me) => {
+      // Next.js keeps this page alive (hidden) after leaving it: do not keep the typed password around
+      form.reset();
       client.setQueryData(ME_KEY, me);
       setLocale(me.preferredLanguage);
       if (me.mustChangePassword) {
