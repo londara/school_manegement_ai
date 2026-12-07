@@ -98,7 +98,10 @@ values (${lit(year)}, date ${lit(start)}, date ${lit(end)})
 on conflict (name) do nothing;
 
 update academic_years set is_current = true
-where name = ${lit(year)} and not exists (select 1 from academic_years where is_current);`;
+where name = ${lit(year)} and not exists (select 1 from academic_years where is_current);
+
+-- the year's attendance partitions (V68); safe to run again
+select ensure_attendance_partitions(id) from academic_years where name = ${lit(year)};`;
 }
 
 const num = (v) => (v === null || v === undefined ? "null::int" : String(Number(v)));

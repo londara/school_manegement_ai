@@ -32,7 +32,10 @@ export default function NewUserPage() {
   const client = useQueryClient();
   const { data: me } = useMe();
   const roles = useRoles();
-  const [role, setRole] = useState<RoleValue>({ roleCode: "", schoolId: callerSchool(me) });
+  // null until the user touches the role: the default school then follows /me even if it loads after the first
+  // render (a useState initial value is computed only once)
+  const [chosenRole, setRole] = useState<RoleValue | null>(null);
+  const role: RoleValue = chosenRole ?? { roleCode: "", schoolId: callerSchool(me) };
   const [roleTouched, setRoleTouched] = useState(false);
   const [created, setCreated] = useState<WithPassword | null>(null);
 

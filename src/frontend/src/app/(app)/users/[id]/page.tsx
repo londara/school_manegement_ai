@@ -36,7 +36,7 @@ import { useAppLocale } from "@/hooks/use-me";
 import { nameOf } from "@/hooks/use-reference";
 import { api, ApiError } from "@/lib/api";
 import { applyServerErrors, errorText, toastError } from "@/lib/errors";
-import { changed, clean } from "@/lib/form-values";
+import { changed, clean, textPatch } from "@/lib/form-values";
 import { formatDate, formatNumber } from "@/lib/khmer";
 import { PHONE_PATTERN } from "@/lib/rules";
 import type { UserDetail, WithPassword } from "@/lib/types";
@@ -61,7 +61,8 @@ function ProfileCard({ user }: { user: UserDetail }) {
   const save = useMutation({
     mutationFn: (v: Values) => {
       const patch = changed(
-        { displayName: v.displayName.trim(), phone: clean(v.phone), email: clean(v.email) },
+        // textPatch: an emptied phone / email is sent as "" so the server clears it
+        { displayName: v.displayName.trim(), phone: textPatch(v.phone, user.phone), email: textPatch(v.email, user.email) },
         { displayName: user.displayName, phone: user.phone ?? undefined, email: user.email ?? undefined },
       );
       return api<UserDetail>(`/api/v1/users/${user.id}`, {

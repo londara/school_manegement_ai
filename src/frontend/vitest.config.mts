@@ -13,9 +13,11 @@ export default defineConfig({
     css: false,
     coverage: {
       provider: "v8",
-      include: ["src/lib/**", "src/hooks/**", "src/components/app/**", "src/app/login/**",
-        "src/components/academic/**", "src/components/people/**", "src/components/classes/**"],
-      exclude: ["src/lib/types.ts", "**/*.test.*", "**/fixtures.ts", "**/test-fixtures.ts"],
+      // RA-2-02: by pattern, so every new page and component is measured from its first file. Not counted:
+      // shadcn/ui building blocks (generated), layouts, types and test data.
+      include: ["src/lib/**", "src/hooks/**", "src/components/**", "src/app/**"],
+      exclude: ["src/components/ui/**", "src/app/**/layout.tsx", "src/lib/types.ts",
+        "**/*.test.*", "**/fixtures.ts", "**/test-fixtures.ts", "src/test/**"],
       reporter: ["text-summary", "html"],
       // TEST-PLAN §3–4: raised in Sprint 2 to the plan target (80 % lines / 70 % branches). CI fails below.
       thresholds: { lines: 80, statements: 80, branches: 70, functions: 70 },

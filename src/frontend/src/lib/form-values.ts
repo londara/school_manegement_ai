@@ -16,3 +16,14 @@ export function changed<T extends Record<string, unknown>>(next: T, original: Pa
   }
   return out;
 }
+
+/**
+ * PATCH value for an optional text field that may be cleared: the new text, {@code ""} when the user emptied a
+ * field that had a value (the server turns blank into "no value"), or undefined when nothing changed.
+ */
+export function textPatch(next: string | undefined, original: string | null | undefined): string | undefined {
+  const value = clean(next);
+  const before = original ?? undefined;
+  if (value === before) return undefined;
+  return value ?? (before !== undefined ? "" : undefined);
+}

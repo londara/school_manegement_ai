@@ -43,7 +43,7 @@ public class MeController {
      */
     public record UpdateMeRequest(
             @Size(min = 1, max = 200) String displayName,
-            @Pattern(regexp = "^[+0-9 ]{6,20}$") String phone,
+            @Pattern(regexp = "^$|^[+0-9 ]{6,20}$") String phone,   // "" clears the phone
             @Email @Size(max = 150) String email,
             @Pattern(regexp = "^(km|en)$") String preferredLanguage) {
     }

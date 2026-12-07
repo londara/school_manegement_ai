@@ -16,15 +16,17 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAppLocale } from "@/hooks/use-me";
+import { useAppLocale, useMe } from "@/hooks/use-me";
 import { useDebounced, usePaged } from "@/hooks/use-reference";
 import { errorText } from "@/lib/errors";
 import { formatNumber, toWesternDigits } from "@/lib/khmer";
+import { can } from "@/lib/menu";
 import type { UserRow } from "@/lib/types";
 
 export default function UsersPage() {
   const t = useTranslations();
   const locale = useAppLocale();
+  const { data: me } = useMe();
   const router = useRouter();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState(ALL);
@@ -39,7 +41,9 @@ export default function UsersPage() {
     <>
       <PageHeader
         title={t("users.title")}
-        actions={<Button asChild><Link href="/users/new"><Plus />{t("users.new")}</Link></Button>}
+        actions={can(me, "USER_MANAGE") && (
+          <Button asChild><Link href="/users/new"><Plus />{t("users.new")}</Link></Button>
+        )}
       />
       <div className="grid gap-2 sm:flex">
         <div className="relative sm:w-72">

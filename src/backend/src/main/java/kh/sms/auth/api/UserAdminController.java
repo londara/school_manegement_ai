@@ -92,7 +92,7 @@ public class UserAdminController {
     public record UpdateUserRequest(
             @NotNull Integer version,
             @Size(min = 1, max = 200) String displayName,
-            @Pattern(regexp = "^[+0-9 ]{6,20}$") String phone,
+            @Pattern(regexp = "^$|^[+0-9 ]{6,20}$") String phone,   // "" clears the phone
             @Email @Size(max = 150) String email,
             Boolean isActive) {
     }

@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ME_KEY, useAppLocale, useMe } from "@/hooks/use-me";
 import { api } from "@/lib/api";
 import { applyServerErrors, errorText, toastError } from "@/lib/errors";
-import { changed, clean } from "@/lib/form-values";
+import { changed, clean, textPatch } from "@/lib/form-values";
 import { formatDate } from "@/lib/khmer";
 import { setLocale } from "@/lib/locale-store";
 import { PHONE_PATTERN } from "@/lib/rules";
@@ -54,7 +54,9 @@ function ProfileForm({ me }: { me: Me }) {
       api<Me>("/api/v1/me", {
         method: "PATCH",
         body: changed(
-          { displayName: v.displayName.trim(), phone: clean(v.phone), email: clean(v.email), preferredLanguage: v.preferredLanguage },
+          // textPatch: an emptied phone / email is sent as "" so the server clears it
+          { displayName: v.displayName.trim(), phone: textPatch(v.phone, me.phone), email: textPatch(v.email, me.email),
+            preferredLanguage: v.preferredLanguage },
           { displayName: me.displayName, phone: me.phone ?? undefined, email: me.email ?? undefined, preferredLanguage: me.preferredLanguage },
         ),
       }),

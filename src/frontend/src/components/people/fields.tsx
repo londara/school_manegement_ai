@@ -7,7 +7,6 @@ import type { FieldError as HookFieldError } from "react-hook-form";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { clean } from "@/lib/form-values";
 import { formatNumber, type Locale } from "@/lib/khmer";
 import type { Position, Relationship } from "@/lib/types";
 
@@ -36,16 +35,8 @@ export function formatDay(value: string | null | undefined, locale: Locale): str
   return m ? formatNumber(`${m[3]}/${m[2]}/${m[1]}`, locale) : "";
 }
 
-/**
- * PATCH value for a text field that may be cleared: the new text, {@code ""} when the user emptied a field
- * that had a value (the server turns blank into "no value"), or undefined when nothing changed.
- */
-export function textPatch(next: string | undefined, original: string | null | undefined): string | undefined {
-  const value = clean(next);
-  const before = original ?? undefined;
-  if (value === before) return undefined;
-  return value ?? (before !== undefined ? "" : undefined);
-}
+/** PATCH value for an optional text field that may be cleared (shared helper, see lib/form-values). */
+export { textPatch } from "@/lib/form-values";
 
 /** Labelled text input wired to react-hook-form ({@code ...form.register(name)} goes in the props). */
 export function TextField({ id, label, error, optional, hint, ...input }: {

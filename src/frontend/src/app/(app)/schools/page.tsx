@@ -59,10 +59,10 @@ export default function SchoolsPage() {
           <Input className="pl-8" placeholder={t("schools.searchPlaceholder")} value={q}
             onChange={(e) => setQ(e.target.value)} aria-label={t("common.search")} />
         </div>
-        <PlaceSelect places={provinces.data} value={provinceId} allowAll className="w-full sm:w-44"
+        <PlaceSelect places={provinces.data} value={provinceId} allowAll className="w-full sm:w-44" label={t("schools.province")}
           onChange={(v) => { setProvinceId(v); setDistrictId(undefined); }} />
         {provinceId && (
-          <PlaceSelect places={districts.data} value={districtId} allowAll className="w-full sm:w-44"
+          <PlaceSelect places={districts.data} value={districtId} allowAll className="w-full sm:w-44" label={t("schools.district")}
             onChange={setDistrictId} />
         )}
         <StatusFilter value={status} onChange={setStatus} />

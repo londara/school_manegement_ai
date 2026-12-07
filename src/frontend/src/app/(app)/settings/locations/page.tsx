@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAppLocale } from "@/hooks/use-me";
 import { useProvinces } from "@/hooks/use-reference";
 import { api } from "@/lib/api";
-import { toastError } from "@/lib/errors";
+import { errorText, toastError } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
 
 /** Larger files are refused before upload (the national gazetteer is well under this). */
@@ -94,6 +94,11 @@ export default function LocationsPage() {
           <TableBody>
             {provinces.isPending && (
               <TableRow><TableCell colSpan={3}><Skeleton className="h-5 w-full" /></TableCell></TableRow>
+            )}
+            {provinces.isError && (
+              <TableRow><TableCell colSpan={3} className="text-destructive py-8 text-center">
+                {errorText(provinces.error, t)}
+              </TableCell></TableRow>
             )}
             {provinces.data?.map((p) => (
               <TableRow key={p.id}>

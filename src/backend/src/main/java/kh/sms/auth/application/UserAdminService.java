@@ -305,8 +305,8 @@ public class UserAdminService {
         Map<String, Object> oldData = new LinkedHashMap<>();
         Map<String, Object> newData = new LinkedHashMap<>();
         String name = change("displayName", before.displayName(), displayName, oldData, newData);
-        String newPhone = change("phone", before.phone(), phone, oldData, newData);
-        String newEmail = change("email", before.email(), email, oldData, newData);
+        String newPhone = clearable("phone", before.phone(), phone, oldData, newData);
+        String newEmail = clearable("email", before.email(), email, oldData, newData);
         Boolean newActive = change("active", before.active(), active, oldData, newData);
         int updated = jdbc.sql("""
                         update users set display_name = ?, phone = ?, email = ?, is_active = ?, version = version + 1,
@@ -554,6 +554,20 @@ public class UserAdminService {
 
     private static boolean isLocked(java.sql.Timestamp lockedUntil, Instant now) {
         return lockedUntil != null && lockedUntil.toInstant().isAfter(now);
+    }
+
+    /** Like {@link #change} for an optional text: blank ("") clears it (stored as null). */
+    private static String clearable(String field, String before, String requested, Map<String, Object> oldData,
+            Map<String, Object> newData) {
+        if (requested != null && requested.isBlank()) {
+            if (before == null) {
+                return null;
+            }
+            oldData.put(field, "phone".equals(field) ? PiiMask.maskPhone(before) : before);
+            newData.put(field, null);
+            return null;
+        }
+        return change(field, before, requested, oldData, newData);
     }
 
     private static <T> T change(String field, T before, T requested, Map<String, Object> oldData,

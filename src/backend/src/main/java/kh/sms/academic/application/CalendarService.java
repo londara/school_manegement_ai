@@ -8,6 +8,7 @@ import java.util.Map;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.shared.cache.CacheSpec;
+import kh.sms.shared.db.DatabaseKind;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -133,19 +134,22 @@ public class CalendarService {
     private final JdbcClient jdbc;
     private final AccessGuard guard;
     private final AuditService audit;
+    private final DatabaseKind database;
 
     /**
      * 생성자.
      * Creates the service.
      *
-     * @param jdbc  JDBC client
-     * @param guard access guard
-     * @param audit audit log
+     * @param jdbc     JDBC client
+     * @param guard    access guard
+     * @param audit    audit log
+     * @param database database kind (partitions exist on PostgreSQL only)
      */
-    public CalendarService(JdbcClient jdbc, AccessGuard guard, AuditService audit) {
+    public CalendarService(JdbcClient jdbc, AccessGuard guard, AuditService audit, DatabaseKind database) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.audit = audit;
+        this.database = database;
     }
 
     /**
@@ -207,6 +211,10 @@ public class CalendarService {
         jdbc.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)")
                 .param(name).param(start).param(end).update(keys, "id");
         long id = keys.getKeyAs(Number.class).longValue();
+        if (database.postgres()) {
+            // the year's attendance partitions (V68, NFR-SCALE-04); owner-rights function, no DDL for the app role
+            jdbc.sql("select ensure_attendance_partitions(?)").param(id).query((rs, n) -> 1).list();
+        }
         audit.record(AuditEntry.of("INSERT", "academic_years", id, null, null,
                 values("name", name, "startDate", start.toString(), "endDate", end.toString())));
         return year(id);

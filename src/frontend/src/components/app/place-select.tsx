@@ -13,8 +13,10 @@ export const ALL = "all";
  * Select for provinces, districts or communes. With {@code allowAll} the first item means "no filter"
  * and is reported as {@code undefined}.
  */
-export function PlaceSelect({ id, places, value, onChange, disabled, allowAll, invalid, className }: {
+export function PlaceSelect({ id, places, value, onChange, disabled, allowAll, invalid, className, label }: {
   id?: string;
+  /** Accessible name when there is no visible <label htmlFor> (e.g. filter bars; WCAG 4.1.2). */
+  label?: string;
   places: Place[] | undefined;
   value: string | undefined;
   onChange: (value: string | undefined) => void;
@@ -32,7 +34,7 @@ export function PlaceSelect({ id, places, value, onChange, disabled, allowAll, i
       onValueChange={(v) => onChange(v === ALL ? undefined : v)}
       disabled={disabled || !places}
     >
-      <SelectTrigger id={id} className={className ?? "w-full"} aria-invalid={invalid}>
+      <SelectTrigger id={id} className={className ?? "w-full"} aria-invalid={invalid} aria-label={label}>
         <SelectValue placeholder={ts("choose")} />
       </SelectTrigger>
       <SelectContent>

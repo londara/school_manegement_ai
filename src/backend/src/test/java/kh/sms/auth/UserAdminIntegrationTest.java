@@ -289,6 +289,15 @@ class UserAdminIntegrationTest {
         assertThat(jdbc.sql("select cast(new_data as varchar) from audit_logs where table_name = 'users' "
                         + "and record_id = ? and action = 'UPDATE'").param(teacher).query(String.class).single())
                 .contains("099 *** 777").doesNotContain("888");
+        // an emptied phone / email clears it ("" = no value; null = keep)
+        mvc.perform(patch("/api/v1/users/" + teacher).with(csrf()).cookie(director)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"version\":1,\"phone\":\"\",\"email\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").doesNotExist())
+                .andExpect(jsonPath("$.email").doesNotExist());
+        assertThat(jdbc.sql("select count(*) from users where id = ? and phone is null and email is null")
+                .param(teacher).query(Integer.class).single()).isEqualTo(1);
     }
 
     @Test

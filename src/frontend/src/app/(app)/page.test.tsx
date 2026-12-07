@@ -1,0 +1,72 @@
+// req: S1-T14, FR-AUTH-008 (home shows the user's roles and their menu as quick links)
+import { screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { json, renderWithProviders, routeFetch } from "@/test/render";
+import type { Me } from "@/lib/types";
+import { meWith } from "./fixtures";
+import HomePage from "./page";
+
+const TEACHER: Me = meWith(["ATTENDANCE_TAKE", "SCORE_ENTER"], [
+  { code: "TEACHER", nameKh: "គ្រូ", nameEn: "Teacher", scopeType: "SCHOOL", scopeId: "15" },
+  { code: "PARENT", nameKh: "អាណាព្យាបាល", nameEn: "Parent", scopeType: "SELF", scopeId: null },
+]);
+
+const quickLinks = () => screen.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+
+describe("Home page", () => {
+  it("renders nothing until /me is loaded", async () => {
+    let answer: (r: Response) => void = () => {};
+    routeFetch([["GET", "/api/v1/me", () => new Promise<Response>((r) => { answer = r; }) as unknown as Response]]);
+    renderWithProviders(<HomePage />);
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    answer(json(200, TEACHER));
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome, Admin" })).toBeInTheDocument();
+  });
+
+  it("shows each role with its scope, and the user's menu as quick links (later sprints marked)", async () => {
+    routeFetch([["GET", "/api/v1/me", () => json(200, TEACHER)]]);
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("Teacher")).toBeInTheDocument();
+    expect(screen.getByText("· School 15")).toBeInTheDocument();
+    expect(screen.getByText("Parent")).toBeInTheDocument();
+    expect(screen.getByText("· Own data")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Quick links" })).toBeInTheDocument();
+    expect(quickLinks()).toEqual([
+      [expect.stringContaining("My classes"), "/teaching"],
+      [expect.stringContaining("Today"), "/soon/today"],
+      [expect.stringContaining("Attendance"), "/soon/attendance"],
+      [expect.stringContaining("Scores"), "/soon/scores"],
+      [expect.stringContaining("My children"), "/soon/my-children"],
+      [expect.stringContaining("Announcements"), "/soon/announcements"],
+    ]);
+    // "home" itself is not a quick link; screens of later sprints say when they come
+    expect(screen.getByRole("link", { name: /Today/ })).toHaveTextContent("Coming soon · Sprint 3");
+    expect(screen.getByRole("link", { name: /My classes/ })).not.toHaveTextContent("Coming soon");
+  });
+
+  it("shows admin quick links only to admins", async () => {
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["USER_MANAGE", "STUDENT_EDIT", "STAFF_MANAGE"]))]]);
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByRole("link", { name: /Users/ })).toHaveAttribute("href", "/users");
+    expect(screen.getByRole("link", { name: /Students/ })).toHaveAttribute("href", "/students");
+    expect(screen.getByRole("link", { name: /Staff/ })).toHaveAttribute("href", "/staff");
+    expect(screen.queryByRole("link", { name: /Locations/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /My classes/ })).not.toBeInTheDocument();
+  });
+
+  it("tells a user without roles to ask the school admin", async () => {
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith([], []))]]);
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("You have no role yet. Please ask your school admin.")).toBeInTheDocument();
+    // only "Announcements" (open to all) remains
+    expect(quickLinks()).toEqual([[expect.stringContaining("Announcements"), "/soon/announcements"]]);
+  });
+
+  it("uses Khmer role names and Khmer digits in Khmer", async () => {
+    routeFetch([["GET", "/api/v1/me", () => json(200, TEACHER)]]);
+    renderWithProviders(<HomePage />, "km");
+    expect(await screen.findByText("គ្រូ")).toBeInTheDocument();
+    expect(screen.getByText("· សាលា ១៥")).toBeInTheDocument();
+    expect(screen.getAllByText(/ដំណាក់កាល ៣/).length).toBeGreaterThan(0);
+  });
+});

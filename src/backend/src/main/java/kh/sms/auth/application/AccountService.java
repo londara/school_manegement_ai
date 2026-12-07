@@ -81,7 +81,9 @@ public class AccountService {
             String preferredLanguage) {
         Account a = get(userId);
         accounts.updateProfile(userId, displayName != null ? displayName : a.displayName(),
-                phone != null ? phone : a.phone(), email != null ? email : a.email(),
+                // blank ("") clears an optional field; null keeps it
+                phone != null ? (phone.isBlank() ? null : phone) : a.phone(),
+                email != null ? (email.isBlank() ? null : email) : a.email(),
                 preferredLanguage != null ? preferredLanguage : a.preferredLanguage());
         return get(userId);
     }

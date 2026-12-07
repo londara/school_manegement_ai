@@ -34,7 +34,7 @@ export default function ChangePasswordPage() {
 
   const schema = z
     .object({
-      currentPassword: z.string().min(1, t("currentPassword")),
+      currentPassword: z.string().min(1, tc("common.required")),
       newPassword: z.string().min(PASSWORD_MIN, rule),
       confirmPassword: z.string(),
     })
