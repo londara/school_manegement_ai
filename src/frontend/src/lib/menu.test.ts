@@ -1,0 +1,46 @@
+// req: FR-AUTH-008 (role-based menus)
+import { describe, expect, it } from "vitest";
+import { can, menuFor } from "./menu";
+import type { Me } from "./types";
+
+function user(permissions: string[], roles: string[] = []): Me {
+  return {
+    id: "1", username: "u", displayName: "U", phone: null, email: null, preferredLanguage: "km",
+    mustChangePassword: false, permissions,
+    roles: roles.map((code) => ({ code, nameKh: code, nameEn: code, scopeType: "SCHOOL", scopeId: "1" })),
+  };
+}
+
+const keys = (me: Me) => menuFor(me).flatMap((g) => g.items.map((i) => i.key));
+
+describe("menuFor", () => {
+  it("gives a teacher the short teaching menu first", () => {
+    const groups = menuFor(user(["ATTENDANCE_TAKE", "SCORE_ENTER"], ["TEACHER"]));
+    expect(groups.map((g) => g.key)).toEqual(["main", "teaching", "offices"]);
+    expect(groups[1].items.map((i) => i.key)).toEqual(["myClasses", "today", "attendance", "scores"]);
+  });
+
+  it("shows admin screens only with the right permissions", () => {
+    expect(keys(user(["USER_MANAGE"]))).toContain("users");
+    expect(keys(user(["USER_MANAGE"]))).not.toContain("roles");
+    expect(keys(user(["SYSTEM_ADMIN", "SCHOOL_MANAGE"]))).toEqual(
+      expect.arrayContaining(["schools", "roles", "locations"]));
+  });
+
+  it("gives parents and students their own menu by role", () => {
+    expect(keys(user([], ["PARENT"]))).toContain("myChildren");
+    expect(keys(user([], ["STUDENT"]))).toContain("myResults");
+    expect(keys(user([], ["STUDENT"]))).not.toContain("myChildren");
+  });
+
+  it("drops empty groups and marks later screens with their sprint", () => {
+    const groups = menuFor(user([]));
+    expect(groups.map((g) => g.key)).toEqual(["main", "offices"]);
+    expect(groups[1].items[0]).toMatchObject({ key: "announcements", sprint: 6 });
+  });
+
+  it("can() is false without a user", () => {
+    expect(can(undefined, "USER_MANAGE")).toBe(false);
+    expect(can(user(["USER_MANAGE"]), "USER_MANAGE")).toBe(true);
+  });
+});

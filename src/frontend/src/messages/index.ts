@@ -1,0 +1,15 @@
+// req: NFR-USE-01 (Khmer first, English second) — one file per screen area so areas can grow independently.
+import enBase from "./en.json";
+import enAcademic from "./en/academic.json";
+import enClasses from "./en/classes.json";
+import enPeople from "./en/people.json";
+import kmBase from "./km.json";
+import kmAcademic from "./km/academic.json";
+import kmClasses from "./km/classes.json";
+import kmPeople from "./km/people.json";
+
+/** All messages per language: the base file plus the Sprint 2 area files (academic, people, classes). */
+export const MESSAGES = {
+  km: { ...kmBase, ...kmAcademic, ...kmPeople, ...kmClasses },
+  en: { ...enBase, ...enAcademic, ...enPeople, ...enClasses },
+};

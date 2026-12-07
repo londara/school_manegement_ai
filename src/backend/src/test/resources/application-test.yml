@@ -1,0 +1,44 @@
+# req: CONST-TECH-04, TEST-PLAN §1–2 — unit / integration tests on the H2 in-memory database.
+# PostgreSQL-only features are tested separately on the local "sms_test" database (tag "postgres", no Docker).
+spring:
+  datasource:
+    url: jdbc:h2:mem:sms;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  flyway:
+    url: jdbc:h2:mem:sms;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    user: sa
+    password: ""
+    locations: classpath:db/h2,classpath:db/seed
+
+app:
+  redis:
+    enabled: false              # in-memory store and cache (tests never need Redis)
+  crypto:
+    local-key-file: target/test-column-key   # generated once per build folder
+  files:
+    local-dir: target/test-files
+    generate-if-missing: true
+  jobs:
+    enabled: false              # tests run jobs with JobWorker.runPending()
+  security:
+    jwt:
+      generate-if-missing: true
+    password:
+      memory-kb: 1024           # faster Argon2 for tests only
+      iterations: 1
+
+management:
+  server:
+    port: 0
+  health:
+    redis:
+      enabled: false
+  tracing:
+    sampling:
+      probability: 0.0
+
+logging:
+  structured:
+    format:
+      console: ""

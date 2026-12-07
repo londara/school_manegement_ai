@@ -1,0 +1,56 @@
+{
+  "uid": "sms-backend-overview",
+  "title": "School SMS - Backend overview",
+  "description": "req: S1-T16, NFR-OPS-MON, NFR-PERF-01..03 - request rate, errors, p95 latency, JVM and DB pool",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "30s",
+  "tags": ["school-sms", "backend"],
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Requests per second (by status)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (status) (rate(http_server_requests_seconds_count{app=\"school-management\"}[1m]))", "legendFormat": "{{status}}" }
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Error rate (5xx share)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 0.001 } ] } } },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{app=\"school-management\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{app=\"school-management\"}[5m])), 1e-9)", "legendFormat": "5xx share" }
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "p95 latency by endpoint (target: reads 200 ms, writes 300 ms)",
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le, method, uri) (rate(http_server_requests_seconds_bucket{app=\"school-management\"}[5m])))", "legendFormat": "{{method}} {{uri}}" }
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "JVM heap used",
+      "gridPos": { "x": 0, "y": 17, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        { "refId": "A", "expr": "sum by (instance) (jvm_memory_used_bytes{app=\"school-management\",area=\"heap\"})", "legendFormat": "{{instance}}" }
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "DB connection pool (active / pending)",
+      "gridPos": { "x": 12, "y": 17, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(hikaricp_connections_active{app=\"school-management\"})", "legendFormat": "active" },
+        { "refId": "B", "expr": "sum(hikaricp_connections_pending{app=\"school-management\"})", "legendFormat": "pending" }
+      ]
+    }
+  ]
+}

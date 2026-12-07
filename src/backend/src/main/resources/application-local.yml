@@ -1,0 +1,44 @@
+# req: S1-T03 — developer PC. Use together with api or worker, e.g. SPRING_PROFILES_ACTIVE=api,local
+# This PC has no Docker: PostgreSQL 18 and Redis are installed locally (see src/infra/local/windows/README.md).
+# Without PgBouncer the app connects directly to PostgreSQL on 5432.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/sms}
+  flyway:
+    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms}
+  data:
+    redis:
+      # Local: the Windows Redis service on this PC (version 3.0.504, PM decision 2026-12-03).
+      # Supports what Part B needs (counters, SET NX, Lua). It has NO Streams (Redis 5+) and NO ACL users
+      # (Redis 6+) — servers run Redis 8 (ADR-002). Password, if set on the service: REDIS_PASSWORD or
+      # config/application-local.yml (untracked).
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+app:
+  security:
+    jwt:
+      generate-if-missing: true   # developer PC only: throw-away signing key, logins end on restart
+  files:
+    generate-if-missing: true     # throw-away download-link key on a developer PC; files go to ~/.sms/files
+  crypto:
+    local-key-file: ~/.sms/column-key   # created once on this PC, outside the repository; servers use APP_CRYPTO_KEYS
+  jobs:
+    enabled: true                 # one process on a developer PC / CI runs the background jobs too (servers: worker pods)
+
+logging:
+  structured:
+    format:
+      console: ""            # readable text logs on a developer PC
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+
+# Swagger UI on this PC: http://localhost:8080/swagger-ui.html (JSON: /v3/api-docs)
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

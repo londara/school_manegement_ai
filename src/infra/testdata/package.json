@@ -1,0 +1,17 @@
+{
+  "name": "school-sms-testdata",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Synthetic schools and users for dev / staging / CI (S1-T18). Never for production.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "hash-wasm": "4.13.0"
+  }
+}

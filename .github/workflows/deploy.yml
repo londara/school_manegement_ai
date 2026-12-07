@@ -1,0 +1,114 @@
+# req: S1-T17 (merge to main deploys to dev), ADR-002, ADR-004, TEST-PLAN §5 (image scan), OWASP A08
+# Runs after CI passed on main: build images → scan → push → helm upgrade on the dev cluster.
+# The deploy step needs the GitHub environment "dev" with secret DEV_KUBECONFIG; until the data-center
+# cluster exists it is skipped with a notice (images are still built, scanned and pushed).
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  images:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+      id-token: write          # build provenance
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - name: school-sms-backend
+            context: src/backend
+          - name: school-sms-web
+            context: src/frontend
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: vars
+        run: |
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (load locally for the scan)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          load: true
+          tags: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}:${{ steps.vars.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Scan image (HIGH / CRITICAL block the push)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}:${{ steps.vars.outputs.tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Push with SBOM and provenance
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}:${{ steps.vars.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+
+  deploy-dev:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: cluster
+        env:
+          KUBECONFIG_DATA: ${{ secrets.DEV_KUBECONFIG }}
+        run: |
+          if [ -z "$KUBECONFIG_DATA" ]; then
+            echo "::notice::No DEV_KUBECONFIG secret yet (dev cluster not ready) — deploy skipped."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            umask 077
+            printf '%s' "$KUBECONFIG_DATA" > "$RUNNER_TEMP/kubeconfig"
+            echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: steps.cluster.outputs.ready == 'true'
+        with:
+          version: v4.3.2
+      - name: helm upgrade (rolls back by itself if pods do not become ready)
+        if: steps.cluster.outputs.ready == 'true'
+        run: |
+          helm upgrade --install school-sms src/infra/helm/school-sms \
+            --namespace sms-dev --create-namespace \
+            -f src/infra/helm/school-sms/values-dev.yaml \
+            --set global.registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
+            --set global.tag="${{ needs.images.outputs.tag }}" \
+            --rollback-on-failure --wait --timeout 10m

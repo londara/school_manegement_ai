@@ -1,0 +1,58 @@
+{{- /* req: RA-1-04, ADR-008 #8 — migrations run once per release, before new pods start.
+     Only this Job gets the owner password; api / worker pods run with Flyway off. */ -}}
+{{- if .Values.migrations.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "sms.fullname" . }}-migrate
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+    {{- include "sms.selector" (list . "migrate") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0                 # a failed migration must stop the release, not loop
+  activeDeadlineSeconds: {{ .Values.migrations.timeoutSeconds }}
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "sms.selector" (list . "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "sms.fullname" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurity | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "sms.image" (list . .Values.api.image) }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.containerSecurity | nindent 12 }}
+          env:
+            - { name: SPRING_PROFILES_ACTIVE, value: migrate }
+            - { name: JAVA_TOOL_OPTIONS, value: {{ .Values.api.javaOptions | quote }} }
+            - { name: DB_MIGRATION_URL, value: {{ .Values.config.DB_MIGRATION_URL | quote }} }
+            - { name: DB_OWNER_USER, value: {{ .Values.config.DB_OWNER_USER | quote }} }
+            - { name: DB_URL, value: {{ .Values.config.DB_MIGRATION_URL | quote }} }
+            - { name: DB_USER, value: {{ .Values.config.DB_OWNER_USER | quote }} }
+            - name: DB_OWNER_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: DB_OWNER_PASSWORD }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: DB_OWNER_PASSWORD }
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+{{- end }}

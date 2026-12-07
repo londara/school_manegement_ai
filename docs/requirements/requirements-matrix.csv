@@ -1,0 +1,127 @@
+req_id,type,area,title,priority,source,use_cases,api_refs,verification,status
+FR-AUTH-001,FR,AUTH,Login with username/phone + password; generic error,Must,BR-055,UC-001,API-AUTH-01,Integration;E2E,Approved
+FR-AUTH-002,FR,AUTH,Lock account 15 min after 5 wrong passwords,Must,BR-055,UC-001,API-AUTH-01,Integration,Approved
+FR-AUTH-003,FR,AUTH,Temporary password + forced change at first login,Must,BR-054,UC-001;UC-002,API-AUTH-05,E2E,Approved
+FR-AUTH-004,FR,AUTH,15-min access token; rotated 30-day refresh token with reuse detection,Must,API §3,UC-001,API-AUTH-02,Integration,Approved
+FR-AUTH-005,FR,AUTH,Logout / logout all / list and end device sessions,Must,API §9.1,UC-001,API-AUTH-03;API-AUTH-04;API-AUTH-10;API-AUTH-11,Integration,Approved
+FR-AUTH-006,FR,AUTH,Password reset by Telegram code (10 min; 5 tries; single use),Must,BR-058,UC-001,API-AUTH-06;API-AUTH-07,Integration,Approved
+FR-AUTH-007,FR,AUTH,School admin resets password / unlocks / logs out user,Must,BR-058,UC-001,API-USR-07;API-USR-08;API-USR-09,E2E,Approved
+FR-AUTH-008,FR,AUTH,Role-based menus (teacher phone-first),Must,Proposal §5.1,UC-001,API-AUTH-08,E2E,Approved
+FR-AUTH-009,FR,AUTH,Khmer (default) / English preference saved in profile,Must,API §2,UC-001,API-AUTH-09,E2E,Approved
+FR-ADM-001,FR,ADM,Super admin creates/edits schools and levels taught,Must,Proposal owner decision,UC-002,API-SCH-01..06,E2E,Approved
+FR-ADM-002,FR,ADM,Create users and give roles; scope must match role; no higher role,Must,BR-050;BR-052,UC-002,API-USR-01..06,Integration,Approved
+FR-ADM-003,FR,ADM,Change role permissions as data,Should,API-REF-06,UC-002,API-REF-04..06,Integration,Approved
+FR-ADM-004,FR,ADM,Staff records and school assignment history,Must,DB §4.5,UC-002,API-STF-01..07,E2E,Approved
+FR-ADM-005,FR,ADM,Academic years (one current); semesters; test periods,Must,BR-064,UC-002,API-CAL-01..05,Integration,Approved
+FR-ADM-006,FR,ADM,Subjects and curriculum rules per year/grade/track; copy to next year,Must,BR-030,UC-002;UC-005,API-CUR-01..05,Integration,Approved
+FR-ADM-007,FR,ADM,Mention bands per level/year covering 0-100% exactly,Must,BR-037,UC-002;UC-005,API-CUR-06,Unit,Approved
+FR-ADM-008,FR,ADM,Load gazetteer; fixed reference data,Must,DB §7,UC-002,API-LOC-01..04;API-REF-01..03,Integration,Approved
+FR-STU-001,FR,STU,Create/edit students; lifelong record identified by official student ID; duplicate warning,Must,BR-001;BR-003,UC-003,API-STU-03..05,Integration,Approved
+FR-STU-002,FR,STU,Link guardians; one main contact per student,Must,BR-005,UC-003,API-STU-06..10,Integration,Approved
+FR-STU-003,FR,STU,Excel import all-or-nothing with row error report,Must,API-STU-12,UC-003,API-STU-12;API-STU-13;API-JOB-03,Integration,Approved
+FR-STU-004,FR,STU,Sensitive fields only with sensitive-data permission,Must,BR-053,UC-003,API-STU-03,Integration;Security,Approved
+FR-STU-005,FR,STU,Search students by part of name (Khmer/Latin) or code,Must,API §5,UC-003,API-STU-01,Integration,Approved
+FR-STU-006,FR,STU,Student timeline Grade 1-12,Should,DB §4.13,UC-003;UC-007,API-STU-11,E2E,Approved
+FR-STU-007,FR,STU,Record/import prior education years,Should,BR-008,UC-003;UC-007,API-TRF-07;API-TRF-08,Integration,Approved
+FR-STU-008,FR,STU,Temporary ID (TMP-…) when no official ID yet; replaced later on same record,Must,BR-009,UC-003,API-STU-04;API-STU-05,Integration,Approved
+FR-CLS-001,FR,CLS,Create classes; name unique per school and year,Must,DB §4.8,UC-003,API-CLS-01..04,Integration,Approved
+FR-CLS-002,FR,CLS,Enroll; one ACTIVE class per student; move within school,Must,BR-002,UC-003,API-CLS-05..08,Integration,Approved
+FR-CLS-003,FR,CLS,Dropout with leave date and reason,Must,BR-004,UC-003,API-CLS-07,Integration,Approved
+FR-CLS-004,FR,CLS,One teacher per subject per class,Must,DB §4.8,UC-003,API-CLS-10;API-CLS-11,Integration,Approved
+FR-CLS-005,FR,CLS,Year-end results and promotion with preview; past years unchanged,Must,BR-006;BR-007,UC-003,API-CLS-09,Integration,Approved
+FR-CLS-006,FR,CLS,Teacher home: my classes and subjects,Must,API-CLS-12,UC-003;UC-004,API-CLS-12,E2E,Approved
+FR-ATT-001,FR,ATT,Once per class per day; mark only late / absent (3 types); rest present,Must,BR-020;BR-021;BR-022,UC-004,API-ATT-01;API-ATT-02,Integration;E2E,Approved
+FR-ATT-002,FR,ATT,Only assigned teachers take attendance,Must,BR-023,UC-004,API-ATT-02,Integration,Approved
+FR-ATT-003,FR,ATT,Teacher may enter/correct up to 3 days back; director any date in year,Must,BR-025;AMB-001,UC-004,API-ATT-02,Integration,Approved
+FR-ATT-004,FR,ATT,No future/outside-year dates; count only enrolled-on-date students,Must,BR-024;BR-026,UC-004;UC-008,API-ATT-01;API-ATT-02,Unit;Integration,Approved
+FR-ATT-005,FR,ATT,Director daily status of classes,Must,API-ATT-03,UC-004;UC-008,API-ATT-03,E2E,Approved
+FR-ATT-006,FR,ATT,Monthly absence totals per student,Must,API-ATT-05,UC-004;UC-005,API-ATT-04;API-ATT-05,Integration,Approved
+FR-ATT-007,FR,ATT,Same-day Telegram alert to parents of absent students,Should,BR-027,UC-004;UC-006,API-COM-08,Integration,Approved
+FR-SCO-001,FR,SCO,Score sheet: 0..max; absent has no score,Must,BR-031;BR-033,UC-005,API-SCO-01;API-SCO-02,Unit;Integration,Approved
+FR-SCO-002,FR,SCO,Only assigned teacher; subject in curriculum; period in class year,Must,BR-032,UC-005,API-SCO-02,Integration,Approved
+FR-SCO-003,FR,SCO,Import score sheet from Excel,Should,API-SCO-05,UC-005,API-SCO-05,Integration,Approved
+FR-SCO-004,FR,SCO,Director locks period per school; unlock with reason (audited),Must,BR-034;AMB-002,UC-005,API-CAL-06;API-CAL-07,Integration,Approved
+FR-SCO-005,FR,SCO,Score completion overview,Should,API-SCO-03,UC-005,API-SCO-03,E2E,Approved
+FR-RES-001,FR,RES,Calculate averages (coefficients); ranks (ties 1;2;2;4); mentions,Must,BR-035;BR-036;BR-037;AMB-003,UC-005,API-RES-01;API-RES-02,Unit;Integration,Approved
+FR-RES-002,FR,RES,Publish only when calculated and complete; confirm republish,Must,BR-038,UC-005,API-RES-04,Integration,Approved
+FR-RES-003,FR,RES,Class ranking list,Must,API-RES-03,UC-005,API-RES-03,E2E,Approved
+FR-RES-004,FR,RES,Report books on screen and PDF (student / class),Must,API-RES-06,UC-005;UC-006,API-RES-06;API-RES-08;API-RES-09,Integration;E2E,Approved
+FR-RES-005,FR,RES,Homeroom comment until published,Should,BR-040,UC-005,API-RES-07,Integration,Approved
+FR-RES-006,FR,RES,Enter/import Grade 9/12 national exam results,Should,BR-041,UC-005,API-NEX-01..03,Integration,Approved
+FR-PAR-001,FR,PAR,Link Telegram with school-issued code,Must,DB §4.4,UC-006,API-COM-06;API-COM-08,Integration;E2E,Approved
+FR-PAR-002,FR,PAR,Parent sees only own children; published results only,Must,BR-039;BR-051,UC-006,API-PAR-01..04,Integration;Security,Approved
+FR-PAR-003,FR,PAR,Upper-secondary (10-12) student login; own data only,Should,AMB-004,UC-006,API-PAR-05,E2E,Approved
+FR-PAR-004,FR,PAR,Telegram bot commands for attendance and results,Should,API-COM-08,UC-006,API-COM-08,Integration,Approved
+FR-PAR-005,FR,PAR,Telegram message when results are published,Should,API-RES-04,UC-005;UC-006,API-RES-04,Integration,Approved
+FR-TRF-001,FR,TRF,Request transfer; end enrollment,Must,BR-010,UC-007,API-TRF-01,Integration,Approved
+FR-TRF-002,FR,TRF,Receiving school accepts (same record) / rejects with reason; sender cancels,Must,BR-011;BR-012,UC-007,API-STU-02;API-TRF-02..04,Integration;E2E,Approved
+FR-TRF-003,FR,TRF,One pending transfer per student,Must,BR-013,UC-007,API-TRF-01,Unit,Approved
+FR-TRF-004,FR,TRF,Record official transfer letter number on every transfer (free text),Should,BR-014,UC-007,API-TRF-01,Integration,Approved
+FR-TRF-005,FR,TRF,Record certificates and diplomas,Could,DB §4.13,UC-007,API-TRF-05,Integration,Approved
+FR-RPT-001,FR,RPT,School dashboard,Must,API-RPT-01,UC-008,API-RPT-01,E2E,Approved
+FR-RPT-002,FR,RPT,District dashboard + enrollment report export; no double counting,Should,BR-060;BR-061;BR-062;AMB-005,UC-008,API-RPT-02;API-RPT-05;API-RPT-06,Integration,Approved
+FR-RPT-003,FR,RPT,Province and national dashboards,Could,AMB-005,UC-008,API-RPT-03;API-RPT-04,Integration,Approved
+FR-RPT-004,FR,RPT,Dropout report,Could,API-RPT-07,UC-008,API-RPT-07,Integration,Approved
+FR-RPT-005,FR,RPT,Nightly refresh; show data-as-of time,Should,API §9.19,UC-008,API-RPT-01..07,Integration,Approved
+FR-COM-001,FR,COM,Scoped announcements; optional Telegram,Should,BR-063,UC-009,API-COM-01..03,Integration,Approved
+FR-COM-002,FR,COM,In-app notifications; mark as read,Should,API-COM-04,UC-009,API-COM-04;API-COM-05,E2E,Approved
+FR-COM-003,FR,COM,Messages only by Telegram and in-app (no SMS),Must,BR-058,UC-001;UC-006;UC-009,API-COM-*,Review,Approved
+FR-OPS-001,FR,OPS,Audit log of all data and role changes; view by record/user,Must,BR-056,UC-010;UC-005,API-AUD-01;API-AUD-02,Integration,Approved
+FR-OPS-002,FR,OPS,Background jobs with progress and short-lived download links,Must,API §7,UC-010;UC-003;UC-005;UC-008,API-JOB-01..03,Integration,Approved
+FR-OPS-003,FR,OPS,Health and metrics endpoints (internal),Must,API-SYS,UC-010,API-SYS-01;API-SYS-02,Ops,Approved
+FR-AI-001,FR,AI,At-risk student alerts,Won't,Proposal §4.3;BR-070,UC-011,API-AI-01,-,Approved
+FR-AI-002,FR,AI,Suggested report book comments,Won't,BR-070,UC-011,API-AI-02,-,Approved
+FR-AI-003,FR,AI,Parent assistant (own children only),Won't,BR-071;BR-072,UC-011,API-AI-03,-,Approved
+FR-WONT-001,FR,WONT,SMS,Won't,BR-058,UC-001;UC-009,-,-,Approved
+FR-WONT-002,FR,WONT,Scholarships module,Won't,Proposal §4,UC-003,API-SCL-01;API-SCL-02,-,Approved
+FR-WONT-003,FR,WONT,Timetable,Won't,Proposal §4,UC-006,-,-,Approved
+FR-WONT-004,FR,WONT,Public certificate verification,Won't,API-TRF-06,UC-007,API-TRF-06,-,Approved
+FR-WONT-005,FR,WONT,Student photos,Won't,API-STU-14,UC-003,API-STU-14,-,Approved
+FR-WONT-006,FR,WONT,Native mobile app,Won't,Proposal §4,UC-006,-,-,Approved
+FR-WONT-007,FR,WONT,Offline attendance entry,Won't,AMB-001,UC-004,-,-,Approved
+NFR-PERF-01,NFR,PERF,Cached reads p95<=50ms p99<=150ms,Must,API §6.1,UC-006;UC-008;UC-002,-,Load,Approved
+NFR-PERF-02,NFR,PERF,Normal reads p95<=200ms p99<=500ms,Must,API §6.1,UC-003;UC-004;UC-005,-,Load,Approved
+NFR-PERF-03,NFR,PERF,Writes p95<=300ms p99<=800ms,Must,API §6.1,UC-001;UC-004;UC-005,-,Load,Approved
+NFR-PERF-04,NFR,PERF,Search p95<=300ms,Must,API §6.1,UC-003;UC-007,-,Load,Approved
+NFR-PERF-05,NFR,PERF,Jobs answer 202 in <=200ms; ranking 10000 schools <=2h,Must,API §6.1;§6.2,UC-005;UC-003;UC-008,-,Load,Approved
+NFR-SCALE-01,NFR,SCALE,1M users online; ~35000 req/s; errors <0.1%,Must,API §6.2,UC-006,-,Load,Approved
+NFR-SCALE-02,NFR,SCALE,100000 teachers save attendance 7:00-8:00,Must,API §6.2,UC-004,-,Load,Approved
+NFR-SCALE-03,NFR,SCALE,Stateless backend; horizontal scaling,Must,API §6.6,UC-001;UC-004;UC-006,-,Review;Load,Approved
+NFR-SCALE-04,NFR,SCALE,Partition by year; scoped queries; keyset pagination,Must,DB §8;API §5,UC-003;UC-004;UC-005;UC-008,-,Review;Integration,Approved
+NFR-SCALE-05,NFR,SCALE,Redis cache rules; never cache data being entered,Must,API §6.3,UC-002;UC-004;UC-005;UC-006,-,Review;Integration,Approved
+NFR-SEC-AUTH,NFR,SEC,JWT RS256/ES256; hashed rotated refresh; HttpOnly cookies + CSRF; BCrypt/Argon2,Must,API §3,UC-001,-,Security,Approved
+NFR-SEC-MFA,NFR,SEC,Two-step login for directors and officers,Could,DB §4.4,UC-001,-,Security,Approved
+NFR-SEC-ACCESS,NFR,SEC,Three-layer authorization; 404 outside scope,Must,API §4,UC-002;UC-006;UC-007;UC-008;UC-009,-,Security;Integration,Approved
+NFR-SEC-PII,NFR,SEC,Sensitive fields permission; never cached/logged; masking; encryption at rest,Must,BR-053;API SEC-06/07,UC-003;UC-006;UC-008;UC-011,-,Security,Approved
+NFR-SEC-LOG,NFR,SEC,No secrets or full personal records in logs,Must,API SEC-08,UC-001;UC-010,-,Security,Approved
+NFR-SEC-CHANNEL,NFR,SEC,HTTPS TLS1.2+ HSTS; CORS; Telegram webhook secret,Must,API SEC-01/10,UC-001;UC-006,-,Security,Approved
+NFR-SEC-INPUT,NFR,SEC,Input validation; parameterized SQL; upload checks,Must,API SEC-04/05/09,UC-003;UC-005,-,Security;Unit,Approved
+NFR-SEC-RATE,NFR,SEC,Rate limits per user/IP/action,Must,API §6.5,UC-001;UC-006,-,Integration,Approved
+NFR-AVAIL-01,NFR,AVAIL,99.5% during school hours,Must,Proposal §7,UC-010,-,Ops,Approved
+NFR-AVAIL-02,NFR,AVAIL,RTO <=4h pilot,Must,BR §8.2,UC-010,-,Ops,Approved
+NFR-AVAIL-03,NFR,AVAIL,RPO <=5 min,Must,BR §8.2,UC-010,-,Ops,Approved
+NFR-AVAIL-04,NFR,AVAIL,Core works if Redis/replica/Telegram/AI down,Must,API NFR-04,UC-001;UC-004;UC-009;UC-011,-,Integration;Ops,Approved
+NFR-USE-01,NFR,USE,Khmer first; error catalog km/en,Must,API Appendix A,UC-001;UC-004;UC-005,-,Review;E2E,Approved
+NFR-USE-02,NFR,USE,Attendance for one class in <1 minute,Must,Proposal §4,UC-004,-,E2E,Approved
+NFR-USE-03,NFR,USE,Phone-first teacher screens,Must,Proposal §5.1,UC-004;UC-005,-,Review,Approved
+NFR-USE-04,NFR,USE,Modern responsive UI with shadcn/ui + Tailwind; light/dark,Must,PM decision,UC-001;UC-003;UC-008,-,Review,Approved
+NFR-USE-05,NFR,USE,Khmer digits ០-៩ in Khmer UI/reports/messages; input accepts both,Must,AMB-008,UC-001;UC-004;UC-005;UC-006;UC-008,-,Unit;E2E,Approved
+NFR-COMPAT-01,NFR,COMPAT,Low-end Android Chrome + latest 2 major browsers,Must,API NFR-07,UC-004;UC-006,-,E2E,Approved
+NFR-COMPAT-02,NFR,COMPAT,Slow 3G/4G; compression; CDN,Must,API NFR-07,UC-004;UC-006,-,Load;Review,Approved
+NFR-COMPAT-03,NFR,COMPAT,Telegram official apps,Must,Proposal §6,UC-006,-,E2E,Approved
+NFR-OPS-AUDIT,NFR,OPS,Audit log 5 years; append-only,Must,AMB-007;BR-056,UC-010;UC-005,-,Ops;Review,Approved
+NFR-OPS-BACKUP,NFR,OPS,Daily full + continuous log backup; quarterly restore test,Must,BR §8.2,UC-010,-,Ops,Approved
+NFR-OPS-MON,NFR,OPS,Structured logs; metrics; tracing; alerts,Must,API NFR-05,UC-010,-,Ops,Approved
+NFR-OPS-RET,NFR,OPS,Retention per data lifecycle table,Must,BR §4,UC-010,-,Review,Approved
+NFR-OPS-DOC,NFR,OPS,OpenAPI generated and in sync,Must,API NFR-06,UC-010,-,Review,Approved
+NFR-OPS-MAINT,NFR,OPS,Maintenance Sat 22:00-Sun 04:00 only; not in report-book week,Must,BR §8.1,UC-010,-,Ops,Approved
+CONST-TECH-01,CONST,TECH,Spring Boot 4 / Java 25 in src/backend (changed in Skill 03),Must,PM decision,UC-001..UC-010,-,Review,Approved
+CONST-TECH-02,CONST,TECH,Next.js + shadcn/ui + Tailwind CSS (latest stable) in src/frontend,Must,PM decision,UC-001..UC-010,-,Review,Approved
+CONST-TECH-03,CONST,TECH,PostgreSQL + Redis,Must,PM decision,UC-001..UC-010,-,Review,Approved
+CONST-TECH-04,CONST,TECH,Backend unit tests use H2 in-memory DB,Must,PM decision,UC-001..UC-010,-,Review,Approved
+CONST-TECH-05,CONST,TECH,No SMS; Telegram + in-app only,Must,BR-058,UC-001;UC-006;UC-009,-,Review,Approved
+CONST-DATA-01,CONST,DATA,School rules stored as data not code,Must,BR-030,UC-002;UC-005,-,Review,Approved
+CONST-LEGAL-01,CONST,LEGAL,Must follow Cambodian personal data protection rules (PM confirmed; obligations in Skill 03 security ADR),Must,Proposal §12;PM decision,UC-003;UC-006,-,Review,Approved
+CONST-LEGAL-02,CONST,LEGAL,Data agreement per school before pilot (details on hold),Must,RISK-011;AMB-011,UC-002,-,Review,Approved
+CONST-LEGAL-03,CONST,LEGAL,All data on central server in a Cambodian data center; portable,Must,AMB-006;AMB-011,UC-010,-,Review,Approved
+CONST-PLAN-01,CONST,PLAN,Pilot 1-3 schools; ~6 months; team 4-6,Must,Proposal §8,UC-001..UC-010,-,Review,Approved

@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# req: S1-T17, ADR-002 (Kubernetes), ADR-004 (non-root, no secrets in images)
+# Built in CI only (the developer PC has no Docker). The browser reaches /api through the ingress,
+# so this image needs no backend address.
+
+FROM node:26-slim AS build
+WORKDIR /app
+RUN npm install -g pnpm@12.16.1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm build
+
+FROM node:26-slim
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
+    PORT=3000
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]

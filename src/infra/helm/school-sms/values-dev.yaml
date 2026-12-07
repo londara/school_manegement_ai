@@ -1,0 +1,19 @@
+# req: S1-T17 — dev environment in the data center (synthetic data only, TEST-PLAN §8).
+ingress:
+  host: sms-dev.example.kh   # set the real dev host name when the data center is ready
+
+config:
+  TRACING_SAMPLING: "1.0"
+
+web:
+  replicas: 1
+  autoscaling: { enabled: false }
+  pdb: { minAvailable: 0 }
+
+api:
+  replicas: 1
+  autoscaling: { enabled: false }
+  pdb: { minAvailable: 0 }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }

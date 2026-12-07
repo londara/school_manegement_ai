@@ -1,0 +1,91 @@
+// req: FR-AUTH-008 (role-based menus), Proposal §5.1 (menu tree), NFR-USE-03 (teacher phone-first)
+import type { Me } from "./types";
+
+/** Icon names resolved by the sidebar (lucide). */
+export type MenuIcon =
+  | "home" | "calendarCheck" | "clipboard" | "users" | "school" | "graduation" | "book" | "megaphone"
+  | "chart" | "shield" | "map" | "child" | "staff";
+
+export type MenuItem = {
+  key: string;
+  href: string;
+  icon: MenuIcon;
+  /** Sprint in which the screen arrives; undefined = available now. */
+  sprint?: number;
+};
+
+export type MenuGroup = { key: string; items: MenuItem[] };
+
+type Rule = { item: MenuItem; any?: string[]; roles?: string[] };
+
+const has = (me: Me, any?: string[], roles?: string[]) =>
+  (!any || any.some((p) => me.permissions.includes(p))) &&
+  (!roles || me.roles.some((r) => roles.includes(r.code)));
+
+const GROUPS: { key: string; rules: Rule[] }[] = [
+  {
+    key: "main",
+    rules: [{ item: { key: "home", href: "/", icon: "home" } }],
+  },
+  {
+    // Teacher menu first and short: phone-first (Proposal §5.1)
+    key: "teaching",
+    rules: [
+      { item: { key: "myClasses", href: "/teaching", icon: "book" }, roles: ["TEACHER"] },
+      { item: { key: "today", href: "/soon/today", icon: "calendarCheck", sprint: 3 }, any: ["ATTENDANCE_TAKE"] },
+      { item: { key: "attendance", href: "/soon/attendance", icon: "calendarCheck", sprint: 3 },
+        any: ["ATTENDANCE_TAKE", "ATTENDANCE_VIEW"] },
+      { item: { key: "scores", href: "/soon/scores", icon: "clipboard", sprint: 4 }, any: ["SCORE_ENTER", "SCORE_APPROVE"] },
+    ],
+  },
+  {
+    key: "school",
+    rules: [
+      { item: { key: "students", href: "/students", icon: "graduation" }, any: ["STUDENT_EDIT"] },
+      { item: { key: "classes", href: "/classes", icon: "book" }, any: ["CLASS_MANAGE"] },
+      { item: { key: "staff", href: "/staff", icon: "staff" }, any: ["STAFF_MANAGE"] },
+      { item: { key: "reportBooks", href: "/soon/report-books", icon: "clipboard", sprint: 5 },
+        any: ["SCORE_APPROVE", "STUDENT_EDIT"] },
+    ],
+  },
+  {
+    key: "family",
+    rules: [
+      { item: { key: "myChildren", href: "/soon/my-children", icon: "child", sprint: 5 }, roles: ["PARENT"] },
+      { item: { key: "myResults", href: "/soon/my-results", icon: "clipboard", sprint: 5 }, roles: ["STUDENT"] },
+    ],
+  },
+  {
+    key: "offices",
+    rules: [
+      { item: { key: "schools", href: "/schools", icon: "school" },
+        any: ["SCHOOL_MANAGE", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
+      { item: { key: "reports", href: "/soon/reports", icon: "chart", sprint: 7 },
+        any: ["REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
+      { item: { key: "announcements", href: "/soon/announcements", icon: "megaphone", sprint: 6 } },
+    ],
+  },
+  {
+    key: "admin",
+    rules: [
+      { item: { key: "users", href: "/users", icon: "users" }, any: ["USER_MANAGE"] },
+      { item: { key: "roles", href: "/settings/roles", icon: "shield" }, any: ["SYSTEM_ADMIN"] },
+      { item: { key: "academic", href: "/settings/academic", icon: "calendarCheck" },
+        any: ["CURRICULUM_MANAGE", "SYSTEM_ADMIN"] },
+      { item: { key: "locations", href: "/settings/locations", icon: "map" }, any: ["SYSTEM_ADMIN"] },
+    ],
+  },
+];
+
+/** The menu of the logged-in user: only the groups and items their roles allow. */
+export function menuFor(me: Me): MenuGroup[] {
+  return GROUPS.map((g) => ({
+    key: g.key,
+    items: g.rules.filter((r) => has(me, r.any, r.roles)).map((r) => r.item),
+  })).filter((g) => g.items.length > 0);
+}
+
+/** Tells whether the user may open a page (used to hide buttons; the backend still enforces). */
+export function can(me: Me | undefined, permission: string): boolean {
+  return !!me && me.permissions.includes(permission);
+}

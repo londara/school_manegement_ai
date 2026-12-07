@@ -1,0 +1,4 @@
+# req: architecture-overview §3, ADR-007 — "worker" process: runs background jobs (ranking, PDF, imports, Telegram).
+# The HTTP port stays open only for health checks and metrics; API controllers are turned off for workers.
+app:
+  process: WORKER

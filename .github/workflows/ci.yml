@@ -1,0 +1,286 @@
+# req: S1-T04 (CI), S1-T18 (synthetic data check), S1-T19 (login E2E) — TEST-PLAN §1, §3, §5, §7, §8
+# Every pull request and every push to main. A failing job blocks the merge (branch protection: require
+# "backend", "frontend" and "e2e"). Actions are pinned to commit SHAs (OWASP A08); Dependabot updates them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "25"
+  NODE_VERSION: "26"
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      # Throw-away database for the PostgreSQL tests (RLS, migrations). Reachable only inside this runner.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: sms_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Build, unit tests (H2), PostgreSQL tests, JaCoCo gate (80 % lines / 70 % branches)
+        env:
+          SMS_TEST_PG_URL: jdbc:postgresql://localhost:5432/sms_test
+          SMS_TEST_PG_USER: postgres
+          SMS_TEST_PG_PASSWORD: ""
+        run: bash mvnw -B -ntp verify
+      - name: Fail if the PostgreSQL tests were skipped
+        run: |
+          report=target/surefire-reports/TEST-kh.sms.db.PostgresMigrationTest.xml
+          if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
+            echo "::error::PostgreSQL tests did not run in CI (missing or skipped: $report)"; exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: backend-reports
+          path: |
+            src/backend/target/site/jacoco/
+            src/backend/target/surefire-reports/
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-jar
+          path: src/backend/target/school-management-backend-*.jar
+          retention-days: 3
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: src/frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Unit + component tests with coverage gate
+        run: pnpm test:coverage
+      - run: pnpm build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: frontend-coverage
+          path: src/frontend/coverage/
+          retention-days: 14
+
+  migrations:
+    name: migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # needs the base branch to find its highest migration
+      - name: Flyway numbering rules (RA-1-01)
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: bash .github/scripts/check-migrations.sh "$BASE"
+
+  testdata:
+    name: testdata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/infra/testdata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/frontend/package.json   # same pnpm version as the frontend
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  helm:
+    name: helm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Lint and render the chart (default + dev values)
+        working-directory: src/infra/helm/school-sms
+        run: |
+          helm lint . --strict --set global.tag=ci
+          helm lint . --strict --set global.tag=ci -f values-dev.yaml
+          helm template sms . --set global.tag=ci > /dev/null
+          helm template sms . --set global.tag=ci -f values-dev.yaml > /dev/null
+          # Without a tag the chart must refuse to render (never deploy "latest").
+          if helm template sms . > /dev/null 2>&1; then echo "::error::chart rendered without global.tag"; exit 1; fi
+
+  e2e:
+    name: e2e
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: |
+            src/frontend/pnpm-lock.yaml
+            src/infra/testdata/pnpm-lock.yaml
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backend-jar
+          path: backend-jar
+
+      - name: Throw-away passwords for this run only
+        run: |
+          for v in OWNER_PW APP_PW ADMIN_PW SYNTH_PW; do
+            pw="E2e-$(openssl rand -hex 12)"
+            echo "::add-mask::$pw"
+            echo "$v=$pw" >> "$GITHUB_ENV"
+          done
+
+      - name: Create database and roles (same script as the developer PC)
+        run: >-
+          psql -h localhost -U postgres -v owner_pw="$OWNER_PW" -v app_pw="$APP_PW"
+          -f src/infra/local/windows/init-db.sql
+
+      - name: Start backend (api profile, throw-away signing key)
+        env:
+          SPRING_PROFILES_ACTIVE: api,local
+          DB_URL: jdbc:postgresql://localhost:5432/sms
+          DB_USER: sms_app
+          DB_MIGRATION_URL: jdbc:postgresql://localhost:5432/sms
+          DB_OWNER_USER: sms_owner
+          APP_BOOTSTRAP_ADMIN_USERNAME: e2e.admin
+        run: |
+          # Passwords come from the masked run-only variables set above.
+          export DB_PASSWORD="$APP_PW" DB_OWNER_PASSWORD="$OWNER_PW" APP_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PW"
+          nohup java -jar backend-jar/school-management-backend-*.jar > backend.log 2>&1 &
+          for i in $(seq 1 90); do
+            curl -fs http://localhost:8081/actuator/health/readiness && break
+            sleep 2
+          done
+          curl -fs http://localhost:8081/actuator/health/readiness || { tail -100 backend.log; exit 1; }
+
+      - name: Build and start frontend (standalone server, as in the image)
+        working-directory: src/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/
+          PORT=3000 HOSTNAME=127.0.0.1 nohup node .next/standalone/server.js > ../../frontend.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://localhost:3000/login && break; sleep 1; done
+          curl -fs -o /dev/null http://localhost:3000/login || { cat ../../frontend.log; exit 1; }
+
+      - name: Playwright browsers
+        working-directory: src/frontend
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Synthetic data first: the Sprint 2 E2E needs a current year, classes and homeroom teachers (S2-T14).
+      - name: Synthetic data — 10 schools, users, classes, 30 students each (S1-T18, S2-T14)
+        run: |
+          cd src/infra/testdata
+          pnpm install --frozen-lockfile
+          SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
+            --classes-per-grade 1 --seed 42 --out "$RUNNER_TEMP/synthetic.sql"
+          for run in 1 2; do   # loading twice must be harmless
+            PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
+              psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
+          done
+          PGPASSWORD="$OWNER_PW" psql -h localhost -U sms_owner -d sms -tA -v ON_ERROR_STOP=1 -c "
+            select 'schools=' || count(*) from schools where emis_code like 'SYN-%';
+            select 'users=' || count(*) from users where username like 'syn.%';
+            select 'students=' || count(*) from students where student_code like 'SYN%';
+            select 'active=' || count(*) from enrollments e join students s on s.id = e.student_id
+              where s.student_code like 'SYN%' and e.status = 'ACTIVE';
+            select 'guardians=' || count(*) from student_guardians sg join students s on s.id = sg.student_id
+              where s.student_code like 'SYN%';
+            select 'current=' || count(*) from academic_years where is_current;" | tee counts.txt
+          for want in schools=10 students=300 active=300 guardians=300 current=1; do
+            grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
+          done
+
+      - name: A synthetic user can log in
+        run: |
+          curl -fs -c jar http://localhost:8080/api/v1/auth/csrf > /dev/null
+          tok=$(awk '$6=="XSRF-TOKEN"{print $7}' jar)
+          curl -fs -b jar -H "X-XSRF-TOKEN: $tok" -H 'Content-Type: application/json' \
+            -d "{\"username\":\"syn.s00001.director\",\"password\":\"$SYNTH_PW\"}" \
+            http://localhost:8080/api/v1/auth/login | grep -q '"username":"syn.s00001.director"'
+
+      - name: E2E (desktop Chrome + Android emulation)
+        working-directory: src/frontend
+        env:
+          E2E_BASE_URL: http://localhost:3000
+          E2E_ADMIN_USERNAME: e2e.admin
+        run: E2E_ADMIN_PASSWORD="$ADMIN_PW" E2E_SYNTH_PASSWORD="$SYNTH_PW" pnpm e2e
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            src/frontend/playwright-report/
+            src/frontend/test-results/
+            backend.log
+            frontend.log
+          retention-days: 7

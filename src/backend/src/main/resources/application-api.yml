@@ -1,0 +1,3 @@
+# req: architecture-overview §3 — "api" process: serves the REST API and the Telegram webhook.
+app:
+  process: API

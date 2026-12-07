@@ -1,0 +1,69 @@
+package kh.sms.shared.security;
+
+import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.interfaces.ECPrivateKey;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * JWT 서명 키 (ES256, P-256).
+ * JWT signing keys (ES256 on curve P-256).
+ *
+ * <p>Production keys come from the secret store (ADR-004 §2.3). A generated key is allowed only when
+ * {@code app.security.jwt.generate-if-missing=true} (local and test profiles): tokens then die on restart
+ * and differ between instances, so it must never be used on servers.
+ *
+ * @param keyId      key ID
+ * @param privateKey private key
+ * @param publicKey  public key
+ */
+// req: NFR-SEC-AUTH, ADR-006 #2
+public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicKey) {
+
+    private static final Logger LOG = LoggerFactory.getLogger(JwtKeys.class);
+
+    /**
+     * 설정에서 키를 읽거나 (허용 시) 생성한다.
+     * Loads the keys from settings, or generates them when allowed.
+     *
+     * @param jwt JWT settings
+     * @return the keys
+     */
+    // req: ADR-006 #2
+    public static JwtKeys from(SecurityProperties.Jwt jwt) {
+        boolean configured = jwt.privateKey() != null && !jwt.privateKey().isBlank()
+                && jwt.publicKey() != null && !jwt.publicKey().isBlank();
+        try {
+            if (configured) {
+                KeyFactory kf = KeyFactory.getInstance("EC");
+                ECPrivateKey priv = (ECPrivateKey) kf.generatePrivate(new PKCS8EncodedKeySpec(pem(jwt.privateKey())));
+                ECPublicKey pub = (ECPublicKey) kf.generatePublic(new X509EncodedKeySpec(pem(jwt.publicKey())));
+                return new JwtKeys(jwt.keyId(), priv, pub);
+            }
+            if (!jwt.generateIfMissing()) {
+                throw new IllegalStateException("No JWT signing key configured: set APP_SECURITY_JWT_PRIVATE_KEY and "
+                        + "APP_SECURITY_JWT_PUBLIC_KEY (EC P-256, PEM) from the secret store");
+            }
+            KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+            gen.initialize(new ECGenParameterSpec("secp256r1"));
+            KeyPair pair = gen.generateKeyPair();
+            LOG.warn("Using a generated JWT key (local/test only). Tokens become invalid on restart.");
+            return new JwtKeys(jwt.keyId() + "-generated", (ECPrivateKey) pair.getPrivate(),
+                    (ECPublicKey) pair.getPublic());
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("Invalid JWT key configuration", e);
+        }
+    }
+
+    private static byte[] pem(String pem) {
+        String body = pem.replaceAll("-----(BEGIN|END) [A-Z ]+-----", "").replaceAll("\\s", "");
+        return Base64.getDecoder().decode(body);
+    }
+}

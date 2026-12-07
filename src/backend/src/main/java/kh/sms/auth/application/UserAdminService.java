@@ -1,0 +1,594 @@
+package kh.sms.auth.application;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import kh.sms.audit.AuditEntry;
+import kh.sms.audit.AuditService;
+import kh.sms.auth.infrastructure.AccountRepository;
+import kh.sms.auth.security.PermissionVersions;
+import kh.sms.shared.error.ApiException;
+import kh.sms.shared.error.ErrorCode;
+import kh.sms.shared.error.FieldErrorCode;
+import kh.sms.shared.error.FieldViolation;
+import kh.sms.shared.i18n.MessageKey;
+import kh.sms.shared.logging.PiiMask;
+import kh.sms.shared.security.AccessGuard;
+import kh.sms.shared.security.AccessScope;
+import kh.sms.shared.security.CurrentUser;
+import kh.sms.shared.security.RoleCatalog;
+import kh.sms.shared.security.RoleCatalogService;
+import kh.sms.shared.web.Cursor;
+import kh.sms.shared.web.PageResponse;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 사용자·역할 관리 (학교 관리자·교장은 자기 학교 안에서만).
+ * User and role administration; school directors / admins only inside their own school (API-USR-01..09).
+ *
+ * <p>Rules: the role's scope must match the role (ROLE_SCOPE_MISMATCH, BR-050); nobody gives a role ranked
+ * above their own (ROLE_NOT_ALLOWED, BR-052); users and schools outside the caller's scope are NOT_FOUND.
+ * Every change is audited and bumps the target user's permission version so old tokens stop working.
+ */
+// req: FR-ADM-002, FR-AUTH-003, FR-AUTH-007, BR-050, BR-052, BR-054, UC-002
+@Service
+public class UserAdminService {
+
+    /** Permission needed for all user administration. */
+    static final String USER_MANAGE = "USER_MANAGE";
+
+    /**
+     * 목록 필터.
+     * List filter.
+     *
+     * @param schoolId users with a role in this school
+     * @param roleCode users with this role
+     * @param q        part of username or name
+     * @param active   active flag
+     */
+    public record Filter(Long schoolId, String roleCode, String q, Boolean active) {
+    }
+
+    /**
+     * 목록 행 (전화번호 가림).
+     * List row; the phone number is masked (SEC-07).
+     *
+     * @param id          user ID
+     * @param username    username
+     * @param displayName name
+     * @param phoneMasked masked phone
+     * @param active      active
+     * @param locked      currently locked
+     */
+    public record UserRow(String id, String username, String displayName, String phoneMasked, boolean active,
+            boolean locked) {
+    }
+
+    /**
+     * 사용자 상세.
+     * User details.
+     *
+     * @param id                 user ID
+     * @param username           username
+     * @param displayName        name
+     * @param phone              phone
+     * @param email              email
+     * @param preferredLanguage  language
+     * @param active             active
+     * @param locked             currently locked
+     * @param mustChangePassword first login pending
+     * @param lastLoginAt        last login
+     * @param version            version for optimistic locking
+     * @param roles              roles
+     */
+    public record UserDetail(String id, String username, String displayName, String phone, String email,
+            String preferredLanguage, boolean active, boolean locked, boolean mustChangePassword, Instant lastLoginAt,
+            int version, List<UserRole> roles) {
+    }
+
+    /**
+     * 사용자 역할 (삭제용 ID 포함).
+     * A user's role assignment.
+     *
+     * @param userRoleId assignment ID (for removal)
+     * @param roleCode   role code
+     * @param scopeType  scope type
+     * @param scopeId    scope ID
+     */
+    public record UserRole(String userRoleId, String roleCode, String scopeType, String scopeId) {
+    }
+
+    /**
+     * 역할 지정 요청.
+     * Role assignment.
+     *
+     * @param roleCode   role code
+     * @param schoolId   school (SCHOOL roles)
+     * @param districtId district (DISTRICT roles)
+     * @param provinceId province (PROVINCE roles)
+     */
+    public record RoleSpec(String roleCode, Long schoolId, Long districtId, Long provinceId) {
+    }
+
+    /**
+     * 생성 결과: 임시 비밀번호는 이 응답에서만 한 번 보인다.
+     * Creation / reset result; the temporary password is shown only in this response.
+     *
+     * @param user              the user
+     * @param temporaryPassword temporary password
+     */
+    public record WithPassword(UserDetail user, String temporaryPassword) {
+    }
+
+    private final JdbcClient jdbc;
+    private final AccessGuard guard;
+    private final RoleCatalogService catalog;
+    private final AccountRepository accounts;
+    private final PasswordEncoder passwords;
+    private final PermissionVersions versions;
+    private final SessionService sessions;
+    private final AuditService audit;
+
+    /**
+     * 생성자.
+     * Creates the service.
+     *
+     * @param jdbc      JDBC client
+     * @param guard     access guard
+     * @param catalog   role catalog
+     * @param accounts  accounts
+     * @param passwords password encoder
+     * @param versions  permission versions
+     * @param sessions  sessions
+     * @param audit     audit log
+     */
+    public UserAdminService(JdbcClient jdbc, AccessGuard guard, RoleCatalogService catalog,
+            AccountRepository accounts, PasswordEncoder passwords, PermissionVersions versions,
+            SessionService sessions, AuditService audit) {
+        this.jdbc = jdbc;
+        this.guard = guard;
+        this.catalog = catalog;
+        this.accounts = accounts;
+        this.passwords = passwords;
+        this.versions = versions;
+        this.sessions = sessions;
+        this.audit = audit;
+    }
+
+    /**
+     * 범위 안 사용자 목록 (키셋 페이지).
+     * Users inside the caller's scope, keyset-paged.
+     *
+     * @param filter filter
+     * @param cursor cursor
+     * @param limit  page size
+     * @return the page
+     */
+    // req: API-USR-01, API §5
+    @Transactional(readOnly = true)
+    public PageResponse<UserRow> list(Filter filter, String cursor, Integer limit) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        int size = Cursor.limit(limit);
+        StringBuilder sql = new StringBuilder("""
+                select u.id, u.username, u.display_name, u.phone, u.is_active, u.locked_until
+                from users u where u.id > ?""");
+        List<Object> params = new ArrayList<>();
+        params.add(Cursor.decode(cursor));
+        if (!scope.all()) {
+            sql.append(" and exists (select 1 from user_roles ur join schools s on s.id = ur.school_id")
+                    .append(" join districts d on d.id = s.district_id where ur.user_id = u.id and (")
+                    .append(inClause("ur.school_id", scope.schoolIds(), params)).append(" or ")
+                    .append(inClause("s.district_id", scope.districtIds(), params)).append(" or ")
+                    .append(inClause("d.province_id", scope.provinceIds(), params)).append("))");
+        }
+        if (filter.schoolId() != null) {
+            guard.requireSchoolInScope(scope, filter.schoolId());
+            sql.append(" and exists (select 1 from user_roles ur2 where ur2.user_id = u.id and ur2.school_id = ?)");
+            params.add(filter.schoolId());
+        }
+        if (filter.roleCode() != null) {
+            sql.append(" and exists (select 1 from user_roles ur3 join roles r on r.id = ur3.role_id")
+                    .append(" where ur3.user_id = u.id and r.code = ?)");
+            params.add(filter.roleCode());
+        }
+        if (filter.q() != null && filter.q().length() >= 2) {
+            sql.append(" and (lower(u.username) like ? or lower(u.display_name) like ?)");
+            String like = "%" + filter.q().toLowerCase(java.util.Locale.ROOT) + "%";
+            params.add(like);
+            params.add(like);
+        }
+        if (filter.active() != null) {
+            sql.append(" and u.is_active = ?");
+            params.add(filter.active());
+        }
+        sql.append(" order by u.id limit ?");
+        params.add(size + 1);
+        Instant now = Instant.now();
+        List<UserRow> rows = jdbc.sql(sql.toString()).params(params)
+                .query((rs, n) -> new UserRow(Long.toString(rs.getLong("id")), rs.getString("username"),
+                        rs.getString("display_name"), PiiMask.maskPhone(rs.getString("phone")),
+                        rs.getBoolean("is_active"), isLocked(rs.getTimestamp("locked_until"), now)))
+                .list();
+        return Cursor.page(rows, size, r -> Long.parseLong(r.id()));
+    }
+
+    /**
+     * 사용자 상세 (범위 밖이면 NOT_FOUND).
+     * User details; NOT_FOUND outside the caller's scope.
+     *
+     * @param userId user ID
+     * @return the details
+     */
+    // req: API-USR-02
+    @Transactional(readOnly = true)
+    public UserDetail get(long userId) {
+        requireVisible(guard.scopeFor(USER_MANAGE), userId);
+        return detail(userId);
+    }
+
+    /**
+     * 사용자 생성 (임시 비밀번호, 첫 로그인 시 변경). 전국 관리자가 아니면 첫 역할 필수.
+     * Creates a user with a temporary password. Callers without nationwide scope must give the first role,
+     * so the new user is inside their scope from the start.
+     *
+     * @param username          username
+     * @param displayName       name
+     * @param phone             phone
+     * @param email             email
+     * @param preferredLanguage language (default km)
+     * @param role              first role (required unless nationwide caller)
+     * @return the user and the temporary password
+     */
+    // req: FR-ADM-002, FR-AUTH-003, BR-054, API-USR-03
+    @Transactional
+    public WithPassword create(String username, String displayName, String phone, String email,
+            String preferredLanguage, RoleSpec role) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        if (role == null && !scope.all()) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of("role", FieldErrorCode.REQUIRED)), Map.of());
+        }
+        if (role != null) {
+            checkGrant(scope, caller, role);
+        }
+        if (accounts.usernameTaken(username)) {
+            throw new ApiException(ErrorCode.USERNAME_TAKEN);
+        }
+        String temporary = TemporaryPasswords.generate();
+        long id = accounts.insert(username, passwords.encode(temporary), displayName, phone, email,
+                preferredLanguage == null ? "km" : preferredLanguage);
+        Map<String, Object> created = new LinkedHashMap<>();
+        created.put("username", username);
+        created.put("displayName", displayName);
+        audit.record(AuditEntry.of("INSERT", "users", id, role == null ? null : role.schoolId(), null, created));
+        if (role != null) {
+            insertRole(id, role, caller);
+        }
+        return new WithPassword(detail(id), temporary);
+    }
+
+    /**
+     * 사용자 정보 수정 (버전 확인). 비활성화 시 모든 세션 종료.
+     * Updates a user (optimistic locking); disabling ends all sessions.
+     *
+     * @param userId      user ID
+     * @param version     version the client saw
+     * @param displayName new name or {@code null}
+     * @param phone       new phone or {@code null}
+     * @param email       new email or {@code null}
+     * @param active      new active flag or {@code null}
+     * @return the updated user
+     */
+    // req: API-USR-04, API §8
+    @Transactional
+    public UserDetail update(long userId, int version, String displayName, String phone, String email,
+            Boolean active) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        requireVisible(scope, userId);
+        UserDetail before = detail(userId);
+        if (before.version() != version) {
+            throw new ApiException(ErrorCode.VERSION_CONFLICT);
+        }
+        if (Boolean.FALSE.equals(active) && userId == caller.userId()) {
+            throw new ApiException(ErrorCode.CANNOT_DISABLE_SELF);
+        }
+        Map<String, Object> oldData = new LinkedHashMap<>();
+        Map<String, Object> newData = new LinkedHashMap<>();
+        String name = change("displayName", before.displayName(), displayName, oldData, newData);
+        String newPhone = change("phone", before.phone(), phone, oldData, newData);
+        String newEmail = change("email", before.email(), email, oldData, newData);
+        Boolean newActive = change("active", before.active(), active, oldData, newData);
+        int updated = jdbc.sql("""
+                        update users set display_name = ?, phone = ?, email = ?, is_active = ?, version = version + 1,
+                               updated_at = current_timestamp where id = ? and version = ?""")
+                .param(name).param(newPhone).param(newEmail).param(newActive).param(userId).param(version).update();
+        if (updated == 0) {
+            throw new ApiException(ErrorCode.VERSION_CONFLICT);
+        }
+        if (before.active() && !newActive) {
+            sessions.logoutEverywhere(userId, "ACCOUNT_DISABLED");
+        }
+        if (!newData.isEmpty()) {
+            audit.record(AuditEntry.of("UPDATE", "users", userId, null, oldData, newData));
+        }
+        return detail(userId);
+    }
+
+    /**
+     * 역할 지정.
+     * Gives a role to a user.
+     *
+     * @param userId user ID
+     * @param role   role and scope
+     * @return the updated user
+     */
+    // req: FR-ADM-002, BR-050, BR-052, API-USR-05
+    @Transactional
+    public UserDetail assignRole(long userId, RoleSpec role) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        requireVisible(scope, userId);
+        if (userId == caller.userId()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        checkGrant(scope, caller, role);
+        insertRole(userId, role, caller);
+        return detail(userId);
+    }
+
+    /**
+     * 역할 제거.
+     * Removes a role from a user.
+     *
+     * @param userId     user ID
+     * @param userRoleId assignment ID
+     */
+    // req: API-USR-06
+    @Transactional
+    public void removeRole(long userId, long userRoleId) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        requireVisible(scope, userId);
+        if (userId == caller.userId()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        RoleSpec existing = jdbc.sql("""
+                        select r.code, ur.school_id, ur.district_id, ur.province_id
+                        from user_roles ur join roles r on r.id = ur.role_id where ur.id = ? and ur.user_id = ?""")
+                .param(userRoleId).param(userId)
+                .query((rs, n) -> new RoleSpec(rs.getString(1), (Long) rs.getObject(2, Long.class),
+                        (Long) rs.getObject(3, Long.class), (Long) rs.getObject(4, Long.class)))
+                .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        checkGrant(scope, caller, existing);
+        jdbc.sql("delete from user_roles where id = ?").param(userRoleId).update();
+        versions.bump(Set.of(userId));
+        audit.record(AuditEntry.of("DELETE", "user_roles", userRoleId, existing.schoolId(),
+                roleData(existing), null));
+    }
+
+    /**
+     * 비밀번호 초기화: 새 임시 비밀번호, 모든 세션 종료.
+     * Resets the password: new temporary password, all sessions ended.
+     *
+     * @param userId user ID
+     * @return the user and the temporary password
+     */
+    // req: FR-AUTH-007, BR-058, API-USR-07
+    @Transactional
+    public WithPassword resetPassword(long userId) {
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        if (userId == kh.sms.shared.security.CurrentUsers.require().userId()) {
+            throw new ApiException(ErrorCode.FORBIDDEN);
+        }
+        requireVisible(scope, userId);
+        String temporary = TemporaryPasswords.generate();
+        accounts.updatePassword(userId, passwords.encode(temporary), true);
+        sessions.logoutEverywhere(userId, "PASSWORD_RESET");
+        audit.record(AuditEntry.of("RESET_PASSWORD", "users", userId, null, null, Map.of("mustChangePassword", true)));
+        return new WithPassword(detail(userId), temporary);
+    }
+
+    /**
+     * 잠금 해제.
+     * Unlocks an account.
+     *
+     * @param userId user ID
+     * @return the user
+     */
+    // req: FR-AUTH-007, API-USR-08
+    @Transactional
+    public UserDetail unlock(long userId) {
+        requireVisible(guard.scopeFor(USER_MANAGE), userId);
+        accounts.unlock(userId);
+        audit.record(AuditEntry.of("UNLOCK", "users", userId, null, null, Map.of("locked", false)));
+        return detail(userId);
+    }
+
+    /**
+     * 모든 기기에서 강제 로그아웃.
+     * Forces logout on every device (e.g. lost phone).
+     *
+     * @param userId user ID
+     */
+    // req: FR-AUTH-007, API-USR-09
+    @Transactional
+    public void logoutEverywhere(long userId) {
+        requireVisible(guard.scopeFor(USER_MANAGE), userId);
+        sessions.logoutEverywhere(userId, "ADMIN_LOGOUT");
+        audit.record(AuditEntry.of("LOGOUT_ALL", "users", userId, null, null, Map.of("sessionsRevoked", true)));
+    }
+
+    // ------------------------------------------------------------------------------------------------
+
+    private void checkGrant(AccessScope scope, CurrentUser caller, RoleSpec role) {
+        RoleCatalog roles = catalog.load();
+        RoleCatalog.RoleInfo info = role.roleCode() == null ? null : roles.get(role.roleCode());
+        if (info == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of("roleCode", FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
+        int callerRank = caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        if (info.rank() > callerRank) {
+            throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
+        }
+        String type = info.scopeType();
+        boolean hasSchool = role.schoolId() != null;
+        boolean hasDistrict = role.districtId() != null;
+        boolean hasProvince = role.provinceId() != null;
+        boolean matches = switch (type) {
+            case "SCHOOL" -> hasSchool && !hasDistrict && !hasProvince;
+            case "DISTRICT" -> hasDistrict && !hasSchool && !hasProvince;
+            case "PROVINCE" -> hasProvince && !hasSchool && !hasDistrict;
+            default -> !hasSchool && !hasDistrict && !hasProvince;
+        };
+        if (!matches) {
+            if (Set.of("SCHOOL", "DISTRICT", "PROVINCE").contains(type)) {
+                throw new ApiException(ErrorCode.ROLE_SCOPE_MISMATCH,
+                        Map.of("role", info.code(), "scopeType", new MessageKey("scope." + type)));
+            }
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of("schoolId", FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
+        if (!scope.all()) {
+            // Callers without nationwide scope may only give school roles inside their scope.
+            if (!"SCHOOL".equals(type)) {
+                throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
+            }
+            guard.requireSchoolInScope(scope, role.schoolId());
+            return;
+        }
+        requireExists(type, role);
+    }
+
+    private void requireExists(String type, RoleSpec role) {
+        String table;
+        Long id;
+        String field;
+        switch (type) {
+            case "SCHOOL" -> { table = "schools"; id = role.schoolId(); field = "schoolId"; }
+            case "DISTRICT" -> { table = "districts"; id = role.districtId(); field = "districtId"; }
+            case "PROVINCE" -> { table = "provinces"; id = role.provinceId(); field = "provinceId"; }
+            default -> { return; }
+        }
+        int n = jdbc.sql("select count(*) from " + table + " where id = ?").param(id).query(Integer.class).single();
+        if (n == 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of(field, FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
+    }
+
+    private void insertRole(long userId, RoleSpec role, CurrentUser caller) {
+        RoleCatalog.RoleInfo info = catalog.load().get(role.roleCode());
+        int dup = jdbc.sql("""
+                        select count(*) from user_roles where user_id = ? and role_id = ?
+                          and coalesce(school_id, 0) = ? and coalesce(district_id, 0) = ? and coalesce(province_id, 0) = ?""")
+                .param(userId).param(info.id()).param(nz(role.schoolId())).param(nz(role.districtId()))
+                .param(nz(role.provinceId())).query(Integer.class).single();
+        if (dup > 0) {
+            throw new ApiException(ErrorCode.ROLE_ALREADY_ASSIGNED);
+        }
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.sql("""
+                        insert into user_roles (user_id, role_id, scope_type, school_id, district_id, province_id, created_by)
+                        values (?, ?, ?, ?, ?, ?, ?)""")
+                .param(userId).param(info.id()).param(info.scopeType()).param(role.schoolId())
+                .param(role.districtId()).param(role.provinceId()).param(caller.userId())
+                .update(keys, "id");
+        versions.bump(Set.of(userId));
+        audit.record(AuditEntry.of("INSERT", "user_roles", keys.getKeyAs(Long.class), role.schoolId(), null,
+                roleData(role)));
+    }
+
+    private void requireVisible(AccessScope scope, long userId) {
+        if (scope.all()) {
+            int n = jdbc.sql("select count(*) from users where id = ?").param(userId).query(Integer.class).single();
+            if (n == 0) {
+                throw new ApiException(ErrorCode.NOT_FOUND);
+            }
+            return;
+        }
+        List<Object> params = new ArrayList<>();
+        params.add(userId);
+        String sql = "select count(*) from user_roles ur join schools s on s.id = ur.school_id"
+                + " join districts d on d.id = s.district_id where ur.user_id = ? and ("
+                + inClause("ur.school_id", scope.schoolIds(), params) + " or "
+                + inClause("s.district_id", scope.districtIds(), params) + " or "
+                + inClause("d.province_id", scope.provinceIds(), params) + ")";
+        if (jdbc.sql(sql).params(params).query(Integer.class).single() == 0) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+    }
+
+    private UserDetail detail(long userId) {
+        List<UserRole> roles = jdbc.sql("""
+                        select ur.id, r.code, ur.scope_type, coalesce(ur.school_id, ur.district_id, ur.province_id) as sid
+                        from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ? order by ur.id""")
+                .param(userId)
+                .query((rs, n) -> new UserRole(Long.toString(rs.getLong(1)), rs.getString(2), rs.getString(3),
+                        rs.getObject(4) == null ? null : Long.toString(rs.getLong(4))))
+                .list();
+        Instant now = Instant.now();
+        return jdbc.sql("""
+                        select id, username, display_name, phone, email, preferred_language, is_active, locked_until,
+                               must_change_password, last_login_at, version from users where id = ?""")
+                .param(userId)
+                .query((rs, n) -> new UserDetail(Long.toString(rs.getLong("id")), rs.getString("username"),
+                        rs.getString("display_name"), rs.getString("phone"), rs.getString("email"),
+                        rs.getString("preferred_language").trim(), rs.getBoolean("is_active"),
+                        isLocked(rs.getTimestamp("locked_until"), now), rs.getBoolean("must_change_password"),
+                        rs.getTimestamp("last_login_at") == null ? null : rs.getTimestamp("last_login_at").toInstant(),
+                        rs.getInt("version"), roles))
+                .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private static boolean isLocked(java.sql.Timestamp lockedUntil, Instant now) {
+        return lockedUntil != null && lockedUntil.toInstant().isAfter(now);
+    }
+
+    private static <T> T change(String field, T before, T requested, Map<String, Object> oldData,
+            Map<String, Object> newData) {
+        if (requested == null || Objects.equals(before, requested)) {
+            return before;
+        }
+        oldData.put(field, "phone".equals(field) ? PiiMask.maskPhone((String) before) : before);
+        newData.put(field, "phone".equals(field) ? PiiMask.maskPhone((String) requested) : requested);
+        return requested;
+    }
+
+    private static Map<String, Object> roleData(RoleSpec role) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("roleCode", role.roleCode());
+        m.put("schoolId", role.schoolId());
+        m.put("districtId", role.districtId());
+        m.put("provinceId", role.provinceId());
+        return m;
+    }
+
+    private static long nz(Long value) {
+        return value == null ? 0L : value;
+    }
+
+    private static String inClause(String column, Set<Long> ids, List<Object> params) {
+        if (ids.isEmpty()) {
+            return "1 = 0";
+        }
+        StringBuilder sb = new StringBuilder(column).append(" in (");
+        int i = 0;
+        for (Long id : ids) {
+            sb.append(i++ == 0 ? "?" : ", ?");
+            params.add(id);
+        }
+        return sb.append(')').toString();
+    }
+}

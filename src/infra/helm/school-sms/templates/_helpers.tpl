@@ -1,0 +1,82 @@
+{{/* req: S1-T17 — shared names, labels and image references */}}
+
+{{- define "sms.name" -}}
+{{- .Chart.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "sms.fullname" -}}
+{{- if contains .Chart.Name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name .Chart.Name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "sms.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
+app.kubernetes.io/part-of: {{ include "sms.name" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/version: {{ .Values.global.tag | default .Chart.AppVersion | quote }}
+{{- end -}}
+
+{{/* Selector labels for one component: include "sms.selector" (list . "api") */}}
+{{- define "sms.selector" -}}
+{{- $root := index . 0 -}}
+app.kubernetes.io/name: {{ include "sms.name" $root }}-{{ index . 1 }}
+app.kubernetes.io/instance: {{ $root.Release.Name }}
+{{- end -}}
+
+{{/* Image reference; the tag must be set (CI passes the commit SHA). */}}
+{{- define "sms.image" -}}
+{{- $root := index . 0 -}}
+{{- $tag := required "global.tag is required (commit SHA, never latest)" $root.Values.global.tag -}}
+{{- printf "%s/%s:%s" $root.Values.global.registry (index . 1) $tag -}}
+{{- end -}}
+
+{{/* Environment shared by api and worker: settings from values + secrets from the existing Secret. */}}
+{{- define "sms.backendEnv" -}}
+{{- range $k, $v := .Values.config }}
+- name: {{ $k }}
+  value: {{ $v | quote }}
+{{- end }}
+{{- range $key := list "DB_PASSWORD" "APP_SECURITY_JWT_PRIVATE_KEY" "APP_SECURITY_JWT_PUBLIC_KEY" "APP_FILES_SIGNING_KEY" "APP_FILES_S3_ACCESS_KEY" "APP_FILES_S3_SECRET_KEY" "APP_CRYPTO_KEYS" }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.secrets.existingSecret }}
+      key: {{ $key }}
+{{- end }}
+{{- if .Values.migrations.enabled }}
+{{- /* RA-1-04: the migration Job owns the schema; app pods never get the owner password. */}}
+- name: SPRING_FLYWAY_ENABLED
+  value: "false"
+{{- else }}
+- name: DB_OWNER_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.secrets.existingSecret }}
+      key: DB_OWNER_PASSWORD
+{{- end }}
+{{- range $key := list "REDIS_PASSWORD" "APP_BOOTSTRAP_ADMIN_USERNAME" "APP_BOOTSTRAP_ADMIN_PASSWORD" }}
+- name: {{ $key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ $.Values.secrets.existingSecret }}
+      key: {{ $key }}
+      optional: true
+{{- end }}
+{{- end -}}
+
+{{/* Probes on the internal management port (never routed by the ingress, threat model §3). */}}
+{{- define "sms.backendProbes" -}}
+startupProbe:
+  httpGet: { path: /actuator/health/liveness, port: management }
+  periodSeconds: 5
+  failureThreshold: 60
+livenessProbe:
+  httpGet: { path: /actuator/health/liveness, port: management }
+  periodSeconds: 10
+readinessProbe:
+  httpGet: { path: /actuator/health/readiness, port: management }
+  periodSeconds: 5
+{{- end -}}

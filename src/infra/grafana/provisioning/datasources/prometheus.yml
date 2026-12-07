@@ -1,0 +1,9 @@
+# req: S1-T16 — Grafana data source (local monitoring profile)
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true

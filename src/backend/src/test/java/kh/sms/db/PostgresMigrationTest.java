@@ -1,0 +1,344 @@
+package kh.sms.db;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+/**
+ * 로컬 PostgreSQL 테스트 DB에서 마이그레이션 검증 (Docker 불필요).
+ * Checks the migrations on a local PostgreSQL test database — the features H2 cannot test
+ * (TEST-PLAN §2): partitions, append-only grants, the role scope CHECK, expression indexes, pg_trgm.
+ *
+ * <p>No Docker (PM decision 2026-12-03). Runs only when these environment variables are set:
+ * <ul>
+ *   <li>{@code SMS_TEST_PG_URL} — e.g. {@code jdbc:postgresql://localhost:5432/sms_test}</li>
+ *   <li>{@code SMS_TEST_PG_USER} / {@code SMS_TEST_PG_PASSWORD} — a superuser (it recreates the schema)</li>
+ * </ul>
+ * Safety: the test wipes the schema, so it refuses any database whose name does not end in {@code _test}.
+ * The app role {@code sms_app} is created as NOLOGIN and used through {@code SET ROLE}; no password is created.
+ */
+// req: S1-T05, TEST-PLAN §2, ADR-003, ADR-005, BR-050, CONST-TECH-04
+@Tag("postgres")
+@EnabledIfEnvironmentVariable(named = "SMS_TEST_PG_URL", matches = ".+")
+class PostgresMigrationTest {
+
+    static final String APP_ROLE = "sms_app";
+
+    static String url() {
+        return System.getenv("SMS_TEST_PG_URL");
+    }
+
+    static Connection connect() throws SQLException {
+        return DriverManager.getConnection(url(), System.getenv("SMS_TEST_PG_USER"),
+                System.getenv("SMS_TEST_PG_PASSWORD"));
+    }
+
+    @BeforeAll
+    static void recreateSchemaAndMigrate() throws SQLException {
+        String database = url().replaceAll("^.*/([^/?]+).*$", "$1");
+        if (!database.endsWith("_test")) {
+            throw new IllegalStateException("Refusing to wipe database '" + database
+                    + "': SMS_TEST_PG_URL must point to a database whose name ends with _test");
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("drop schema if exists public cascade");
+            s.execute("create schema public");
+            s.execute("""
+                    do $$ begin
+                        if not exists (select 1 from pg_roles where rolname = 'sms_app') then
+                            create role sms_app nologin;
+                        end if;
+                    end $$""");
+        }
+        Flyway.configure()
+                .dataSource(url(), System.getenv("SMS_TEST_PG_USER"), System.getenv("SMS_TEST_PG_PASSWORD"))
+                .locations("classpath:db/migration", "classpath:db/seed")
+                .load()
+                .migrate();
+    }
+
+    static long scalar(Statement s, String sql) throws SQLException {
+        try (ResultSet rs = s.executeQuery(sql)) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
+    @Test
+    void seedDataIsLoaded() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            assertThat(scalar(s, "select count(*) from provinces")).isEqualTo(25);
+            assertThat(scalar(s, "select count(*) from roles")).isEqualTo(9);
+            assertThat(scalar(s, "select count(*) from role_permissions")).isPositive();
+        }
+    }
+
+    @Test
+    void monthlyPartitionsExistAheadAndHelperIsIdempotent() throws SQLException {
+        String count = """
+                select count(*) from pg_inherits i join pg_class p on p.oid = i.inhparent
+                where p.relname = 'audit_logs'""";
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            long before = scalar(s, count);
+            assertThat(before).as("default partition + current month + 12 ahead").isEqualTo(14);
+            s.execute("select ensure_monthly_partitions('audit_logs', 12)");
+            assertThat(scalar(s, count)).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void appRoleCanInsertButNeverChangeAuditLogs() throws SQLException {
+        String partition;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            try (ResultSet rs = s.executeQuery("""
+                    select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
+                    join pg_class p on p.oid = i.inhparent where p.relname = 'audit_logs' limit 1""")) {
+                rs.next();
+                partition = rs.getString(1);
+            }
+            s.execute("set role " + APP_ROLE);
+            s.executeUpdate("""
+                    insert into audit_logs (action, table_name, record_id, hash)
+                    values ('UPDATE', 'scores', 1, repeat('a', 64))""");
+            assertThat(scalar(s, "select count(*) from audit_logs")).isPositive();
+            assertThatThrownBy(() -> s.executeUpdate("update audit_logs set reason = 'x'"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+            assertThatThrownBy(() -> s.executeUpdate("delete from audit_logs"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+            assertThatThrownBy(() -> s.executeUpdate("delete from " + partition))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+        }
+    }
+
+    @Test
+    void appRoleCannotTouchFlywayHistoryOrCreateTables() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            assertThatThrownBy(() -> s.executeQuery("select * from flyway_schema_history"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+            assertThatThrownBy(() -> s.execute("create table hack (id int)"))
+                    .isInstanceOf(SQLException.class);
+        }
+    }
+
+    @Test
+    void roleScopeRulesAreEnforced() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("""
+                    insert into users (username, password_hash, display_name)
+                    values ('pg.teacher', 'argon2-hash', 'Teacher')""");
+            long userId = scalar(s, "select id from users where username = 'pg.teacher'");
+            assertThatThrownBy(() -> s.executeUpdate(
+                    "insert into user_roles (user_id, role_id, scope_type) values (" + userId + ", 7, 'SCHOOL')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_user_roles_scope");
+            assertThatThrownBy(() -> s.executeUpdate(
+                    "insert into user_roles (user_id, role_id, scope_type) values (" + userId + ", 7, 'NATIONAL')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("fk_user_roles_role_scope");
+
+            s.executeUpdate("insert into user_roles (user_id, role_id, scope_type) values (" + userId + ", 8, 'SELF')");
+            assertThatThrownBy(() -> s.executeUpdate(
+                    "insert into user_roles (user_id, role_id, scope_type) values (" + userId + ", 8, 'SELF')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_user_roles_assignment");
+        }
+    }
+
+    @Test
+    void rowLevelSecurityLimitsSchoolsToTheUsersScope() throws SQLException {
+        long schoolA;
+        long schoolB;
+        long districtA;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (12, '9901', 'A', 'A')");
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (2, '9902', 'B', 'B')");
+            districtA = scalar(s, "select id from districts where code = '9901'");
+            long districtB = scalar(s, "select id from districts where code = '9902'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('rls-a', " + districtA + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('rls-b', " + districtB + ")");
+            schoolA = scalar(s, "select id from schools where name_kh = 'rls-a'");
+            schoolB = scalar(s, "select id from schools where name_kh = 'rls-b'");
+        }
+        String count = "select count(*) from schools where name_kh like 'rls-%'";
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            // no scope set: nothing visible
+            assertThat(scalar(s, count)).isZero();
+            // one school
+            s.execute("select set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, count)).isEqualTo(1);
+            // a district
+            s.execute("select set_config('app.school_ids', '', false), set_config('app.district_ids', '"
+                    + districtA + "', false)");
+            assertThat(scalar(s, "select id from schools where name_kh like 'rls-%'")).isEqualTo(schoolA);
+            // a province (Battambang = 2)
+            s.execute("select set_config('app.district_ids', '', false), set_config('app.province_ids', '2', false)");
+            assertThat(scalar(s, "select id from schools where name_kh like 'rls-%'")).isEqualTo(schoolB);
+            // without nationwide scope the app role cannot change schools
+            assertThat(s.executeUpdate("update schools set name_en = 'x' where id = " + schoolB)).isZero();
+            assertThatThrownBy(() -> s.executeUpdate(
+                    "insert into schools (name_kh, district_id) values ('rls-c', " + districtA + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // nationwide scope sees and may change everything
+            s.execute("select set_config('app.scope', 'ALL', false)");
+            assertThat(scalar(s, count)).isEqualTo(2);
+            assertThat(s.executeUpdate("update schools set name_en = 'ok' where id = " + schoolB)).isEqualTo(1);
+        }
+    }
+
+    // req: S2-T01 — Sprint 2 tables: database rules that back up the services (BR-002/004/005/064, BR-030)
+    @Test
+    void sprint2ConstraintsGuardTheBusinessRules() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (12, '9911', 'C', 'C')");
+            long district = scalar(s, "select id from districts where code = '9911'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('s2-a', " + district + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('s2-b', " + district + ")");
+            long schoolA = scalar(s, "select id from schools where name_kh = 's2-a'");
+            long schoolB = scalar(s, "select id from schools where name_kh = 's2-b'");
+
+            // BR-064: one current academic year
+            s.executeUpdate("insert into academic_years (name, start_date, end_date, is_current) "
+                    + "values ('2090-2091', '2090-11-01', '2091-08-31', true)");
+            assertThatThrownBy(() -> s.executeUpdate("insert into academic_years (name, start_date, end_date, is_current) "
+                    + "values ('2091-2092', '2091-11-01', '2092-08-31', true)"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ux_academic_years_current");
+            long year = scalar(s, "select id from academic_years where name = '2090-2091'");
+
+            // one semester exam per semester; monthly tests need a month
+            s.executeUpdate("insert into semesters (academic_year_id, number, start_date, end_date) "
+                    + "values (" + year + ", 1, '2090-11-01', '2091-03-31')");
+            long semester = scalar(s, "select id from semesters where academic_year_id = " + year);
+            String exam = "insert into assessment_periods (academic_year_id, semester_id, period_type, name_kh, name_en) "
+                    + "values (" + year + ", " + semester + ", 'SEMESTER_EXAM', 'ប្រឡងឆមាស', 'Semester exam')";
+            s.executeUpdate(exam);
+            assertThatThrownBy(() -> s.executeUpdate(exam))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_assessment_periods");
+            assertThatThrownBy(() -> s.executeUpdate("insert into assessment_periods "
+                    + "(academic_year_id, semester_id, period_type, name_kh, name_en) values ("
+                    + year + ", " + semester + ", 'MONTHLY_TEST', 'x', 'x')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_assessment_periods_month");
+
+            // BR-030: no duplicate curriculum rule, also when the track is empty
+            s.executeUpdate("insert into subjects (code, name_kh, name_en) values ('S2MATH', 'គណិត', 'Math')");
+            long subject = scalar(s, "select id from subjects where code = 'S2MATH'");
+            String rule = "insert into curriculum_subjects (academic_year_id, grade_id, subject_id, max_score) values ("
+                    + year + ", 7, " + subject + ", 50)";
+            s.executeUpdate(rule);
+            assertThatThrownBy(() -> s.executeUpdate(rule))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_curriculum_subjects");
+            assertThat(scalar(s, "select count(*) from grades where has_tracks")).isEqualTo(3);   // EXT-003
+
+            s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values ("
+                    + schoolA + ", " + year + ", 7, '7A')");
+            s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values ("
+                    + schoolA + ", " + year + ", 7, '7B')");
+            long classA = scalar(s, "select id from classes where name = '7A' and school_id = " + schoolA);
+            long classB = scalar(s, "select id from classes where name = '7B' and school_id = " + schoolA);
+            s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values "
+                    + "('S2-0001', " + schoolA + ", 'សុខ ដារា', 'M', '2078-01-02')");
+            long student = scalar(s, "select id from students where student_code = 'S2-0001'");
+
+            // BR-002: active in one class only
+            s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) values ("
+                    + student + ", " + classA + ", " + schoolA + ", '2090-11-01')");
+            assertThatThrownBy(() -> s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) "
+                    + "values (" + student + ", " + classB + ", " + schoolA + ", '2090-11-01')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ux_enrollments_active_student");
+            // the copied school_id must be the class's school
+            assertThatThrownBy(() -> s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on, status, left_on) "
+                    + "values (" + student + ", " + classB + ", " + schoolB + ", '2090-11-01', 'COMPLETED', null)"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("fk_enrollments_class");
+            // BR-004: dropping out needs a date and a reason
+            assertThatThrownBy(() -> s.executeUpdate("update enrollments set status = 'DROPPED_OUT', left_on = '2091-01-10' "
+                    + "where student_id = " + student))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_enrollments_reason");
+
+            // BR-005: one main contact per student
+            for (String name : new String[] {"g1", "g2"}) {
+                s.executeUpdate("insert into guardians (name_kh, registered_school_id) values ('" + name + "', " + schoolA + ")");
+            }
+            long g1 = scalar(s, "select id from guardians where name_kh = 'g1'");
+            long g2 = scalar(s, "select id from guardians where name_kh = 'g2'");
+            s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship, is_primary) values ("
+                    + student + ", " + g1 + ", 'MOTHER', true)");
+            assertThatThrownBy(() -> s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship, is_primary) "
+                    + "values (" + student + ", " + g2 + ", 'FATHER', true)"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ux_student_guardians_primary");
+        }
+    }
+
+    // req: S2-T01, NFR-SEC-ACCESS — RLS on the Sprint 2 tables for a school-scoped user
+    @Test
+    void rowLevelSecurityLimitsPeopleAndClassesToTheSchool() throws SQLException {
+        long schoolA;
+        long schoolB;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (3, '9921', 'D', 'D')");
+            long district = scalar(s, "select id from districts where code = '9921'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('rls2-a', " + district + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('rls2-b', " + district + ")");
+            schoolA = scalar(s, "select id from schools where name_kh = 'rls2-a'");
+            schoolB = scalar(s, "select id from schools where name_kh = 'rls2-b'");
+            s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('2080-2081', '2080-11-01', '2081-08-31')");
+            long year = scalar(s, "select id from academic_years where name = '2080-2081'");
+            for (long school : new long[] {schoolA, schoolB}) {
+                String tag = school == schoolA ? "a" : "b";
+                s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values ("
+                        + school + ", " + year + ", 8, 'rls2-" + tag + "')");
+                s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values ('RLS2-"
+                        + tag + "', " + school + ", 'n', 'F', '2068-05-05')");
+                s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select st.id, cl.id, "
+                        + school + ", '2080-11-01' from students st, classes cl where st.student_code = 'RLS2-" + tag
+                        + "' and cl.name = 'rls2-" + tag + "'");
+                s.executeUpdate("insert into staff (name_kh, registered_school_id) values ('rls2-staff-" + tag + "', " + school + ")");
+                s.executeUpdate("insert into school_staff (school_id, staff_id, position, start_date) select " + school
+                        + ", id, 'TEACHER', '2080-11-01' from staff where name_kh = 'rls2-staff-" + tag + "'");
+                s.executeUpdate("insert into guardians (name_kh, registered_school_id) values ('rls2-g-" + tag + "', " + school + ")");
+                s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship) select st.id, g.id, 'MOTHER' "
+                        + "from students st, guardians g where st.student_code = 'RLS2-" + tag + "' and g.name_kh = 'rls2-g-" + tag + "'");
+            }
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            s.execute("select set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, "select count(*) from students where student_code like 'RLS2-%'")).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from classes where name like 'rls2-%'")).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from enrollments e join classes cl on cl.id = e.class_id "
+                    + "where cl.name like 'rls2-%'")).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from staff where name_kh like 'rls2-staff-%'")).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from guardians where name_kh like 'rls2-g-%'")).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from student_guardians sg join guardians g on g.id = sg.guardian_id "
+                    + "where g.name_kh like 'rls2-g-%'")).isEqualTo(1);
+            // writing into another school is refused
+            assertThatThrownBy(() -> s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) "
+                    + "values ('RLS2-x', " + schoolB + ", 'n', 'M', '2068-01-01')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            assertThatThrownBy(() -> s.executeUpdate("insert into staff (name_kh, registered_school_id) values ('x', " + schoolB + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // own school: INSERT ... RETURNING works before the first assignment exists
+            try (ResultSet rs = s.executeQuery("insert into staff (name_kh, registered_school_id) values ('rls2-new', "
+                    + schoolA + ") returning id")) {
+                assertThat(rs.next()).isTrue();
+            }
+            // nationwide scope sees both schools
+            s.execute("select set_config('app.scope', 'ALL', false)");
+            assertThat(scalar(s, "select count(*) from students where student_code like 'RLS2-%'")).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void trigramExtensionIsInstalled() throws SQLException {
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            assertThat(scalar(s, "select count(*) from pg_extension where extname = 'pg_trgm'")).isEqualTo(1);
+        }
+    }
+}

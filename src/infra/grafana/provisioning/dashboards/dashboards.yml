@@ -1,0 +1,8 @@
+# req: S1-T16 — load dashboards from /var/lib/grafana/dashboards
+apiVersion: 1
+providers:
+  - name: school-sms
+    folder: School SMS
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

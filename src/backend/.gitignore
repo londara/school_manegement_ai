@@ -1,0 +1,8 @@
+target/
+*.log
+.idea/
+*.iml
+.vscode/
+.env
+# local-only settings with passwords (Spring Boot reads ./config/*.yml)
+config/

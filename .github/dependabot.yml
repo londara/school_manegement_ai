@@ -1,0 +1,34 @@
+# req: S1-T04, TEST-PLAN §5 (OWASP A06 vulnerable components)
+# Weekly update PRs; each PR must pass CI like any other change. Minor + patch updates are grouped.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /src/backend
+    schedule: { interval: weekly, day: monday, time: "02:00", timezone: Asia/Phnom_Penh }
+    open-pull-requests-limit: 5
+    groups:
+      backend-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm   # pnpm lockfile
+    directory: /src/frontend
+    schedule: { interval: weekly, day: monday, time: "02:00", timezone: Asia/Phnom_Penh }
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /src/infra/testdata
+    schedule: { interval: monthly }
+
+  - package-ecosystem: docker
+    directories: [/src/backend, /src/frontend]
+    schedule: { interval: weekly, day: monday, time: "02:00", timezone: Asia/Phnom_Penh }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "02:00", timezone: Asia/Phnom_Penh }
+    groups:
+      actions:
+        patterns: ["*"]

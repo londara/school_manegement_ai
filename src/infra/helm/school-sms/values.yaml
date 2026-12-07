@@ -1,0 +1,100 @@
+# req: S1-T17, ADR-002, ADR-003, ADR-004
+# Defaults are production-shaped. Environment files (values-dev.yaml, ...) override them.
+# NO secrets here: they come from an existing Kubernetes Secret (see `secrets` below).
+
+global:
+  # Container registry; CI sets the owner, e.g. ghcr.io/<github-owner>
+  registry: ghcr.io/CHANGE-ME
+  # Image tag; CI sets the commit SHA. Never "latest".
+  tag: ""
+  imagePullSecrets: []
+
+# Kubernetes Secret created outside this chart (Vault / sealed / KMS-encrypted — ADR-004).
+# Required keys: DB_PASSWORD, DB_OWNER_PASSWORD, APP_SECURITY_JWT_PRIVATE_KEY, APP_SECURITY_JWT_PUBLIC_KEY,
+#   APP_FILES_SIGNING_KEY (Base64, 32+ bytes), APP_FILES_S3_ACCESS_KEY, APP_FILES_S3_SECRET_KEY,
+#   APP_CRYPTO_KEYS ("1:<Base64 32 bytes>"; class S column key, ADR-004 §2.3 — rotate yearly by adding "2:..").
+# Optional keys: REDIS_PASSWORD, APP_BOOTSTRAP_ADMIN_USERNAME, APP_BOOTSTRAP_ADMIN_PASSWORD.
+secrets:
+  existingSecret: school-sms-secrets
+
+# Non-secret settings shared by api and worker.
+config:
+  DB_URL: jdbc:postgresql://pgbouncer:6432/sms           # app traffic through PgBouncer (ADR-003)
+  DB_USER: sms_app
+  DB_MIGRATION_URL: jdbc:postgresql://postgres:5432/sms  # Flyway goes direct, as sms_owner
+  DB_OWNER_USER: sms_owner
+  DB_POOL_SIZE: "20"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  TRACING_SAMPLING: "0.1"
+  APP_FILES_STORE: S3                                    # SeaweedFS (ADR-002 amended)
+  APP_FILES_S3_ENDPOINT: http://seaweedfs-s3:8333
+  APP_FILES_S3_BUCKET: sms-files
+
+ingress:
+  enabled: true
+  className: nginx
+  host: sms.example.kh
+  tls:
+    enabled: true
+    clusterIssuer: letsencrypt
+  # CSV import (5 MB) is the largest request body in Sprint 1.
+  maxBodySize: 6m
+  annotations: {}
+
+# Database migrations as a Helm pre-install / pre-upgrade Job (RA-1-04). Off = api pods migrate at start.
+migrations:
+  enabled: true
+  timeoutSeconds: 600
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+
+# Namespace of the ingress controller and of Prometheus, for the NetworkPolicies.
+networkPolicy:
+  enabled: true
+  ingressControllerNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+
+podSecurity:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurity:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+web:
+  image: school-sms-web
+  replicas: 2
+  port: 3000
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 384Mi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPU: 70 }
+  pdb: { minAvailable: 1 }
+
+api:
+  image: school-sms-backend
+  replicas: 2
+  port: 8080
+  managementPort: 8081
+  javaOptions: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+  resources:
+    requests: { cpu: 500m, memory: 768Mi }
+    limits: { memory: 1536Mi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 20, targetCPU: 65 }
+  pdb: { minAvailable: 1 }
+
+worker:
+  enabled: true
+  image: school-sms-backend   # same image, worker profile
+  replicas: 1
+  managementPort: 8081
+  javaOptions: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }

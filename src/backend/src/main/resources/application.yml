@@ -1,0 +1,137 @@
+# req: CONST-TECH-01/03, NFR-SCALE-03, NFR-OPS-MON — ADR-001, ADR-003, architecture-overview §3
+# Secrets are never stored here: passwords come from environment variables (ADR-004 §2.3).
+spring:
+  application:
+    name: school-management
+  profiles:
+    default: api
+  threads:
+    virtual:
+      enabled: true            # virtual threads for high concurrency (ADR-001)
+  datasource:
+    # The app connects through PgBouncer (transaction pooling) with the limited role sms_app.
+    url: ${DB_URL:jdbc:postgresql://localhost:6432/sms}
+    username: ${DB_USER:sms_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      connection-timeout: 5000
+  flyway:
+    # Migrations run directly against PostgreSQL (not PgBouncer) as the owner role sms_owner.
+    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms}
+    user: ${DB_OWNER_USER:sms_owner}
+    password: ${DB_OWNER_PASSWORD:}
+    locations: classpath:db/migration,classpath:db/seed
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 200ms         # ADR-003: Redis is never allowed to slow requests down
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true   # NFR-SEC-INPUT: unknown JSON fields are rejected
+  servlet:
+    multipart:
+      max-file-size: 10MB        # API-JOB-03: Excel uploads up to 10 MB (FILE_TOO_LARGE above)
+      max-request-size: 11MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native   # real client IP behind the ingress (rate limits, login history)
+  compression:
+    enabled: true            # NFR-COMPAT-02
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}   # internal only, never routed by the ingress (threat model §3)
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  # Traces are sent by OTLP only when MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT is set (dev / prod).
+  # Metrics are scraped by Prometheus from /actuator/prometheus and logs go to stdout (Loki),
+  # so OTLP push for metrics and logs is turned off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+    logging:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ecs           # structured JSON logs (NFR-OPS-MON); request ID comes from the MDC
+
+app:
+  process: API
+  errors:
+    type-base: ${ERROR_TYPE_BASE:https://school-sms.kh/errors/}
+  redis:
+    enabled: true
+  # ADR-006. Keys ONLY from the secret store / environment:
+  #   APP_SECURITY_JWT_PRIVATE_KEY (EC P-256 PKCS#8 PEM), APP_SECURITY_JWT_PUBLIC_KEY (X.509 PEM)
+  # Without them the app refuses to start (except local / test profiles, which generate a throw-away key).
+  security:
+    jwt:
+      issuer: school-sms
+      access-ttl: 15m
+    session:
+      refresh-ttl: 30d
+    lockout:
+      max-failures: 5
+      duration: 15m
+  # First super admin (created once if none exists): APP_BOOTSTRAP_ADMIN_USERNAME / APP_BOOTSTRAP_ADMIN_PASSWORD
+  # Files (ADR-002 amended: SeaweedFS over S3). Servers: APP_FILES_STORE=S3, APP_FILES_S3_ENDPOINT,
+  # APP_FILES_S3_BUCKET; secrets APP_FILES_S3_ACCESS_KEY / APP_FILES_S3_SECRET_KEY / APP_FILES_SIGNING_KEY.
+  files:
+    store: LOCAL
+    link-ttl: 15m
+  # Background jobs (ADR-007 amended: PostgreSQL queue). The worker loop runs in the worker process only.
+  jobs:
+    poll-interval: 1s
+    concurrency: 8
+
+# API documentation (OpenAPI 3 + Swagger UI) — OFF by default; the local profile turns it on.
+# Never enable it on production: it lists every endpoint of a system holding children's data (ADR-004).
+# Dev / staging may enable it with SPRINGDOC_API_DOCS_ENABLED=true and SPRINGDOC_SWAGGER_UI_ENABLED=true
+# (the ingress only routes /api, so it is reachable only through a port-forward).
+springdoc:
+  api-docs:
+    enabled: false
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false
+    path: /swagger-ui.html
+    csrf:
+      enabled: true                 # copies the XSRF-TOKEN cookie into the X-XSRF-TOKEN header
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+    tags-sorter: alpha
+    operations-sorter: method
+    display-request-duration: true
+    try-it-out-enabled: true
+  paths-to-match: /api/**
+  default-produces-media-type: application/json

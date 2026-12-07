@@ -1,0 +1,73 @@
+{{- /* req: S1-T17, ADR-004 (least privilege), threat model §3 (only the ingress reaches web / api) */ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "sms.fullname" . }}
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- if .Values.networkPolicy.enabled }}
+{{- $ingressNs := .Values.networkPolicy.ingressControllerNamespace }}
+{{- $monNs := .Values.networkPolicy.monitoringNamespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sms.fullname" . }}-web
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sms.selector" (list . "web") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $ingressNs }} }
+      ports:
+        - { port: {{ .Values.web.port }} }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sms.fullname" . }}-api
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sms.selector" (list . "api") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $ingressNs }} }
+      ports:
+        - { port: {{ .Values.api.port }} }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $monNs }} }
+      ports:
+        - { port: {{ .Values.api.managementPort }} }
+{{- if .Values.worker.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sms.fullname" . }}-worker
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sms.selector" (list . "worker") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $monNs }} }
+      ports:
+        - { port: {{ .Values.worker.managementPort }} }
+{{- end }}
+{{- end }}

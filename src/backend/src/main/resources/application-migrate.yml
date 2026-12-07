@@ -1,0 +1,25 @@
+# req: RA-1-04, ADR-008 #8 — "migrate" profile: run the Flyway migrations, then exit.
+# Used by the Helm pre-install / pre-upgrade Job, the only place that gets the owner password
+# (DB_OWNER_PASSWORD). The api and worker pods run with SPRING_FLYWAY_ENABLED=false.
+spring:
+  main:
+    web-application-type: none     # no HTTP server
+  flyway:
+    enabled: true
+
+app:
+  redis:
+    enabled: false                 # not needed to migrate
+  jobs:
+    enabled: false
+  security:
+    jwt:
+      generate-if-missing: true    # no tokens are issued in this process
+  files:
+    generate-if-missing: true      # no download links are signed in this process
+  crypto:
+    required: false                # never reads or writes encrypted columns
+
+management:
+  server:
+    port: -1                       # no management port either

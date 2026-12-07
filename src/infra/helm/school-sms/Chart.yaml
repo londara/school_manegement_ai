@@ -1,0 +1,8 @@
+# req: S1-T17, ADR-002 (k3s / RKE2 in a Cambodian data center), architecture-overview §3
+apiVersion: v2
+name: school-sms
+description: School management system — web (Next.js), api and worker (Spring Boot)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.29.0-0"

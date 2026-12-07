@@ -1,0 +1,54 @@
+{{- /* req: S1-T17, ADR-001 / ADR-007 (worker process: jobs, never user traffic) */ -}}
+{{- if .Values.worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sms.fullname" . }}-worker
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+    {{- include "sms.selector" (list . "worker") | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "sms.selector" (list . "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sms.labels" . | nindent 8 }}
+        {{- include "sms.selector" (list . "worker") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.worker.managementPort | quote }}
+        prometheus.io/path: /actuator/prometheus
+    spec:
+      serviceAccountName: {{ include "sms.fullname" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurity | nindent 8 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: worker
+          image: {{ include "sms.image" (list . .Values.worker.image) }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.containerSecurity | nindent 12 }}
+          ports:
+            - { name: management, containerPort: {{ .Values.worker.managementPort }} }
+          env:
+            - { name: SPRING_PROFILES_ACTIVE, value: worker }
+            - { name: JAVA_TOOL_OPTIONS, value: {{ .Values.worker.javaOptions | quote }} }
+            {{- include "sms.backendEnv" . | nindent 12 }}
+          {{- include "sms.backendProbes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
+{{- end }}
