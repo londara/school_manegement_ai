@@ -348,8 +348,8 @@ class PostgresMigrationTest {
             s.executeUpdate("insert into schools (name_kh, district_id) values ('att-b', " + district + ")");
             schoolA = scalar(s, "select id from schools where name_kh = 'att-a'");
             schoolB = scalar(s, "select id from schools where name_kh = 'att-b'");
-            s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('2090-2091', '2090-11-01', '2091-08-31')");
-            year = scalar(s, "select id from academic_years where name = '2090-2091'");
+            s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('2095-2096', '2095-11-01', '2096-08-31')");
+            year = scalar(s, "select id from academic_years where name = '2095-2096'");
             // the app creates a year's partitions through the owner-rights function; running it twice is harmless
             s.execute("select ensure_attendance_partitions(" + year + ")");
             s.execute("select ensure_attendance_partitions(" + year + ")");
@@ -362,14 +362,14 @@ class PostgresMigrationTest {
                 s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values (" + school + ", "
                         + year + ", 7, 'att-" + tag + "')");
                 s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values ('ATT-"
-                        + tag + "', " + school + ", 'n', 'M', '2078-01-01')");
+                        + tag + "', " + school + ", 'n', 'M', '2083-01-01')");
                 s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select st.id, cl.id, "
-                        + school + ", '2090-11-01' from students st, classes cl where st.student_code = 'ATT-" + tag
+                        + school + ", '2095-11-01' from students st, classes cl where st.student_code = 'ATT-" + tag
                         + "' and cl.name = 'att-" + tag + "'");
                 s.executeUpdate("insert into attendance_sessions (academic_year_id, class_id, school_id, attendance_date, taken_by) "
-                        + "select " + year + ", id, " + school + ", '2090-11-05', " + user + " from classes where name = 'att-" + tag + "'");
+                        + "select " + year + ", id, " + school + ", '2095-11-05', " + user + " from classes where name = 'att-" + tag + "'");
                 s.executeUpdate("insert into attendance_records (academic_year_id, attendance_session_id, enrollment_id, school_id, "
-                        + "attendance_date, status) select " + year + ", se.id, e.id, " + school + ", '2090-11-05', 'LATE' "
+                        + "attendance_date, status) select " + year + ", se.id, e.id, " + school + ", '2095-11-05', 'LATE' "
                         + "from attendance_sessions se join enrollments e on e.class_id = se.class_id "
                         + "join classes cl on cl.id = se.class_id where cl.name = 'att-" + tag + "'");
             }
@@ -378,9 +378,10 @@ class PostgresMigrationTest {
             assertThat(scalar(s, "select count(*) from attendance_sessions_default")).isZero();
             // BR-020: one attendance per class per day
             assertThatThrownBy(() -> s.executeUpdate("insert into attendance_sessions (academic_year_id, class_id, school_id, "
-                    + "attendance_date, taken_by) select " + year + ", id, school_id, '2090-11-05', " + user
+                    + "attendance_date, taken_by) select " + year + ", id, school_id, '2095-11-05', " + user
                     + " from classes where name = 'att-a'"))
-                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_attendance_sessions_class_date");
+                    // on a partitioned table PostgreSQL names the partition's index, so check the error kind
+                    .isInstanceOf(SQLException.class).hasMessageContaining("duplicate key");
             // BR-022: only late / absent statuses
             assertThatThrownBy(() -> s.executeUpdate("update attendance_records set status = 'PRESENT' where school_id = "
                     + schoolA)).isInstanceOf(SQLException.class).hasMessageContaining("ck_attendance_records_status");
