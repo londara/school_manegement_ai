@@ -9,7 +9,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0, // flows change state (passwords); a retry would test a different situation
   workers: 2,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // github: each failure becomes a public annotation on the CI run (readable without logging in)
+  reporter: process.env.CI ? [["list"], ["github"], ["html", { open: "never" }]] : "list",
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {

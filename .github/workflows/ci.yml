@@ -53,10 +53,12 @@ jobs:
         run: bash mvnw -B -ntp verify
       - name: Fail if the PostgreSQL tests were skipped
         run: |
-          report=target/surefire-reports/TEST-kh.sms.db.PostgresMigrationTest.xml
-          if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
-            echo "::error::PostgreSQL tests did not run in CI (missing or skipped: $report)"; exit 1
-          fi
+          for name in PostgresMigrationTest PostgresApiIntegrationTest; do
+            report=target/surefire-reports/TEST-kh.sms.db.$name.xml
+            if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
+              echo "::error::PostgreSQL tests did not run in CI (missing or skipped: $report)"; exit 1
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

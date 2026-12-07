@@ -213,7 +213,7 @@ public class CalendarService {
         long id = keys.getKeyAs(Number.class).longValue();
         if (database.postgres()) {
             // the year's attendance partitions (V68, NFR-SCALE-04); owner-rights function, no DDL for the app role
-            jdbc.sql("select ensure_attendance_partitions(?)").param(id).query((rs, n) -> 1).list();
+            jdbc.sql("select ensure_attendance_partitions(cast(? as integer))").param(id).query((rs, n) -> 1).list();
         }
         audit.record(AuditEntry.of("INSERT", "academic_years", id, null, null,
                 values("name", name, "startDate", start.toString(), "endDate", end.toString())));
