@@ -4,5 +4,6 @@ target/
 *.iml
 .vscode/
 .env
-# local-only settings with passwords (Spring Boot reads ./config/*.yml)
-config/
+# local-only settings with passwords (Spring Boot reads ./config/*.yml). Leading "/" = only src/backend/config,
+# NOT the Java package kh/sms/shared/config (that mistake kept it out of the first commit).
+/config/
