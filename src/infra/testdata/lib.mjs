@@ -2,6 +2,7 @@
 //      NFR-PERF / NFR-SCALE (10,000-school staging data set)
 // Pure functions: build the SQL for N synthetic schools with their staff (and, from Sprint 2, classes,
 // students, guardians and enrollments — people.mjs). No I/O here (tested in lib.test.mjs, people.test.mjs).
+import { attendanceSql } from "./attendance.mjs";
 import { peopleSql, schoolPeople, yearSql } from "./people.mjs";
 
 /** Deterministic random numbers (mulberry32) so the same seed always gives the same data. */
@@ -47,12 +48,15 @@ export const lit = (v) => (v === null || v === undefined ? "null" : `'${String(v
  * Plans the data: provinces → synthetic districts → communes → schools → users.
  * Schools are spread evenly over the 25 provinces and up to 10 synthetic districts each.
  */
-export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 0, year = "2025-2026" }) {
+export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 0, year = "2025-2026", attendanceWeeks = 0 }) {
   if (!Number.isInteger(schools) || schools < 1 || schools > 100_000) throw new Error("schools must be 1..100000");
   if (!Number.isInteger(teachers) || teachers < 0 || teachers > 200) throw new Error("teachers must be 0..200");
   if (!Number.isInteger(students) || students < 0 || students > 2000) throw new Error("students must be 0..2000");
   if (!Number.isInteger(classesPerGrade) || classesPerGrade < 0 || classesPerGrade > 10) {
     throw new Error("classesPerGrade must be 0..10");
+  }
+  if (!Number.isInteger(attendanceWeeks) || attendanceWeeks < 0 || attendanceWeeks > 52) {
+    throw new Error("attendanceWeeks must be 0..52");
   }
   const perGrade = students > 0 ? Math.max(1, classesPerGrade) : classesPerGrade;
   const rand = rng(seed);
@@ -110,7 +114,7 @@ export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 
     users.push({ username, name: person(), phone: phone() });
     roles.push({ username, role: ROLE.PROVINCE_OFFICER, scope: "PROVINCE", province: pCode });
   }
-  const people = perGrade > 0 ? { seed, teachers, students, classesPerGrade: perGrade, year } : null;
+  const people = perGrade > 0 ? { seed, teachers, students, classesPerGrade: perGrade, year, attendanceWeeks } : null;
   return { districts: [...districts.values()], communes, schools: schoolRows, users, roles, people };
 }
 
@@ -194,6 +198,8 @@ where not exists (select 1 from user_roles x where x.user_id = u.id and x.role_i
         .map((school, k) => ({ school, people: schoolPeople(school, i + k + 1, users, data.people) }));
       yield* peopleSql(batch, data.people.year);
     }
+    // Sprint 3: attendance history of the weeks before today (S3-T10)
+    yield* attendanceSql(data.people.year, data.people.attendanceWeeks ?? 0);
   }
   yield "commit;";
 }

@@ -44,4 +44,23 @@ public class FileStoreConfig {
                 .build();
         return new S3FileStore(client, cfg.bucket());
     }
+
+    /**
+     * 업로드 바이러스 검사기.
+     * The virus scanner for uploads: ClamAV on servers, none on the developer PC ({@code app.files.virus-scan.mode}).
+     *
+     * @param properties scan settings
+     * @return the scanner
+     */
+    // req: RISK-022
+    @Bean
+    public VirusScanner virusScanner(VirusScanProperties properties) {
+        if (properties.mode() == VirusScanProperties.Mode.CLAMD) {
+            return new ClamdScanner(properties.host(), properties.port(), properties.timeout());
+        }
+        org.slf4j.LoggerFactory.getLogger(FileStoreConfig.class)
+                .warn("Virus scan of uploads is OFF (app.files.virus-scan.mode=NONE) — allowed only on a developer PC, "
+                        + "in CI and on the dev cluster (RISK-022)");
+        return VirusScanner.NONE;
+    }
 }

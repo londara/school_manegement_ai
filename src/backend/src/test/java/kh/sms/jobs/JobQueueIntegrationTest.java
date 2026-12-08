@@ -78,6 +78,7 @@ class JobQueueIntegrationTest {
     }
 
     static final AtomicInteger FLAKY_CALLS = new AtomicInteger();
+    static final AtomicInteger BUSY_CALLS = new AtomicInteger();
 
     @TestConfiguration
     static class Handlers {
@@ -102,6 +103,16 @@ class JobQueueIntegrationTest {
             return handler("TEST_FLAKY", ctx -> {
                 if (FLAKY_CALLS.incrementAndGet() == 1) {
                     throw new IllegalStateException("temporary problem");
+                }
+                return JobResult.of(Map.of("attempt", ctx.attempt()));
+            });
+        }
+
+        @Bean
+        JobHandler busyHandler() {
+            return handler("TEST_BUSY", ctx -> {
+                if (BUSY_CALLS.incrementAndGet() == 1) {
+                    throw new kh.sms.shared.error.ApiException(ErrorCode.SERVICE_UNAVAILABLE);
                 }
                 return JobResult.of(Map.of("attempt", ctx.attempt()));
             });
@@ -166,6 +177,7 @@ class JobQueueIntegrationTest {
         store.clear();
         jdbc.sql("delete from jobs").update();
         FLAKY_CALLS.set(0);
+        BUSY_CALLS.set(0);
         TestAccounts data = new TestAccounts(jdbc, passwords);
         long school = data.school(data.district());
         String a = TestAccounts.unique("jobowner");
@@ -226,6 +238,16 @@ class JobQueueIntegrationTest {
         assertThat(worker.runPending()).isEqualTo(1);
         assertThat(statusOf(id)).isEqualTo("SUCCEEDED");
         assertThat(jdbc.sql("select attempts from jobs where id = ?").param(id).query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void busyIsRetriedLaterNotFailed() {
+        long id = enqueueAsOwner("TEST_BUSY", Map.of());
+        worker.runPending();
+        assertThat(statusOf(id)).isNotEqualTo("FAILED");
+        clock.advance(Duration.ofHours(1));
+        worker.runPending();
+        assertThat(statusOf(id)).isEqualTo("SUCCEEDED");
     }
 
     @Test

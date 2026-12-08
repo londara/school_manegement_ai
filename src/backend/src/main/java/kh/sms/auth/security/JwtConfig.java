@@ -78,7 +78,8 @@ public class JwtConfig {
 
     /**
      * Argon2id 비밀번호 해시 (BR-057: 평문 저장 금지).
-     * Argon2id password hashing; plain passwords are never stored (BR-057).
+     * Argon2id password hashing; plain passwords are never stored (BR-057). At most {@code maxConcurrent} hashes
+     * run at the same time, so a burst of logins cannot starve other requests ({@link BoundedPasswordEncoder}).
      *
      * @param props security settings
      * @return the encoder
@@ -86,6 +87,8 @@ public class JwtConfig {
     @Bean
     public PasswordEncoder passwordEncoder(SecurityProperties props) {
         SecurityProperties.Password p = props.password();
-        return new Argon2PasswordEncoder(16, 32, p.parallelism(), p.memoryKb(), p.iterations());
+        PasswordEncoder argon2 = new Argon2PasswordEncoder(16, 32, p.parallelism(), p.memoryKb(), p.iterations());
+        int limit = BoundedPasswordEncoder.limit(p.maxConcurrent(), Runtime.getRuntime().availableProcessors());
+        return new BoundedPasswordEncoder(argon2, limit, p.waitTimeout());
     }
 }

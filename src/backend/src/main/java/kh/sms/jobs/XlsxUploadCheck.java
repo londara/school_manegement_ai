@@ -14,8 +14,8 @@ import kh.sms.shared.error.ErrorCode;
  * Checks an uploaded Excel file before it is stored: name, real content (an Office Open XML zip, not just
  * the extension), no macros, and limits against zip bombs and path tricks.
  *
- * <p>A virus scanner (ClamAV in the data center) plugs in later behind {@code FILE_REJECTED}; these checks
- * already stop the common attacks on spreadsheet uploads.
+ * <p>After these checks the file is virus-scanned ({@link VirusScanner}, ClamAV on servers) before it is stored;
+ * an infected file is refused with the same {@code FILE_REJECTED} (S3-T12, RISK-022).
  */
 // req: API-JOB-03 (.xlsx only, 10 MB), NFR-SEC-INPUT, A.12 UNSUPPORTED_FILE_TYPE / FILE_REJECTED
 public final class XlsxUploadCheck {

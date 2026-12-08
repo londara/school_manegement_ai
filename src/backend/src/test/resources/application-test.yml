@@ -19,6 +19,8 @@ app:
   files:
     local-dir: target/test-files
     generate-if-missing: true
+    virus-scan:
+      mode: NONE                  # VirusScanIntegrationTest turns CLAMD on against a fake clamd
   jobs:
     enabled: false              # tests run jobs with JobWorker.runPending()
   security:

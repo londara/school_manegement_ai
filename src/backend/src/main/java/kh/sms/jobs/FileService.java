@@ -18,10 +18,13 @@ import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.security.CurrentUser;
 import kh.sms.shared.security.CurrentUsers;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 파일 서비스: 업로드, 생성 파일 저장, 다운로드 링크.
@@ -31,6 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 // req: API-JOB-02/03, FR-OPS-002, FR-STU-003, ADR-002 (amended), ADR-004
 @Service
 public class FileService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FileService.class);
 
     /**
      * 저장된 파일 정보.
@@ -76,6 +81,8 @@ public class FileService {
     private final FileLinks links;
     private final FileProperties properties;
     private final Clock clock;
+    private final VirusScanner scanner;
+    private final TransactionTemplate tx;
 
     /**
      * 생성자.
@@ -86,13 +93,18 @@ public class FileService {
      * @param links      link signer
      * @param properties settings
      * @param clock      clock
+     * @param scanner    virus scanner for uploads (RISK-022)
+     * @param tx         transaction for storing an upload (the scan runs before it, outside)
      */
-    public FileService(JdbcClient jdbc, FileStore store, FileLinks links, FileProperties properties, Clock clock) {
+    public FileService(JdbcClient jdbc, FileStore store, FileLinks links, FileProperties properties, Clock clock,
+            VirusScanner scanner, TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.store = store;
         this.links = links;
         this.properties = properties;
         this.clock = clock;
+        this.scanner = scanner;
+        this.tx = tx;
     }
 
     /**
@@ -100,21 +112,50 @@ public class FileService {
      * Stores an Excel file uploaded for an import, owned by the current user. Whether the user may import
      * into a school is checked when the import job is requested.
      *
+     * <p>The file is virus-scanned before anything is stored, outside the transaction, so a slow scanner never
+     * holds a database connection. Infected: {@code FILE_REJECTED}; scanner not answering:
+     * {@code SERVICE_UNAVAILABLE} (never stored unscanned).
+     *
      * @param fileName original name
      * @param content  bytes
      * @param schoolId school the upload is for, or {@code null}
      * @return the stored file
      */
-    // req: API-JOB-03
-    @Transactional
+    // req: API-JOB-03, RISK-022
     public StoredFile upload(String fileName, byte[] content, Long schoolId) {
         CurrentUser user = CurrentUsers.require();
         if (content.length > properties.uploadMaxBytes()) {
             throw new ApiException(ErrorCode.FILE_TOO_LARGE, Map.of("maxMb", properties.uploadMaxBytes() / (1024 * 1024)));
         }
         XlsxUploadCheck.check(fileName, content);
-        return save(content, safeName(fileName), XlsxUploadCheck.XLSX, "IMPORT_UPLOAD", schoolId, user.userId(),
-                properties.uploadRetention());
+        VirusScanner.Verdict verdict;
+        try {
+            verdict = scanner.scan(content);
+        } catch (VirusScanner.ScannerUnavailableException e) {
+            LOG.error("Virus scanner unavailable, upload refused: {}", e.getMessage());
+            throw new ApiException(ErrorCode.SERVICE_UNAVAILABLE);
+        }
+        if (!verdict.clean()) {
+            LOG.warn("Upload refused, virus found: {} (user {}, {} bytes)", verdict.signature(), user.userId(),
+                    content.length);
+            throw new ApiException(ErrorCode.FILE_REJECTED);
+        }
+        // The content goes to storage before the short transaction that records it (no connection held during
+        // the upload to S3); if recording fails, the stored object is removed again.
+        Instant now = clock.instant();
+        String key = newKey(now);
+        store.put(key, content, XlsxUploadCheck.XLSX);
+        try {
+            return tx.execute(status -> insertRow(key, now, content, safeName(fileName), XlsxUploadCheck.XLSX,
+                    "IMPORT_UPLOAD", schoolId, user.userId(), properties.uploadRetention()));
+        } catch (RuntimeException e) {
+            try {
+                store.delete(key);
+            } catch (RuntimeException cleanup) {
+                LOG.warn("Could not remove stored upload {} after a failed insert", key, cleanup);
+            }
+            throw e;
+        }
     }
 
     /**
@@ -140,8 +181,17 @@ public class FileService {
     private StoredFile save(byte[] content, String fileName, String contentType, String purpose, Long schoolId,
             Long ownerUserId, Duration retention) {
         Instant now = clock.instant();
-        String key = DAY.format(now) + "/" + UUID.randomUUID();
+        String key = newKey(now);
         store.put(key, content, contentType);
+        return insertRow(key, now, content, fileName, contentType, purpose, schoolId, ownerUserId, retention);
+    }
+
+    private static String newKey(Instant now) {
+        return DAY.format(now) + "/" + UUID.randomUUID();
+    }
+
+    private StoredFile insertRow(String key, Instant now, byte[] content, String fileName, String contentType,
+            String purpose, Long schoolId, Long ownerUserId, Duration retention) {
         Instant expires = retention == null ? null : now.plus(retention);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("""

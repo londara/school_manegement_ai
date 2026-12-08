@@ -1,4 +1,4 @@
-# Synthetic test data (S1-T18, S2-T14)
+# Synthetic test data (S1-T18, S2-T14, S3-T10)
 
 Generates fake schools, staff, classes and students for **dev, staging and CI only**. Real student or staff data never leaves
 production (TEST-PLAN §8).
@@ -19,10 +19,13 @@ For `--schools N --teachers T`:
 | Classes | `--classes-per-grade` per grade the school teaches (grades 10–12 get a track); homeroom = a teacher | name `7A`, `7B` … |
 | Students | `--students` per school, spread over the classes, ACTIVE enrollment, age fits the grade | code `SYN0000010001` |
 | Guardians | one main contact per student; every 4th student is a sibling sharing the guardian | Latin name `SYN-G-000001-0001`, phone `000 …` |
+| Attendance history (`--attendance-weeks W`, 0–52) | one sheet per class and school day of the W weeks **before today** (Cambodia time, school week setting, no holidays, inside the year), taken at 07:15 by the homeroom teacher; about 5 % of students marked (2 % late, 1.5 % absent with permission, 1.5 % without) | only synthetic schools (`SYN-…`); today is left empty for the load test |
 
 - Names are random Khmer names; phone numbers start with `000` (never a real number).
 - All users share one password (stored only as an Argon2id hash) and do not have to change it at first login.
 - The same `--seed` always gives the same data. Loading twice keeps existing rows.
+- The attendance days are worked out when the file is loaded (`now()` in Asia/Phnom_Penh), so a file loaded next week still
+  fills the weeks before that day. One statement pair per day keeps each statement small at 10,000 schools.
 - 10,000 schools with 20 teachers each → 220,275 users, about 56 MB of SQL, generated in under a second.
 - The SQL is streamed to the file school by school, so `--schools 10000 --students 300` (3 million students)
   does not need the whole file in memory. No class S (encrypted) fields are generated.

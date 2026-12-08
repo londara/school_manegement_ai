@@ -199,7 +199,14 @@ public class JobWorker implements SmartLifecycle {
             repository.fail(workerId, job.id(), f.code().name(), json.writeValueAsString(f.args()),
                     f.summary() == null ? null : json.writeValueAsString(f.summary()), f.fileId());
         } catch (ApiException e) {
-            repository.fail(workerId, job.id(), e.code().name(), json.writeValueAsString(e.args()), null, null);
+            if (e.code() == ErrorCode.SERVICE_UNAVAILABLE && job.attempts() < job.maxAttempts()) {
+                // "busy" (e.g. no free password-hash slot, virus scanner down) is temporary: try again later
+                Instant next = clock.instant().plus(properties.retryDelay(job.attempts()));
+                LOG.warn("Job {} ({}) attempt {} busy; retry at {}", job.id(), job.type(), job.attempts(), next);
+                repository.retryLater(workerId, job.id(), next, e.code().name());
+            } else {
+                repository.fail(workerId, job.id(), e.code().name(), json.writeValueAsString(e.args()), null, null);
+            }
         } catch (RuntimeException e) {
             Throwable cause = e instanceof JobExecutionException ? e.getCause() : e;
             if (job.attempts() < job.maxAttempts()) {

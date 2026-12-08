@@ -14,6 +14,7 @@ import kh.sms.shared.security.SecurityProperties;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 내 계정: 조회, 정보 수정, 비밀번호 변경.
@@ -29,6 +30,7 @@ public class AccountService {
     private final SessionService sessions;
     private final AuditService audit;
     private final SecurityProperties props;
+    private final TransactionTemplate tx;
 
     /**
      * 생성자.
@@ -40,15 +42,17 @@ public class AccountService {
      * @param sessions  sessions
      * @param audit     audit log
      * @param props     security settings
+     * @param tx        short transactions (password hashing stays outside them)
      */
     public AccountService(AccountRepository accounts, PasswordEncoder passwords, PermissionVersions versions,
-            SessionService sessions, AuditService audit, SecurityProperties props) {
+            SessionService sessions, AuditService audit, SecurityProperties props, TransactionTemplate tx) {
         this.accounts = accounts;
         this.passwords = passwords;
         this.versions = versions;
         this.sessions = sessions;
         this.audit = audit;
         this.props = props;
+        this.tx = tx;
     }
 
     /**
@@ -99,9 +103,13 @@ public class AccountService {
      * @return the updated account
      */
     // req: FR-AUTH-003, BR-054, API-AUTH-05, Appendix A.3
-    @Transactional
     public Account changePassword(long userId, String currentPassword, String newPassword, UUID currentFamily) {
-        String hash = accounts.passwordHash(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHENTICATED));
+        // Both hashes (check + new) run outside any transaction: no database connection is held while they wait
+        // for a hash slot (BoundedPasswordEncoder) — every teacher changes the temporary password on day one.
+        String hash = tx.execute(status -> accounts.passwordHash(userId).orElse(null));
+        if (hash == null) {
+            throw new ApiException(ErrorCode.UNAUTHENTICATED);
+        }
         if (!passwords.matches(currentPassword, hash)) {
             throw new ApiException(ErrorCode.WRONG_CURRENT_PASSWORD);
         }
@@ -112,10 +120,14 @@ public class AccountService {
         if (newPassword.equals(currentPassword)) {
             throw new ApiException(ErrorCode.PASSWORD_SAME_AS_OLD);
         }
-        accounts.updatePassword(userId, passwords.encode(newPassword), false);
-        sessions.endOtherSessions(userId, currentFamily);
-        versions.bump(Set.of(userId));
-        audit.record(AuditEntry.of("CHANGE_PASSWORD", "users", userId, null, null, Map.of("passwordChanged", true)));
-        return get(userId);
+        String newHash = passwords.encode(newPassword);
+        return tx.execute(status -> {
+            accounts.updatePassword(userId, newHash, false);
+            sessions.endOtherSessions(userId, currentFamily);
+            versions.bump(Set.of(userId));
+            audit.record(AuditEntry.of("CHANGE_PASSWORD", "users", userId, null, null,
+                    Map.of("passwordChanged", true)));
+            return get(userId);
+        });
     }
 }

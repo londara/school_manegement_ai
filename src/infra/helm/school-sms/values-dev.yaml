@@ -4,6 +4,7 @@ ingress:
 
 config:
   TRACING_SAMPLING: "1.0"
+  APP_FILES_VIRUS_SCAN_MODE: NONE   # no ClamAV in the dev cluster yet; synthetic data only
 
 web:
   replicas: 1

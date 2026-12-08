@@ -61,12 +61,16 @@ public record SecurityProperties(
      * @param memoryKb    Argon2 memory in KiB
      * @param iterations  Argon2 iterations
      * @param parallelism Argon2 parallelism
+     * @param maxConcurrent hashes allowed at the same time; 0 = half the CPU cores (S3-T11)
+     * @param waitTimeout   how long a login may wait for a free hash slot before "busy, try again"
      */
     public record Password(
             @DefaultValue("8") int minLength,
             @DefaultValue("19456") int memoryKb,
             @DefaultValue("2") int iterations,
-            @DefaultValue("1") int parallelism) {
+            @DefaultValue("1") int parallelism,
+            @DefaultValue("0") int maxConcurrent,
+            @DefaultValue("10s") Duration waitTimeout) {
     }
 
     /**

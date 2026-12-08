@@ -109,6 +109,10 @@ app:
   files:
     store: LOCAL
     link-ttl: 15m
+    # Virus scan of uploads (RISK-022): CLAMD unless a profile turns it off (only local, test, dev cluster).
+    # APP_FILES_VIRUS_SCAN_HOST / _PORT. If clamd does not answer, the upload is refused, never stored unscanned.
+    virus-scan:
+      mode: CLAMD
   # Background jobs (ADR-007 amended: PostgreSQL queue). The worker loop runs in the worker process only.
   jobs:
     poll-interval: 1s

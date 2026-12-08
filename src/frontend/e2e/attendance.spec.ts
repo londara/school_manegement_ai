@@ -1,4 +1,4 @@
-// req: S3-T08 / TEST-PLAN §7 — "a teacher takes attendance of a 40-student class on the phone in under a minute"
+// req: S3-T08, S3-T13 / TEST-PLAN §7 — "a teacher takes attendance of a 40-student class on the phone in under a minute"
 // on the real stack (Android emulation). FR-ATT-001..003, FR-ATT-005, NFR-USE-03.
 // Uses the synthetic data loaded by CI (src/infra/testdata): school 00008 teaches grades 7–9 only, teacher t002 is
 // homeroom of 8A, which has 10 synthetic students; the director first imports 30 more so 8A has 40.
@@ -103,6 +103,8 @@ test("E2E 7: a teacher takes attendance of a 40-student class on the phone in un
   await expect(students.nth(0).getByRole("button").first()).toHaveAttribute("aria-label", new RegExp(`: ${A.status.LATE}$`));
   await expect(students.nth(2).getByRole("button").first())
     .toHaveAttribute("aria-label", new RegExp(`: ${A.status.ABSENT_NO_PERMISSION}$`));
+  const lateName = (await students.nth(0).getByRole("button").first().getAttribute("aria-label"))!
+    .replace(new RegExp(`: ${A.status.LATE}$`), "");
 
   // 5. The director's daily status shows 8A as taken
   await context.clearCookies();
@@ -111,4 +113,13 @@ test("E2E 7: a teacher takes attendance of a 40-student class on the phone in un
   await page.goto(`/attendance?date=${day}`);
   const row = page.locator("li:visible").filter({ hasText: CLASS }).first();
   await expect(row).toContainText(A.daily.takenAt.replace(" {time}", ""));
+
+  // 6. … and opens the monthly totals of 8A: the month has days taken, the late student at least one late day
+  await row.getByRole("link", { name: A.daily.month, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/attendance/classes/\\d+/summary\\?month=${day.slice(0, 7)}`));
+  await expect(page.getByTestId("days-taken").locator("visible=true")).not.toHaveText("០");
+  const lateRow = page.locator("tr:visible")
+    .filter({ has: page.getByRole("cell", { name: lateName, exact: true }) }).first();
+  await expect(lateRow).toBeVisible();
+  await expect(lateRow.locator("td").nth(3)).not.toHaveText("០"); // late column, Khmer digits
 });

@@ -30,6 +30,11 @@ config:
   APP_FILES_STORE: S3                                    # SeaweedFS (ADR-002 amended)
   APP_FILES_S3_ENDPOINT: http://seaweedfs-s3:8333
   APP_FILES_S3_BUCKET: sms-files
+  # Virus scan of uploads (RISK-022): ClamAV daemon (clamd) reachable at this address. Uploads are refused as
+  # "busy" while it does not answer, so deploy ClamAV (e.g. clamav/clamav, port 3310) before imports are used.
+  APP_FILES_VIRUS_SCAN_MODE: CLAMD
+  APP_FILES_VIRUS_SCAN_HOST: clamav
+  APP_FILES_VIRUS_SCAN_PORT: "3310"
 
 ingress:
   enabled: true
@@ -38,8 +43,9 @@ ingress:
   tls:
     enabled: true
     clusterIssuer: letsencrypt
-  # CSV import (5 MB) is the largest request body in Sprint 1.
-  maxBodySize: 6m
+  # Largest request body: an .xlsx import upload (10 MB, API-JOB-03) plus multipart overhead. Bigger bodies get
+  # the app's FILE_TOO_LARGE message only if nginx lets them through.
+  maxBodySize: 11m
   annotations: {}
 
 # Database migrations as a Helm pre-install / pre-upgrade Job (RA-1-04). Off = api pods migrate at start.

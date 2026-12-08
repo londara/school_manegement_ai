@@ -11,7 +11,7 @@ import kh.sms.shared.redis.FastStore;
 import kh.sms.shared.security.SecurityProperties;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 비밀번호 로그인 검사 (잠금·이력 포함).
@@ -20,8 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Returns an outcome instead of throwing, so the failure counter and history are committed even when the
  * login fails. Unknown usernames and wrong passwords give the same answer, take the same hashing time and are
  * counted the same way, so the response never reveals whether an account exists (API Appendix A.1).
+ *
+ * <p>The password hash (Argon2id, deliberately slow) is checked <b>outside</b> any transaction: the account is
+ * read in one short transaction and the result written in another, so a burst of logins (every teacher at
+ * 7:00) never holds database connections while hashing and cannot starve attendance requests (S3-T11).
  */
-// req: FR-AUTH-001, FR-AUTH-002, BR-055, BR-057, TC-001-01..03
+// req: FR-AUTH-001, FR-AUTH-002, BR-055, BR-057, TC-001-01..03, NFR-PERF-02, NFR-SCALE-02
 @Service
 public class LoginService {
 
@@ -63,6 +67,7 @@ public class LoginService {
     private final PasswordEncoder passwords;
     private final FastStore store;
     private final SecurityProperties props;
+    private final TransactionTemplate tx;
     private final String dummyHash;
 
     /**
@@ -74,14 +79,16 @@ public class LoginService {
      * @param passwords password encoder
      * @param store     key-value store (unknown-username counters)
      * @param props     security settings
+     * @param tx        short transactions around the reads and writes (never around hashing)
      */
     public LoginService(AccountRepository accounts, LoginHistoryRepository history, PasswordEncoder passwords,
-            FastStore store, SecurityProperties props) {
+            FastStore store, SecurityProperties props, TransactionTemplate tx) {
         this.accounts = accounts;
         this.history = history;
         this.passwords = passwords;
         this.store = store;
         this.props = props;
+        this.tx = tx;
         this.dummyHash = passwords.encode("timing-equalizer-not-a-password");
     }
 
@@ -96,45 +103,47 @@ public class LoginService {
      * @return the outcome
      */
     // req: FR-AUTH-001, FR-AUTH-002
-    @Transactional
     public Outcome login(String username, String password, String ip, String userAgent) {
         int maxFailures = props.lockout().maxFailures();
         Duration lockFor = props.lockout().duration();
-        LoginRow row = accounts.findLogin(username).orElse(null);
+        LoginRow row = tx.execute(status -> accounts.findLogin(username).orElse(null));
 
         if (row == null) {
             passwords.matches(password, dummyHash);
             String key = "login:unknown:" + username.toLowerCase(java.util.Locale.ROOT);
             long attempts = store.increment(key, lockFor);
-            history.record(null, username, false, "UNKNOWN_USER", ip, userAgent);
+            tx.executeWithoutResult(status -> history.record(null, username, false, "UNKNOWN_USER", ip, userAgent));
             return attempts > maxFailures ? Outcome.locked(store.timeToLive(key))
                     : Outcome.fail(ErrorCode.INVALID_CREDENTIALS);
         }
 
         Instant now = Instant.now();
         if (row.lockedUntil() != null && row.lockedUntil().isAfter(now)) {
-            history.record(row.id(), username, false, "LOCKED", ip, userAgent);
+            tx.executeWithoutResult(status -> history.record(row.id(), username, false, "LOCKED", ip, userAgent));
             return Outcome.locked(Duration.between(now, row.lockedUntil()));
         }
 
         if (!passwords.matches(password, row.passwordHash())) {
-            int failures = row.failedLogins() + 1;
-            if (failures >= maxFailures) {
-                accounts.recordFailure(row.id(), 0, now.plus(lockFor));
-            } else {
-                accounts.recordFailure(row.id(), failures, null);
-            }
-            history.record(row.id(), username, false, "WRONG_PASSWORD", ip, userAgent);
+            tx.executeWithoutResult(status -> {
+                accounts.recordFailure(row.id(), maxFailures, now.plus(lockFor));
+                history.record(row.id(), username, false, "WRONG_PASSWORD", ip, userAgent);
+            });
             return Outcome.fail(ErrorCode.INVALID_CREDENTIALS);
         }
 
         if (!row.active()) {
-            history.record(row.id(), username, false, "DISABLED", ip, userAgent);
+            tx.executeWithoutResult(status -> history.record(row.id(), username, false, "DISABLED", ip, userAgent));
             return Outcome.fail(ErrorCode.ACCOUNT_DISABLED);
         }
 
-        accounts.recordSuccess(row.id());
-        history.record(row.id(), username, true, null, ip, userAgent);
-        return Outcome.ok(row.id());
+        boolean unlocked = Boolean.TRUE.equals(tx.execute(status -> {
+            if (!accounts.recordSuccess(row.id(), now)) {
+                history.record(row.id(), username, false, "LOCKED", ip, userAgent);
+                return false;
+            }
+            history.record(row.id(), username, true, null, ip, userAgent);
+            return true;
+        }));
+        return unlocked ? Outcome.ok(row.id()) : Outcome.locked(lockFor);
     }
 }

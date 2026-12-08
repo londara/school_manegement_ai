@@ -115,27 +115,40 @@ public class AccountRepository {
      * 비밀번호 오류 기록 (필요하면 잠금).
      * Records a wrong password; locks the account when needed.
      *
+     * <p>Counts in the database in one statement (not "read, add one, write back"), so wrong guesses sent at the
+     * same moment are all counted and the lock cannot be outrun (BR-055). Reaching {@code maxFailures} locks the
+     * account until {@code lockUntil} and starts the count again.
+     *
      * @param userId      user ID
-     * @param failures    new failure count
-     * @param lockedUntil lock end or {@code null}
+     * @param maxFailures wrong passwords that lock the account
+     * @param lockUntil   lock end if this failure locks it
      */
-    public void recordFailure(long userId, int failures, Instant lockedUntil) {
-        jdbc.sql("update users set failed_login_count = ?, locked_until = ?, updated_at = current_timestamp where id = ?")
-                .param(failures).param(lockedUntil == null ? null : Timestamp.from(lockedUntil)).param(userId)
+    public void recordFailure(long userId, int maxFailures, Instant lockUntil) {
+        jdbc.sql("""
+                        update users
+                        set failed_login_count = case when failed_login_count + 1 >= ? then 0 else failed_login_count + 1 end,
+                            locked_until = case when failed_login_count + 1 >= ? then ? else locked_until end,
+                            updated_at = current_timestamp
+                        where id = ?""")
+                .param(maxFailures).param(maxFailures).param(Timestamp.from(lockUntil)).param(userId)
                 .update();
     }
 
     /**
      * 로그인 성공 기록.
-     * Records a successful login.
+     * Records a successful login — unless the account was locked meanwhile (by wrong guesses sent at the same
+     * time); a right password must not clear a lock it did not see.
      *
      * @param userId user ID
+     * @param now    the current time (the app's clock, as used for the lock)
+     * @return {@code false} when the account is locked
      */
-    public void recordSuccess(long userId) {
-        jdbc.sql("""
+    public boolean recordSuccess(long userId, Instant now) {
+        return jdbc.sql("""
                         update users set failed_login_count = 0, locked_until = null, last_login_at = current_timestamp,
-                               updated_at = current_timestamp where id = ?""")
-                .param(userId).update();
+                               updated_at = current_timestamp
+                        where id = ? and (locked_until is null or locked_until <= ?)""")
+                .param(userId).param(Timestamp.from(now)).update() == 1;
     }
 
     /**

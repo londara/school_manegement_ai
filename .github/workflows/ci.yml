@@ -238,7 +238,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       # Synthetic data first: the Sprint 2 E2E needs a current year, classes and homeroom teachers (S2-T14).
-      - name: Synthetic data — 10 schools, users, classes, 30 students each (S1-T18, S2-T14)
+      - name: Synthetic data — 10 schools, users, classes, 30 students each, 3 weeks of attendance (S1-T18, S2-T14, S3-T10)
         run: |
           cd src/infra/testdata
           pnpm install --frozen-lockfile
@@ -248,7 +248,7 @@ jobs:
           if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
           echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
@@ -261,10 +261,21 @@ jobs:
               where s.student_code like 'SYN%' and e.status = 'ACTIVE';
             select 'guardians=' || count(*) from student_guardians sg join students s on s.id = sg.student_id
               where s.student_code like 'SYN%';
-            select 'current=' || count(*) from academic_years where is_current;" | tee counts.txt
+            select 'current=' || count(*) from academic_years where is_current;
+            -- S3-T10: about 5 % of student-days marked (none in the first weeks of a year: nothing before its start)
+            select 'sessions=' || count(*) from attendance_sessions se join schools s on s.id = se.school_id
+              where s.emis_code like 'SYN-%';
+            select 'history=' || case when d.n = 0 then 'none' when r.n::numeric / d.n between 0.02 and 0.08
+                then 'ok' else 'bad ' || r.n || '/' || d.n end
+            from (select count(*) n from attendance_sessions se join enrollments e on e.class_id = se.class_id
+                    and e.enrolled_on <= se.attendance_date join schools s on s.id = se.school_id
+                  where s.emis_code like 'SYN-%') d,
+                 (select count(*) n from attendance_records ar join schools s on s.id = ar.school_id
+                  where s.emis_code like 'SYN-%') r;" | tee counts.txt
           for want in schools=10 students=300 active=300 guardians=300 current=1; do
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
+          grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }
 
       - name: A synthetic user can log in
         run: |
@@ -280,6 +291,22 @@ jobs:
           E2E_BASE_URL: http://localhost:3000
           E2E_ADMIN_USERNAME: e2e.admin
         run: E2E_ADMIN_PASSWORD="$ADMIN_PW" E2E_SYNTH_PASSWORD="$SYNTH_PW" pnpm e2e
+
+      - name: Load smoke — morning attendance, 30 teachers at 5 sheets/s (S3-T11, NFR-PERF-02/03)
+        env:
+          K6_VERSION: v2.4.0
+          K6_SHA256: 5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/k6.tgz" \
+            "https://github.com/grafana/k6/releases/download/$K6_VERSION/k6-$K6_VERSION-linux-amd64.tar.gz"
+          echo "$K6_SHA256  $RUNNER_TEMP/k6.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/k6.tgz" -C "$RUNNER_TEMP" --strip-components=1
+          # September–October lie between school years: no sheet can be edited, so no save is expected
+          M=$(TZ=Asia/Phnom_Penh date +%-m)
+          if [ "$M" = 9 ] || [ "$M" = 10 ]; then EXPECT_SAVES=0; else EXPECT_SAVES=1; fi
+          "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
+            -e SCHOOLS=10 -e TEACHERS=3 -e RATE=5 -e DURATION=30s -e EXPECT_SAVES="$EXPECT_SAVES" \
+            src/infra/load/attendance-morning.js
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

@@ -21,6 +21,8 @@ app:
       generate-if-missing: true   # developer PC only: throw-away signing key, logins end on restart
   files:
     generate-if-missing: true     # throw-away download-link key on a developer PC; files go to ~/.sms/files
+    virus-scan:
+      mode: NONE                  # no ClamAV on the PC or in CI (RISK-022: servers scan)
   crypto:
     local-key-file: ~/.sms/column-key   # created once on this PC, outside the repository; servers use APP_CRYPTO_KEYS
   jobs:
