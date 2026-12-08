@@ -15,6 +15,7 @@ import kh.sms.jobs.ExcelSheets.Column;
 import kh.sms.jobs.ExcelSheets.DataRow;
 import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.FileService;
+import kh.sms.jobs.ImportRows;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
@@ -146,7 +147,7 @@ public class StaffImportService implements JobHandler {
     @Transactional
     public StudentImportService.Queued start(long schoolId, long fileId) {
         guard.requireSchool(StaffService.STAFF_MANAGE, schoolId);
-        StudentImportService.requireOwnUpload(jdbc, fileId);
+        ImportRows.requireOwnUpload(jdbc, fileId);
         return new StudentImportService.Queued(String.valueOf(jobs.enqueue(TYPE, schoolId, new Payload(fileId))));
     }
 

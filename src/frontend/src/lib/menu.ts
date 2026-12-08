@@ -40,7 +40,8 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
       // S3-T09: the whole school on one day (director, admin staff, offices)
       { item: { key: "attendance", href: "/attendance", icon: "calendarCheck" }, all: ["ATTENDANCE_VIEW"],
         any: ["CLASS_MANAGE", "REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
-      { item: { key: "scores", href: "/soon/scores", icon: "clipboard", sprint: 4 }, any: ["SCORE_ENTER", "SCORE_APPROVE"] },
+      // S4-T06: teachers enter scores of their classes (S4-T07 adds the director's school view)
+      { item: { key: "scores", href: "/scores", icon: "clipboard" }, any: ["SCORE_ENTER", "SCORE_APPROVE"] },
     ],
   },
   {

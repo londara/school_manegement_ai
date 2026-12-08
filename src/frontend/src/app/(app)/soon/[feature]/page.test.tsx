@@ -33,9 +33,8 @@ describe("Coming-soon page", () => {
   });
 
   it("shows the sprint with Khmer digits in Khmer", async () => {
-    feature = "scores";
-    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["SCORE_ENTER"]))]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["SCORE_APPROVE"]))]]);
     renderWithProviders(<SoonPage />, "km");
-    expect(await screen.findByText(/ដំណាក់កាល ៤/)).toBeInTheDocument();
+    expect(await screen.findByText(/ដំណាក់កាល ៥/)).toBeInTheDocument();
   });
 });

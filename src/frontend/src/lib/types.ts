@@ -374,3 +374,119 @@ export type Holiday = { id: string; date: string; nameKh: string; nameEn: string
 
 /** School week (ISO days 1 = Monday … 7 = Sunday) and national holidays. */
 export type SchoolCalendar = { weekDays: number[]; holidays: Holiday[] };
+
+// ---- Scores (API-SCO-01..03, API-CAL-06/07, API-RES-01..03) ----
+
+export type ScoreRow = {
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: string;
+  score: number | null;
+  isAbsent: boolean;
+};
+
+/** One class's sheet for one test period and subject. */
+export type ScoreSheet = {
+  classId: string;
+  className: string;
+  gradeId: number;
+  periodId: string;
+  periodNameKh: string;
+  periodNameEn: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectNameKh: string;
+  subjectNameEn: string;
+  maxScore: number;
+  decimals: number;
+  locked: boolean;
+  version: number | null;
+  enteredAt: string | null;
+  updatedAt: string | null;
+  editable: boolean;
+  notEditable: string | null;
+  students: ScoreRow[];
+  entered: number;
+  absent: number;
+};
+
+export type SubjectStatus = {
+  subjectId: string;
+  subjectCode: string;
+  subjectNameKh: string;
+  subjectNameEn: string;
+  maxScore: number;
+  coefficient: number;
+  countedInAverage: boolean;
+  entered: number;
+  absent: number;
+  missing: number;
+  complete: boolean;
+  updatedAt: string | null;
+};
+
+/** Which subjects of a class have every score of a period. */
+export type ScoreOverview = {
+  classId: string;
+  className: string;
+  periodId: string;
+  locked: boolean;
+  students: number;
+  subjects: SubjectStatus[];
+  completeSubjects: number;
+};
+
+export type ClassScoreStatus = {
+  classId: string;
+  className: string;
+  gradeId: number;
+  students: number;
+  subjects: number;
+  completeSubjects: number;
+  complete: boolean;
+};
+
+/** Which classes of a school have every score of a period (API-SCO-03b). */
+export type SchoolScoreOverview = {
+  schoolId: string;
+  periodId: string;
+  locked: boolean;
+  classes: ClassScoreStatus[];
+  completeClasses: number;
+};
+
+export type PeriodLock = { periodId: string; schoolId: string; locked: boolean; lockedAt: string | null; lockedBy: string | null };
+
+export type ResultType = "PERIOD" | "SEMESTER" | "YEAR";
+
+export type RankRow = {
+  rank: number;
+  classSize: number;
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: string;
+  total: number;
+  average: number;
+  percent: number;
+  mentionKh: string | null;
+  mentionEn: string | null;
+  letterGrade: string | null;
+  passing: boolean | null;
+};
+
+/** Ranking list of a class (API-RES-03). */
+export type RankingList = {
+  classId: string;
+  className: string;
+  resultType: ResultType;
+  periodId: string | null;
+  semesterId: string | null;
+  calculatedAt: string | null;
+  rows: RankRow[];
+};

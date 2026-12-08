@@ -8,11 +8,20 @@ import java.math.BigDecimal;
 import java.util.List;
 import kh.sms.scores.application.PeriodLockService;
 import kh.sms.scores.application.PeriodLockService.PeriodLock;
+import kh.sms.jobs.XlsxUploadCheck;
+import kh.sms.scores.application.ResultService.Queued;
+import kh.sms.scores.application.ScoreImportService;
 import kh.sms.scores.application.ScoreService;
 import kh.sms.scores.application.ScoreService.Entry;
 import kh.sms.scores.application.ScoreService.Overview;
+import kh.sms.scores.application.ScoreService.SchoolOverview;
 import kh.sms.scores.application.ScoreService.Sheet;
 import kh.sms.scores.application.ScoreService.StudentScores;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 성적 API.
  * Score endpoints (API §9.12) and the per-school period lock (API-CAL-06/07). Never cached while being entered.
  */
-// req: FR-SCO-001..005, API-SCO-01..04, API-CAL-06/07
+// req: FR-SCO-001..005, API-SCO-01..05, API-CAL-06/07
 @Tag(name = "15 Scores", description = "Score sheet per class, period and subject; completion overview; a student's "
         + "scores; lock / unlock a test period for a school (API-SCO, API-CAL-06/07)")
 @RestController
@@ -55,6 +64,17 @@ public class ScoreController {
     }
 
     /**
+     * 엑셀 가져오기 요청.
+     * Excel import request.
+     *
+     * @param fileId             uploaded file
+     * @param assessmentPeriodId test period
+     * @param subjectId          subject
+     */
+    public record ImportRequest(@NotNull Long fileId, @NotNull Long assessmentPeriodId, @NotNull Long subjectId) {
+    }
+
+    /**
      * 잠금 해제 요청.
      * Unlock request.
      *
@@ -65,17 +85,20 @@ public class ScoreController {
 
     private final ScoreService scores;
     private final PeriodLockService locks;
+    private final ScoreImportService imports;
 
     /**
      * 생성자.
      * Creates the controller.
      *
-     * @param scores score service
-     * @param locks  lock service
+     * @param scores  score service
+     * @param locks   lock service
+     * @param imports Excel score import
      */
-    public ScoreController(ScoreService scores, PeriodLockService locks) {
+    public ScoreController(ScoreService scores, PeriodLockService locks, ScoreImportService imports) {
         this.scores = scores;
         this.locks = locks;
+        this.imports = imports;
     }
 
     /**
@@ -128,6 +151,20 @@ public class ScoreController {
     }
 
     /**
+     * 학교 완료 현황 (학급별).
+     * Which classes of a school have every score of a period (one query for the whole school).
+     *
+     * @param schoolId           school
+     * @param assessmentPeriodId period
+     * @return the overview
+     */
+    // req: API-SCO-03b, FR-SCO-005
+    @GetMapping("/schools/{schoolId}/scores/overview")
+    public SchoolOverview schoolOverview(@PathVariable long schoolId, @RequestParam long assessmentPeriodId) {
+        return scores.schoolOverview(schoolId, assessmentPeriodId);
+    }
+
+    /**
      * 학생 학년도 성적.
      * All scores of a student in a year.
      *
@@ -169,5 +206,42 @@ public class ScoreController {
     public PeriodLock unlock(@PathVariable long schoolId, @PathVariable long periodId,
             @RequestBody UnlockRequest body) {
         return locks.unlock(schoolId, periodId, body.reason());
+    }
+
+    /**
+     * 성적 엑셀 양식 (학생 목록과 현재 점수).
+     * Excel template of one sheet, with the students and their current scores.
+     *
+     * @param classId            class
+     * @param assessmentPeriodId test period
+     * @param subjectId          subject
+     * @return the xlsx file
+     */
+    // req: API-SCO-05
+    @GetMapping("/classes/{classId}/scores/import-template")
+    public ResponseEntity<byte[]> importTemplate(@PathVariable long classId, @RequestParam long assessmentPeriodId,
+            @RequestParam long subjectId) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(XlsxUploadCheck.XLSX))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename("score-template-" + classId + "-" + assessmentPeriodId + "-" + subjectId + ".xlsx")
+                        .build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(imports.template(classId, assessmentPeriodId, subjectId));
+    }
+
+    /**
+     * 성적 엑셀 가져오기 시작 (작업).
+     * Starts an Excel score import (job; progress at {@code /jobs/{id}}, error report on {@code IMPORT_ROW_ERRORS}).
+     *
+     * @param classId class
+     * @param body    request
+     * @return 202 with the job
+     */
+    // req: API-SCO-05, FR-SCO-003
+    @PostMapping("/classes/{classId}/scores/import")
+    public ResponseEntity<Queued> importScores(@PathVariable long classId, @Valid @RequestBody ImportRequest body) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(imports.start(classId, body.assessmentPeriodId(), body.subjectId(), body.fileId()));
     }
 }

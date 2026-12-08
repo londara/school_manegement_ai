@@ -143,7 +143,9 @@
         "students": "Students added",
         "guardians": "Guardians added",
         "enrollments": "Placed in classes",
-        "staff": "Staff added"
+        "staff": "Staff added",
+        "scores": "Scores entered",
+        "absent": "Marked absent"
       }
     }
   }

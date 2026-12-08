@@ -1,4 +1,4 @@
-// req: FR-STU-003 (Excel import + error report), API-STU-12/13, API-STF-07, FR-OPS-002 (job progress)
+// req: FR-STU-003 (Excel import + error report), API-STU-12/13, API-STF-07, API-SCO-05, FR-OPS-002 (job progress)
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,13 +18,13 @@ import { formatNumber } from "@/lib/khmer";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
-export type ResultKey = "students" | "guardians" | "enrollments" | "staff";
+export type ResultKey = "students" | "guardians" | "enrollments" | "staff" | "scores" | "absent";
 
 /**
  * 엑셀 가져오기 패널. One Excel import: download the template, upload the file, start the job, follow its
  * progress, then show the counts — or the failure with the error report when rows were rejected.
  */
-export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, listKey, children }: {
+export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, listKey, hint, onSucceeded, children }: {
   /** API path of the template download (e.g. /api/v1/students/import-template). */
   templatePath: string;
   /** API path that starts the job with {@code {fileId}} (e.g. /api/v1/schools/1/students/import). */
@@ -33,8 +33,12 @@ export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, li
   extraBody?: Record<string, unknown>;
   /** Counts of the job result to show, in order. */
   resultKeys: ResultKey[];
-  /** List query to refresh after a successful import. */
-  listKey: string;
+  /** Query to refresh after a successful import (a list name, or a full query key). */
+  listKey: string | readonly unknown[];
+  /** Text under the title (default: the people template hint). */
+  hint?: string;
+  /** Called once when the job succeeded (e.g. to refresh more queries). */
+  onSucceeded?: () => void;
   /** Extra options shown above the start button. */
   children?: ReactNode;
 }) {
@@ -58,8 +62,12 @@ export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, li
   const status = job.data?.status;
 
   useEffect(() => {
-    if (status === "SUCCEEDED") client.invalidateQueries({ queryKey: [listKey] });
-  }, [status, client, listKey]);
+    if (status !== "SUCCEEDED") return;
+    client.invalidateQueries({ queryKey: typeof listKey === "string" ? [listKey] : listKey });
+    onSucceeded?.();
+    // listKey and onSucceeded are read when the job ends, not watched
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, client]);
 
   const choose = (f: File | undefined) => {
     setFile(undefined);
@@ -86,7 +94,7 @@ export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, li
     <Card>
       <CardHeader>
         <CardTitle>{t("people.import.template")}</CardTitle>
-        <CardDescription>{t("people.import.templateHint")}</CardDescription>
+        <CardDescription>{hint ?? t("people.import.templateHint")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <Button type="button" variant="outline" onClick={() => downloadTemplate(templatePath)}>

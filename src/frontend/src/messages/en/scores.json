@@ -1,0 +1,117 @@
+{
+  "scores": {
+    "classes": {
+      "title": "Scores",
+      "body": "Choose a class to enter test scores.",
+      "enter": "Enter scores"
+    },
+    "class": {
+      "choosePeriod": "Choose the test",
+      "chooseSubject": "Choose the subject",
+      "semester": "Semester {n}",
+      "locked": "Locked",
+      "complete": "Complete",
+      "progress": "{done} / {students} students",
+      "subjectsDone": "{done} of {total} subjects complete",
+      "otherPeriod": "Other test",
+      "lockedBanner": "This test is locked: scores can only be viewed.",
+      "noPeriods": "No tests have been set for this school year yet.",
+      "noSubjects": "This class's grade has no curriculum subjects yet."
+    },
+    "sheet": {
+      "title": "Score entry",
+      "max": "Out of {max}",
+      "absent": "Absent",
+      "absentFor": "{name} was absent",
+      "scoreFor": "Score of {name}",
+      "hint": "Type each student's score. Tap Absent for a student who missed the test. Leave a score empty if you do not have it yet.",
+      "save": "Save scores",
+      "saveAgain": "Save changes",
+      "saving": "Saving…",
+      "saved": "Scores saved.",
+      "upToDate": "Saved — no changes",
+      "progress": "Complete {done} / {students}",
+      "conflict": "Someone else saved these scores just now. The latest scores are shown — please check them and save again.",
+      "fixErrors": "Fix the marked scores first.",
+      "noStudents": "No students were in this class for this test.",
+      "subjects": "All subjects"
+    },
+    "problem": {
+      "format": "Type a number, e.g. 7.5.",
+      "max": "No more than {max}.",
+      "decimals": "At most {decimals} decimals."
+    },
+    "notEditable": {
+      "PERIOD_LOCKED": "The director has locked this test. Scores can no longer be changed.",
+      "NOT_ASSIGNED_TO_SUBJECT": "You do not teach this subject in this class, so you can only look at its scores.",
+      "FORBIDDEN": "You can look at these scores but not change them."
+    },
+    "school": {
+      "title": "Scores of the school",
+      "body": "Which classes have every score of a test; lock the test, then calculate results.",
+      "period": "Test",
+      "noPeriods": "No tests have been set for this school year yet.",
+      "noYear": "There is no current school year.",
+      "classes": "Classes",
+      "students": "{count} students",
+      "subjectsDone": "{done} / {total} subjects",
+      "complete": "Complete",
+      "incomplete": "Not complete",
+      "classesDone": "{done} of {total} classes complete",
+      "ranking": "Ranking",
+      "subjects": "Subjects",
+      "noClasses": "This school has no classes in this school year."
+    },
+    "lock": {
+      "locked": "Locked",
+      "open": "Open for entry",
+      "lock": "Lock test",
+      "lockTitle": "Lock this test?",
+      "lockBody": "Teachers can no longer enter or change its scores in your school. You can unlock it later with a reason.",
+      "lockedDone": "Test locked.",
+      "unlock": "Unlock",
+      "unlockTitle": "Unlock this test?",
+      "unlockBody": "Teachers can change its scores again. Results already calculated stay until you calculate again.",
+      "reason": "Reason",
+      "reasonPlaceholder": "e.g. a score was entered wrongly",
+      "unlocked": "Test unlocked."
+    },
+    "calc": {
+      "title": "Calculate results",
+      "type": "Results of",
+      "PERIOD": "This test",
+      "SEMESTER": "Semester {n}",
+      "YEAR": "The whole year",
+      "start": "Calculate",
+      "needsLock": "Lock the test first: results are calculated from locked scores only.",
+      "running": "Calculating…",
+      "done": "Results calculated for {calculated} of {classes} classes ({students} students).",
+      "incomplete": "Not calculated (scores missing):",
+      "failed": "The calculation failed."
+    },
+    "ranking": {
+      "title": "Ranking",
+      "print": "Print",
+      "back": "Scores of the school",
+      "rank": "Rank",
+      "code": "Code",
+      "name": "Name",
+      "total": "Total",
+      "average": "Average",
+      "percent": "%",
+      "mention": "Mention",
+      "of": "{rank} / {size}",
+      "notCalculated": "Results have not been calculated yet.",
+      "calculatedAt": "Calculated {date}",
+      "PERIOD": "Test",
+      "SEMESTER": "Semester",
+      "YEAR": "Year"
+    },
+    "import": {
+      "open": "Import from Excel",
+      "close": "Hide Excel import",
+      "hint": "The template lists the students of this class with their current scores. Fill in the scores (X in the Absent column for absent students), then upload it. Rows left empty keep their current score.",
+      "unsaved": "Save or undo your changes on the screen first: the import reloads the sheet."
+    }
+  }
+}

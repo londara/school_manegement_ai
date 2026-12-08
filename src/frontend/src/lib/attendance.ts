@@ -1,5 +1,5 @@
 // req: FR-ATT-001..004, BR-024/025 (date window), AMB-001, NFR-USE-03 (slow connection), API §8 (Idempotency-Key)
-import { api, ApiError, newIdempotencyKey } from "./api";
+import { api, newIdempotencyKey, type RetryOptions, withRetry } from "./api";
 import type { AcademicYear, AttendanceSheet, AttendanceStatus, Me } from "./types";
 
 /** Schools work in Cambodia time; the browser may be anywhere (and the server clock is UTC). */
@@ -54,14 +54,6 @@ export function dateWindow(me: Me | undefined, year: AcademicYear | undefined, t
 /** The late / absent students of a sheet, as the save request wants them. */
 export type Absence = { enrollmentId: string; status: Exclude<AttendanceStatus, "PRESENT">; note?: string };
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A failure worth trying again with the same key: no answer, a server error, or the first try still running. */
-function retryable(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return error.status >= 500 || error.code === "REQUEST_IN_PROGRESS";
-}
-
 /**
  * Saves a sheet. On a weak connection it tries again (up to {@code attempts} times, waiting 1 s, 2 s, …) with the
  * same Idempotency-Key, so a save that reached the server is never done twice.
@@ -71,21 +63,12 @@ export async function saveSheet(
   date: string,
   body: { version: number | null; absences: Absence[] },
   key: string = newIdempotencyKey(),
-  options: { attempts?: number; pause?: (ms: number) => Promise<unknown> } = {},
+  options: RetryOptions = {},
 ): Promise<AttendanceSheet> {
-  const attempts = options.attempts ?? 4;
-  const pause = options.pause ?? wait;
-  for (let i = 0; ; i++) {
-    try {
-      return await api<AttendanceSheet>(`/api/v1/classes/${classId}/attendance`, {
-        method: "PUT",
-        query: { date },
-        body,
-        idempotencyKey: key,
-      });
-    } catch (error) {
-      if (!retryable(error) || i >= attempts - 1) throw error;
-      await pause(1000 * 2 ** i);
-    }
-  }
+  return withRetry(() => api<AttendanceSheet>(`/api/v1/classes/${classId}/attendance`, {
+    method: "PUT",
+    query: { date },
+    body,
+    idempotencyKey: key,
+  }), options);
 }

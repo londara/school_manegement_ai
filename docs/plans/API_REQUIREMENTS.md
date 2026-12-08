@@ -457,8 +457,10 @@ Rules: students not in `absences` are present · every `enrollmentId` must be AC
 | API-SCO-01 | GET | `/classes/{classId}/scores?assessmentPeriodId=&subjectId=` | `SCORE_ENTER` (assigned) / `RESULT_VIEW` | Score sheet for one subject: every student, current score, max score, locked flag | 1 |
 | API-SCO-02 | PUT | `/classes/{classId}/scores?assessmentPeriodId=&subjectId=` | `SCORE_ENTER` (assigned subject) | Save the whole sheet in one transaction | 1 |
 | API-SCO-03 | GET | `/classes/{classId}/scores/overview?assessmentPeriodId=` | `RESULT_VIEW` | All subjects × students: which subjects are complete | 1 |
+| API-SCO-03b | GET | `/schools/{schoolId}/scores/overview?assessmentPeriodId=` | `RESULT_VIEW` | Every class of the school: active students, curriculum subjects, complete subjects (one query; S4-T07 director screen) | 1 |
 | API-SCO-04 | GET | `/students/{studentId}/scores?academicYearId=` | `RESULT_VIEW` | All scores of a student for a year | 1 |
-| API-SCO-05 | POST | `/classes/{classId}/scores/import` | `SCORE_ENTER` | Import a score sheet from Excel (validated the same way as API-SCO-02) | 1 |
+| API-SCO-05 | POST | `/classes/{classId}/scores/import` | `SCORE_ENTER` | Import a score sheet from Excel (validated the same way as API-SCO-02). Body `{fileId, assessmentPeriodId, subjectId}` → 202 `{jobId}` (job `SCORE_IMPORT`; result `{rows, scores, absent}`; all or nothing with a row error report). Rows with no score and no X keep the current value; students not in the file keep theirs | 1 |
+| API-SCO-05b | GET | `/classes/{classId}/scores/import-template?assessmentPeriodId=&subjectId=` | as API-SCO-01 | The template of one sheet: the students with their current score / X for absent (round-trips), help with max and decimals | 1 |
 
 **Save request (API-SCO-02)**
 

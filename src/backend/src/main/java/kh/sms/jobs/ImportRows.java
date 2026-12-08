@@ -1,4 +1,4 @@
-package kh.sms.people.application;
+package kh.sms.jobs;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -7,15 +7,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.ExcelSheets.Column;
 import kh.sms.jobs.ExcelSheets.DataRow;
-import kh.sms.jobs.FileService;
-import kh.sms.jobs.JobFailure;
+import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
+import kh.sms.shared.error.FieldViolation;
 import kh.sms.shared.i18n.KhmerDigits;
 import kh.sms.shared.i18n.MessageResolver;
+import kh.sms.shared.security.CurrentUsers;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -23,42 +23,69 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Row-check helper for imports: collects errors per row in the requester's language and, when any row has an
  * error, saves the report file and fails the job with {@code IMPORT_ROW_ERRORS} (nothing is imported).
  */
-// req: FR-STU-003, API Appendix A.12, A.14
-final class ImportRows {
+// req: FR-STU-003, FR-SCO-003, API Appendix A.12, A.14
+public final class ImportRows {
 
-    static final Pattern PHONE = Pattern.compile("^[+0-9 ]{6,20}$");
+    /** Phone numbers: digits, spaces and a leading +, 6–20 characters. */
+    public static final Pattern PHONE = Pattern.compile("^[+0-9 ]{6,20}$");
 
     private final MessageResolver messages;
     private final Locale locale;
     private final Map<Integer, List<String>> errors = new LinkedHashMap<>();
 
-    ImportRows(MessageResolver messages, Locale locale) {
+    /**
+     * 생성자.
+     * Creates the collector for one import.
+     *
+     * @param messages messages
+     * @param locale   requester's language
+     */
+    public ImportRows(MessageResolver messages, Locale locale) {
         this.messages = messages;
         this.locale = locale;
+    }
+
+    /**
+     * 가져오기 파일은 요청자 본인의 업로드여야 함.
+     * The file to import must be the caller's own upload (purpose IMPORT_UPLOAD).
+     *
+     * @param jdbc   JDBC client
+     * @param fileId uploaded file
+     */
+    public static void requireOwnUpload(JdbcClient jdbc, long fileId) {
+        int n = jdbc.sql("select count(*) from files where id = ? and owner_user_id = ? and purpose = 'IMPORT_UPLOAD'")
+                .param(fileId).param(CurrentUsers.require().userId()).query(Integer.class).single();
+        if (n == 0) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of("fileId", FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
     }
 
     /**
      * 요청자 언어 (users.preferred_language, 기본 km).
      * The requester's language (default Khmer).
      */
-    static Locale localeOf(JdbcClient jdbc, Long userId) {
+    public static Locale localeOf(JdbcClient jdbc, Long userId) {
         String language = userId == null ? "km"
                 : jdbc.sql("select preferred_language from users where id = ?").param(userId).query(String.class)
                         .optional().orElse("km").trim();
         return Locale.forLanguageTag(language);
     }
 
-    void field(DataRow row, String key, FieldErrorCode code, Map<String, Object> extra) {
+    /** Adds a field problem of a row ({@code fielderror.<code>} with the field's label). */
+    public void field(DataRow row, String key, FieldErrorCode code, Map<String, Object> extra) {
         Map<String, Object> args = new LinkedHashMap<>(extra);
         args.put("field", label(key));
         add(row, messages.resolve("fielderror." + code.name(), args, locale));
     }
 
-    void field(DataRow row, String key, FieldErrorCode code) {
+    /** Adds a field problem of a row. */
+    public void field(DataRow row, String key, FieldErrorCode code) {
         field(row, key, code, Map.of());
     }
 
-    void error(DataRow row, ErrorCode code, Map<String, ?> args) {
+    /** Adds a catalog error of a row. */
+    public void error(DataRow row, ErrorCode code, Map<String, ?> args) {
         add(row, messages.resolve(code.messageKey(), args, locale));
     }
 
@@ -70,12 +97,13 @@ final class ImportRows {
         return messages.resolveOrDefault("field." + key, key, locale);
     }
 
-    boolean hasErrors() {
+    /** @return whether any row has a problem */
+    public boolean hasErrors() {
         return !errors.isEmpty();
     }
 
     /** Required text no longer than {@code max}; returns the value or {@code null}. */
-    String text(DataRow row, String key, boolean required, int max) {
+    public String text(DataRow row, String key, boolean required, int max) {
         String value = row.get(key);
         if (value == null) {
             if (required) {
@@ -91,7 +119,7 @@ final class ImportRows {
     }
 
     /** M / F; also accepts Khmer and English words. */
-    String gender(DataRow row, String key, boolean required) {
+    public String gender(DataRow row, String key, boolean required) {
         String value = row.get(key);
         if (value == null) {
             if (required) {
@@ -111,7 +139,7 @@ final class ImportRows {
     }
 
     /** A date in the past (or today). */
-    LocalDate pastDate(DataRow row, String key, boolean required, LocalDate today) {
+    public LocalDate pastDate(DataRow row, String key, boolean required, LocalDate today) {
         String value = row.get(key);
         if (value == null) {
             if (required) {
@@ -131,7 +159,8 @@ final class ImportRows {
         return date;
     }
 
-    String phone(DataRow row, String key) {
+    /** An optional phone number (Khmer digits accepted). */
+    public String phone(DataRow row, String key) {
         String value = row.get(key);
         if (value == null) {
             return null;
@@ -148,14 +177,14 @@ final class ImportRows {
      * 오류가 있으면 보고서를 저장하고 실패.
      * When any row has an error, saves the report (owned by the requester) and fails the job.
      */
-    void failIfAny(List<Column> columns, List<DataRow> rows, FileService files, Long schoolId, Long userId,
+    public void failIfAny(List<Column> columns, List<DataRow> rows, FileService files, Long schoolId, Long userId,
             String fileName) {
         if (errors.isEmpty()) {
             return;
         }
         byte[] report = ExcelSheets.report(columns, rows, errors,
                 messages.resolveOrDefault("import.errorsColumn", "Errors", locale));
-        FileService.StoredFile file = files.saveGenerated(report, fileName, kh.sms.jobs.XlsxUploadCheck.XLSX,
+        FileService.StoredFile file = files.saveGenerated(report, fileName, XlsxUploadCheck.XLSX,
                 "IMPORT_REPORT", schoolId, userId);
         throw new JobFailure(ErrorCode.IMPORT_ROW_ERRORS, Map.of("count", errors.size()),
                 Map.of("rows", rows.size(), "rowsWithErrors", errors.size()), Long.valueOf(file.id()));

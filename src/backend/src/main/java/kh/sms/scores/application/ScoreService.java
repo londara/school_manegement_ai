@@ -161,6 +161,59 @@ public class ScoreService {
     }
 
     /**
+     * 학교 완료 현황의 학급 1개.
+     * One class of the school's completion overview.
+     *
+     * @param classId          class
+     * @param className        name
+     * @param gradeId          grade
+     * @param students         students active at the end of the period
+     * @param subjects         curriculum subjects of the class's grade (and track)
+     * @param completeSubjects subjects with a score or absent mark for every student
+     * @param complete         every subject complete (and at least one student)
+     */
+    public record ClassStatus(String classId, String className, int gradeId, int students, int subjects,
+            int completeSubjects, boolean complete) {
+    }
+
+    /**
+     * 학교 성적 입력 완료 현황 (학급별).
+     * Which classes of a school have every score of a period.
+     *
+     * @param schoolId        school
+     * @param periodId        period
+     * @param locked          locked for the school
+     * @param classes         classes of the period's year, by grade then name
+     * @param completeClasses classes complete
+     */
+    public record SchoolOverview(String schoolId, String periodId, boolean locked, List<ClassStatus> classes,
+            int completeClasses) {
+    }
+
+    /**
+     * 엑셀 가져오기 대상.
+     * What an Excel import writes to.
+     *
+     * @param classId       class
+     * @param schoolId      school
+     * @param periodId      test period
+     * @param subjectId     subject
+     * @param maxScore      max score
+     * @param decimals      most decimals
+     * @param periodNameKh  period name (Khmer)
+     * @param periodNameEn  period name (English)
+     * @param subjectNameKh subject name (Khmer)
+     * @param subjectNameEn subject name (English)
+     * @param enrollments   enrollment of each student on the sheet, by student code
+     * @param current       current values by enrollment
+     * @param locked        the period is locked for the school
+     */
+    public record ImportTarget(long classId, long schoolId, long periodId, long subjectId, BigDecimal maxScore,
+            int decimals, String periodNameKh, String periodNameEn, String subjectNameKh, String subjectNameEn,
+            Map<String, Long> enrollments, Map<Long, Entry> current, boolean locked) {
+    }
+
+    /**
      * 학생 성적 1건.
      * One score of a student.
      *
@@ -294,7 +347,7 @@ public class ScoreService {
             }
         }
         try {
-            write(cls, period, subject, user, version, entries, onSheet);
+            write(cls, period, subject, user.userId(), null, version, entries, onSheet);
         } catch (DataAccessException e) {
             // the database trigger (V70): the period was locked for the school a moment ago
             if (String.valueOf(e.getMessage()).contains("PERIOD_LOCKED")) {
@@ -303,6 +356,87 @@ public class ScoreService {
             throw e;
         }
         return buildSheet(cls, period, subject);
+    }
+
+    /**
+     * 엑셀 가져오기 시작 전 확인: 저장과 같은 권한·잠금·담당 과목 규칙.
+     * Checks, before an Excel import is queued, that the caller may save this sheet now (same rules as a save:
+     * permission, lock, assigned subject, subject in the curriculum).
+     *
+     * @param classId   class
+     * @param periodId  test period
+     * @param subjectId subject
+     * @return the class's school
+     */
+    // req: API-SCO-05, BR-032, BR-034
+    @Transactional(readOnly = true)
+    public long checkImport(long classId, long periodId, long subjectId) {
+        ClassInfo cls = classInfo(classId);
+        CurrentUser user = requireEnter(cls.schoolId());
+        Period period = period(periodId, cls);
+        Subject subject = curriculumSubject(cls, subjectId);
+        String refused = whyNotEditable(cls, period, subject, user);
+        if (refused != null) {
+            throw refusal(refused, period, subject);
+        }
+        return cls.schoolId();
+    }
+
+    /**
+     * 가져오기 대상 (작업용, 사용자 없음): 학생 코드, 현재 값, 만점, 잠금.
+     * What an import job needs, read in the worker's system scope (the user was checked when the job was queued):
+     * the students on the sheet by student code, their current values, the max, decimals and the lock.
+     *
+     * @param classId   class
+     * @param periodId  test period
+     * @param subjectId subject
+     * @return the target
+     */
+    // req: API-SCO-05
+    public ImportTarget importTarget(long classId, long periodId, long subjectId) {
+        ClassInfo cls = classInfo(classId);
+        Period period = period(periodId, cls);
+        Subject subject = curriculumSubject(cls, subjectId);
+        Map<String, Long> byCode = new HashMap<>();
+        jdbc.sql("""
+                        select s.student_code, e.id from enrollments e join students s on s.id = e.student_id
+                        where e.class_id = ? and e.enrolled_on <= ? and (e.left_on is null or e.left_on >= ?)""")
+                .param(cls.id()).param(period.end()).param(period.end())
+                .query((rs, n) -> byCode.put(rs.getString(1), rs.getLong(2)))
+                .list();
+        Map<Long, Entry> current = new LinkedHashMap<>();
+        SheetHead head = sheetHead(cls, period, subject);
+        if (head != null) {
+            values(cls.yearId(), head.id()).forEach((enrollment, v) -> {
+                if (byCode.containsValue(enrollment)) {
+                    current.put(enrollment, new Entry(enrollment, v.score(), v.absent()));
+                }
+            });
+        }
+        return new ImportTarget(cls.id(), cls.schoolId(), period.id(), subject.id(), subject.max(), decimals(),
+                period.nameKh(), period.nameEn(), subject.nameKh(), subject.nameEn(), byCode, current,
+                locks.isLocked(cls.schoolId(), period.id()));
+    }
+
+    /**
+     * 가져온 점수 저장 (작업용, 호출자의 트랜잭션 안).
+     * Writes imported scores as a whole-sheet save by {@code userId} (inside the caller's transaction): the
+     * entries must be the full sheet (current values with the file's changes). Corrections are audited with
+     * {@code reason}. The database trigger still refuses a locked period.
+     *
+     * @param target  import target
+     * @param entries every row of the sheet
+     * @param userId  who imported
+     * @param reason  audit reason (e.g. the job)
+     */
+    // req: API-SCO-05, BR-031
+    public void writeImport(ImportTarget target, List<Entry> entries, long userId, String reason) {
+        ClassInfo cls = classInfo(target.classId());
+        Period period = period(target.periodId(), cls);
+        Subject subject = curriculumSubject(cls, target.subjectId());
+        SheetHead head = sheetHead(cls, period, subject);
+        write(cls, period, subject, userId, reason, head == null ? null : head.version(), entries,
+                activeStudents(cls, period.end()));
     }
 
     /**
@@ -404,6 +538,66 @@ public class ScoreService {
     }
 
     /**
+     * 학교 완료 현황: 학급별 학생 수, 과목 수, 완료 과목 수 (쿼리 1개).
+     * Completion overview of a whole school for a period: per class its active students, curriculum subjects and
+     * complete subjects — one query, whatever the number of classes (the director's screen at 10,000 schools).
+     *
+     * @param schoolId school
+     * @param periodId period
+     * @return the overview
+     */
+    // req: API-SCO-03b, FR-SCO-005, S4-T07
+    @Transactional(readOnly = true)
+    public SchoolOverview schoolOverview(long schoolId, long periodId) {
+        requireView(schoolId);
+        Period period = periodOf(periodId);
+        List<ClassStatus> classes = jdbc.sql("""
+                        with cls as (
+                            select id, name, grade_id, track_id from classes
+                            where school_id = ? and academic_year_id = ?),
+                        active as (
+                            select e.class_id, count(*) as n from enrollments e join cls on cls.id = e.class_id
+                            where e.enrolled_on <= ? and (e.left_on is null or e.left_on >= ?)
+                            group by e.class_id),
+                        cur as (
+                            select cls.id as class_id, cs.subject_id from cls
+                            join curriculum_subjects cs on cs.academic_year_id = ? and cs.grade_id = cls.grade_id
+                                 and cs.track_id is not distinct from cls.track_id),
+                        done as (
+                            select sc.class_id, sc.subject_id, count(*) as n from scores sc
+                            join enrollments e on e.id = sc.enrollment_id and e.enrolled_on <= ?
+                                 and (e.left_on is null or e.left_on >= ?)
+                            where sc.academic_year_id = ? and sc.assessment_period_id = ?
+                              and sc.class_id in (select id from cls)
+                            group by sc.class_id, sc.subject_id)
+                        select cls.id, cls.name, cls.grade_id, coalesce(a.n, 0),
+                               count(cur.subject_id),
+                               count(cur.subject_id) filter (where coalesce(a.n, 0) > 0 and coalesce(d.n, 0) >= a.n)
+                        from cls
+                        left join active a on a.class_id = cls.id
+                        left join cur on cur.class_id = cls.id
+                        left join done d on d.class_id = cur.class_id and d.subject_id = cur.subject_id
+                        group by cls.id, cls.name, cls.grade_id, a.n
+                        order by cls.grade_id, cls.name""")
+                .param(schoolId).param(period.yearId())
+                .param(period.end()).param(period.end())
+                .param(period.yearId())
+                .param(period.end()).param(period.end())
+                .param(period.yearId()).param(period.id())
+                .query((rs, n) -> {
+                    int students = rs.getInt(4);
+                    int subjects = rs.getInt(5);
+                    int complete = rs.getInt(6);
+                    return new ClassStatus(rs.getString(1), rs.getString(2), rs.getInt(3), students, subjects,
+                            complete, students > 0 && subjects > 0 && complete == subjects);
+                })
+                .list();
+        return new SchoolOverview(String.valueOf(schoolId), String.valueOf(period.id()),
+                locks.isLocked(schoolId, period.id()), classes,
+                (int) classes.stream().filter(ClassStatus::complete).count());
+    }
+
+    /**
      * 학생의 학년도 성적 전체.
      * All scores of a student in a year, by period then subject.
      *
@@ -440,7 +634,7 @@ public class ScoreService {
 
     // ------------------------------------------------------------------------------------------------
 
-    private void write(ClassInfo cls, Period period, Subject subject, CurrentUser user, Integer version,
+    private void write(ClassInfo cls, Period period, Subject subject, long userId, String reason, Integer version,
             List<Entry> entries, Map<Long, String> onSheet) {
         SheetHead head = sheetHead(cls, period, subject);
         long sheetId;
@@ -452,7 +646,7 @@ public class ScoreService {
                                                           subject_id, entered_by)
                                 values (?, ?, ?, ?, ?, ?)""")
                         .param(cls.yearId()).param(cls.id()).param(cls.schoolId()).param(period.id())
-                        .param(subject.id()).param(user.userId())
+                        .param(subject.id()).param(userId)
                         .update(keys, "id");
             } catch (DuplicateKeyException e) {
                 // someone saved the same sheet a moment ago: reload and decide
@@ -466,7 +660,7 @@ public class ScoreService {
             int rows = jdbc.sql("""
                             update score_sheets set version = version + 1, updated_by = ?, updated_at = current_timestamp
                             where academic_year_id = ? and id = ? and version = ?""")
-                    .param(user.userId()).param(cls.yearId()).param(head.id()).param(version).update();
+                    .param(userId).param(cls.yearId()).param(head.id()).param(version).update();
             if (rows == 0) {
                 throw new ApiException(ErrorCode.VERSION_CONFLICT);
             }
@@ -523,7 +717,7 @@ public class ScoreService {
                 o.put("scores", old);
                 Map<String, Object> a = new LinkedHashMap<>(keys);
                 a.put("scores", now);
-                audit.record(AuditEntry.of("UPDATE", "score_sheets", sheetId, cls.schoolId(), o, a));
+                audit.record(new AuditEntry("UPDATE", "score_sheets", sheetId, cls.schoolId(), o, a, reason));
             }
         }
     }
@@ -653,7 +847,15 @@ public class ScoreService {
 
     /** The period with its last day; a period of another year than the class's is refused (PERIOD_WRONG_YEAR). */
     private Period period(long periodId, ClassInfo cls) {
-        Period p = jdbc.sql("""
+        Period p = periodOf(periodId);
+        if (p.yearId() != cls.yearId()) {
+            throw new ApiException(ErrorCode.PERIOD_WRONG_YEAR);
+        }
+        return p;
+    }
+
+    private Period periodOf(long periodId) {
+        return jdbc.sql("""
                         select p.id, p.academic_year_id, p.name_kh, p.name_en, p.period_type, p.period_month,
                                se.start_date, se.end_date
                         from assessment_periods p join semesters se on se.id = p.semester_id where p.id = ?""")
@@ -662,10 +864,6 @@ public class ScoreService {
                         periodEnd(rs.getString(5), (Integer) rs.getObject(6, Integer.class),
                                 rs.getDate(7).toLocalDate(), rs.getDate(8).toLocalDate())))
                 .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        if (p.yearId() != cls.yearId()) {
-            throw new ApiException(ErrorCode.PERIOD_WRONG_YEAR);
-        }
-        return p;
     }
 
     /**

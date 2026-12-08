@@ -150,3 +150,30 @@ export async function api<T>(path: string, options: RequestOptions = {}, retried
 export function newIdempotencyKey(): string {
   return crypto.randomUUID();
 }
+
+/** A failure worth trying again with the same key: no answer, a server error, or the first try still running. */
+export function retryable(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status >= 500 || error.code === "REQUEST_IN_PROGRESS";
+}
+
+export type RetryOptions = { attempts?: number; pause?: (ms: number) => Promise<unknown> };
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Runs a save; on a weak connection tries again (up to {@code attempts} times, waiting 1 s, 2 s, …). The caller
+ * sends the same Idempotency-Key each time, so a save that reached the server is never done twice (NFR-USE-03).
+ */
+export async function withRetry<T>(call: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
+  const attempts = options.attempts ?? 4;
+  const pause = options.pause ?? wait;
+  for (let i = 0; ; i++) {
+    try {
+      return await call();
+    } catch (error) {
+      if (!retryable(error) || i >= attempts - 1) throw error;
+      await pause(1000 * 2 ** i);
+    }
+  }
+}

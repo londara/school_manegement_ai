@@ -439,5 +439,31 @@ class ScoreApiIntegrationTest {
                 .andExpect(jsonPath("$.subjects[1].countedInAverage").value(false));
         mvc.perform(get(url(classA) + "/overview").param("assessmentPeriodId", String.valueOf(period))
                 .cookie(otherDirector)).andExpect(status().isNotFound());
+
+        // the whole school in one request: 7A has 1 of 2 subjects, 7B none (its one student has no score)
+        String school = "/api/v1/schools/" + this.school + "/scores/overview";
+        mvc.perform(get(school).param("assessmentPeriodId", String.valueOf(period)).cookie(director))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locked").value(false))
+                .andExpect(jsonPath("$.completeClasses").value(0))
+                .andExpect(jsonPath("$.classes", hasSize(2)))
+                .andExpect(jsonPath("$.classes[0].className").value("7A"))
+                .andExpect(jsonPath("$.classes[0].students").value(3))
+                .andExpect(jsonPath("$.classes[0].subjects").value(2))
+                .andExpect(jsonPath("$.classes[0].completeSubjects").value(1))
+                .andExpect(jsonPath("$.classes[0].complete").value(false))
+                .andExpect(jsonPath("$.classes[1].className").value("7B"))
+                .andExpect(jsonPath("$.classes[1].students").value(1))
+                .andExpect(jsonPath("$.classes[1].completeSubjects").value(0));
+        save(homeroom, classA, period, pe, "{\"version\":0,\"scores\":" + rows("5", "6", "A") + "}")
+                .andExpect(status().isOk());
+        mvc.perform(get(school).param("assessmentPeriodId", String.valueOf(period)).cookie(director))
+                .andExpect(jsonPath("$.completeClasses").value(1))
+                .andExpect(jsonPath("$.classes[0].completeSubjects").value(2))
+                .andExpect(jsonPath("$.classes[0].complete").value(true));
+        mvc.perform(get(school).param("assessmentPeriodId", String.valueOf(period)).cookie(otherDirector))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(school).param("assessmentPeriodId", "999999").cookie(director))
+                .andExpect(status().isNotFound());
     }
 }

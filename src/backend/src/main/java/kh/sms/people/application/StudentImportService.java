@@ -18,19 +18,18 @@ import kh.sms.jobs.ExcelSheets.Column;
 import kh.sms.jobs.ExcelSheets.DataRow;
 import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.FileService;
+import kh.sms.jobs.ImportRows;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
 import kh.sms.jobs.JobQueue;
 import kh.sms.jobs.JobResult;
 import kh.sms.shared.config.SchoolTime;
-import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
 import kh.sms.shared.i18n.KhmerDigits;
 import kh.sms.shared.i18n.MessageResolver;
 import kh.sms.shared.security.AccessGuard;
-import kh.sms.shared.security.CurrentUsers;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -189,17 +188,8 @@ public class StudentImportService implements JobHandler {
     @Transactional
     public Queued start(long schoolId, long fileId, boolean confirmDuplicates) {
         guard.requireSchool(StudentService.STUDENT_EDIT, schoolId);
-        requireOwnUpload(jdbc, fileId);
+        ImportRows.requireOwnUpload(jdbc, fileId);
         return new Queued(String.valueOf(jobs.enqueue(TYPE, schoolId, new Payload(fileId, confirmDuplicates))));
-    }
-
-    static void requireOwnUpload(JdbcClient jdbc, long fileId) {
-        int n = jdbc.sql("select count(*) from files where id = ? and owner_user_id = ? and purpose = 'IMPORT_UPLOAD'")
-                .param(fileId).param(CurrentUsers.require().userId()).query(Integer.class).single();
-        if (n == 0) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
-                    List.of(kh.sms.shared.error.FieldViolation.of("fileId", FieldErrorCode.INVALID_VALUE)), Map.of());
-        }
     }
 
     /**

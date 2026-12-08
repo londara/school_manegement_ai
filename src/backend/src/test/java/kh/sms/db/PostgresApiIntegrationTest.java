@@ -227,6 +227,11 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         assertThat(owner.sql("select count(*) from score_sheets_y" + yr).query(Long.class).single()).isEqualTo(1);
         mvc.perform(get(url + "/overview").param("assessmentPeriodId", p).cookie(directorA))
                 .andExpect(jsonPath("$.completeSubjects").value(1));
+        mvc.perform(get("/api/v1/schools/" + schoolA + "/scores/overview").param("assessmentPeriodId", p)
+                        .cookie(directorA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.classes[0].completeSubjects").value(1))
+                .andExpect(jsonPath("$.completeClasses").value(1));
 
         // the director locks for the school: the sheet becomes read-only
         mvc.perform(json(post("/api/v1/schools/" + schoolA + "/assessment-periods/" + period + "/lock"), directorA, "{}"))

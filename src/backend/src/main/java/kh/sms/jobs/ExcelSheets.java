@@ -94,6 +94,22 @@ public final class ExcelSheets {
      */
     // req: API-STU-13
     public static byte[] template(String sheetName, List<Column> columns, List<String> help) {
+        return template(sheetName, columns, List.of(), help);
+    }
+
+    /**
+     * 미리 채운 행이 있는 양식 (예: 학급 학생 목록이 있는 성적 양식).
+     * Builds a template with rows already filled in under the heading (e.g. the class's students on a score
+     * template); cells are written as text so codes keep their leading zeros.
+     *
+     * @param sheetName data sheet name
+     * @param columns   columns
+     * @param rows      values per row, in column order ({@code null} = empty cell)
+     * @param help      help lines (Khmer and English)
+     * @return xlsx bytes
+     */
+    // req: API-SCO-05 (template with the students listed)
+    public static byte[] template(String sheetName, List<Column> columns, List<List<String>> rows, List<String> help) {
         try (XSSFWorkbook book = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = book.createSheet(sheetName);
             CellStyle bold = book.createCellStyle();
@@ -108,6 +124,15 @@ public final class ExcelSheets {
                 sheet.setColumnWidth(i, 28 * 256);
             }
             sheet.createFreezePane(0, 1);
+            for (int r = 0; r < rows.size(); r++) {
+                Row row = sheet.createRow(r + 1);
+                List<String> values = rows.get(r);
+                for (int i = 0; i < values.size() && i < columns.size(); i++) {
+                    if (values.get(i) != null) {
+                        row.createCell(i).setCellValue(values.get(i));
+                    }
+                }
+            }
             Sheet helpSheet = book.createSheet("Help");
             for (int i = 0; i < help.size(); i++) {
                 helpSheet.createRow(i).createCell(0).setCellValue(help.get(i));
