@@ -118,7 +118,16 @@ public class JobWorker implements SmartLifecycle {
                     recoverStuck();
                     lastRecover = nowMs;
                 }
-                List<JobRepository.ClaimedJob> claimed = repository.claim(workerId, permits.availablePermits());
+                int free = permits.availablePermits();
+                if (free == 0) {
+                    // every slot busy: wait for one to free up, not a whole poll interval (S4-T09: the queue
+                    // otherwise drained at most `concurrency` jobs per poll interval however short the jobs were)
+                    if (permits.tryAcquire(properties.pollInterval().toMillis(), TimeUnit.MILLISECONDS)) {
+                        permits.release();
+                    }
+                    continue;
+                }
+                List<JobRepository.ClaimedJob> claimed = repository.claim(workerId, free);
                 for (JobRepository.ClaimedJob job : claimed) {
                     permits.acquire();
                     executor.submit(() -> {

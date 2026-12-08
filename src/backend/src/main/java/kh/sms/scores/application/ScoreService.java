@@ -1,6 +1,7 @@
 package kh.sms.scores.application;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import kh.sms.shared.security.CurrentUsers;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
@@ -261,6 +263,7 @@ public class ScoreService {
     }
 
     private final JdbcClient jdbc;
+    private final JdbcTemplate batch;
     private final AccessGuard guard;
     private final AuditService audit;
     private final PeriodLockService locks;
@@ -270,12 +273,15 @@ public class ScoreService {
      * Creates the service.
      *
      * @param jdbc  JDBC client
+     * @param batch JDBC template (row writes of a sheet as one batch)
      * @param guard access guard
      * @param audit audit log
      * @param locks per-school period locks
      */
-    public ScoreService(JdbcClient jdbc, AccessGuard guard, AuditService audit, PeriodLockService locks) {
+    public ScoreService(JdbcClient jdbc, JdbcTemplate batch, AccessGuard guard, AuditService audit,
+            PeriodLockService locks) {
         this.jdbc = jdbc;
+        this.batch = batch;
         this.guard = guard;
         this.audit = audit;
         this.locks = locks;
@@ -350,7 +356,7 @@ public class ScoreService {
             write(cls, period, subject, user.userId(), null, version, entries, onSheet);
         } catch (DataAccessException e) {
             // the database trigger (V70): the period was locked for the school a moment ago
-            if (String.valueOf(e.getMessage()).contains("PERIOD_LOCKED")) {
+            if (lockedByDatabase(e)) {
                 throw refusal(ErrorCode.PERIOD_LOCKED.name(), period, subject);
             }
             throw e;
@@ -671,32 +677,41 @@ public class ScoreService {
         for (Entry e : entries) {
             after.put(e.enrollmentId(), new Value(e.isAbsent() ? null : e.score(), e.isAbsent()));
         }
-        // only the rows that change are written (a correction of one score is one statement)
+        // Only the rows that change are written, each kind as one JDBC batch (one round trip for a whole class;
+        // S4-T09 load test: one statement per row did not keep up at the month-end peak).
+        List<Object[]> inserts = new ArrayList<>();
+        List<Object[]> updates = new ArrayList<>();
+        List<Object[]> deletes = new ArrayList<>();
         for (Map.Entry<Long, Value> e : after.entrySet()) {
             Value old = before.get(e.getKey());
             Value now = e.getValue();
             if (old == null) {
-                jdbc.sql("""
-                                insert into scores (academic_year_id, score_sheet_id, school_id, class_id, enrollment_id,
-                                                    assessment_period_id, subject_id, score, is_absent)
-                                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                        .param(cls.yearId()).param(sheetId).param(cls.schoolId()).param(cls.id()).param(e.getKey())
-                        .param(period.id()).param(subject.id()).param(now.score()).param(now.absent())
-                        .update();
+                inserts.add(new Object[] {cls.yearId(), sheetId, cls.schoolId(), cls.id(), e.getKey(), period.id(),
+                    subject.id(), now.score(), now.absent()});
             } else if (!same(old, now)) {
-                jdbc.sql("""
-                                update scores set score = ?, is_absent = ?
-                                where academic_year_id = ? and score_sheet_id = ? and enrollment_id = ?""")
-                        .param(now.score()).param(now.absent()).param(cls.yearId()).param(sheetId).param(e.getKey())
-                        .update();
+                updates.add(new Object[] {now.score(), now.absent(), cls.yearId(), sheetId, e.getKey()});
             }
         }
         for (Long enrollment : before.keySet()) {
             // students of the sheet not sent lose their score; scores of students no longer on it are kept
             if (!after.containsKey(enrollment) && onSheet.containsKey(enrollment)) {
-                jdbc.sql("delete from scores where academic_year_id = ? and score_sheet_id = ? and enrollment_id = ?")
-                        .param(cls.yearId()).param(sheetId).param(enrollment).update();
+                deletes.add(new Object[] {cls.yearId(), sheetId, enrollment});
             }
+        }
+        if (!inserts.isEmpty()) {
+            batch.batchUpdate("""
+                    insert into scores (academic_year_id, score_sheet_id, school_id, class_id, enrollment_id,
+                                        assessment_period_id, subject_id, score, is_absent)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?)""", inserts);
+        }
+        if (!updates.isEmpty()) {
+            batch.batchUpdate("""
+                    update scores set score = ?, is_absent = ?
+                    where academic_year_id = ? and score_sheet_id = ? and enrollment_id = ?""", updates);
+        }
+        if (!deletes.isEmpty()) {
+            batch.batchUpdate("delete from scores where academic_year_id = ? and score_sheet_id = ? and enrollment_id = ?",
+                    deletes);
         }
         if (head != null) {
             Map<Long, Value> saved = values(cls.yearId(), sheetId);
@@ -937,6 +952,32 @@ public class ScoreService {
                 .query((rs, n) -> m.put(rs.getLong(1), new Value(rs.getBigDecimal(2), rs.getBoolean(3))))
                 .list();
         return m;
+    }
+
+    /**
+     * 데이터베이스 잠금 트리거(V70) 오류인지 — 배치 오류의 다음 예외까지 확인.
+     * Whether a database error is the locked-period trigger (V70). The whole cause chain is searched, including
+     * {@link SQLException#getNextException()}: in a JDBC batch the server's message is on the next exception.
+     *
+     * @param error the error
+     * @return {@code true} when the trigger refused the write
+     */
+    // req: BR-034, S4-T09 (batched row writes)
+    public static boolean lockedByDatabase(Throwable error) {
+        int depth = 0;   // a cause chain can loop; 20 levels is far more than any driver wraps
+        for (Throwable t = error; t != null && depth++ < 20; t = t.getCause()) {
+            if (String.valueOf(t.getMessage()).contains("PERIOD_LOCKED")) {
+                return true;
+            }
+            if (t instanceof SQLException sql) {
+                for (SQLException next = sql.getNextException(); next != null; next = next.getNextException()) {
+                    if (String.valueOf(next.getMessage()).contains("PERIOD_LOCKED")) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean same(Value a, Value b) {

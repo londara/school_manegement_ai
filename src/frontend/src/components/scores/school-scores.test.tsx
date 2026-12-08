@@ -96,6 +96,31 @@ describe("SchoolScoresView", () => {
     expect(screen.getByRole("button", { name: "Calculate" })).toBeEnabled();
   });
 
+  it("keeps showing the test just locked, not the next open one", async () => {
+    let locked = false;
+    const periods = () => [period("7", 1, locked, "December test"), period("8", 2, false, "Semester 1 exam")];
+    stub(periods, [
+      ["POST", "/api/v1/schools/9/assessment-periods/7/lock", () => {
+        locked = true;
+        return json(200, { periodId: "7", schoolId: "9", locked: true, lockedAt: null, lockedBy: null });
+      }],
+    ]);
+    // without ?period the default test is written into the URL …
+    const first = renderWithProviders(<SchoolScoresView />);
+    await screen.findByRole("button", { name: "Lock test" });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/scores?period=7"));
+    first.unmount();
+
+    // … so once it is locked (and is no longer the default) the screen stays on it
+    search = new URLSearchParams("period=7");
+    const user = userEvent.setup();
+    renderWithProviders(<SchoolScoresView />);
+    await user.click(await screen.findByRole("button", { name: "Lock test" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lock test" }));
+    await waitFor(() => expect(screen.getByTestId("lock-state")).toHaveTextContent("Locked"));
+    expect(screen.getByRole("combobox", { name: "Test" })).toHaveTextContent("December test");
+  });
+
   it("asks for a reason to unlock", async () => {
     const fetch = stub(() => [period("7", 1, true, "December test")], [
       ["POST", "/api/v1/schools/9/assessment-periods/7/unlock",

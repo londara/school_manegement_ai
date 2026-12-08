@@ -76,3 +76,35 @@ The `e2e` job runs a 30-second smoke test after the E2E tests: 30 teachers (10 s
 second, with the same thresholds. It proves that the script and the API still fit together and catches large
 regressions. The full-size numbers come from runs like the one above; results are recorded in
 `docs/sprints/SPRINT-3-LOG.md`.
+
+---
+
+# Month-end score entry (`scores-month-end.js`, S4-T09)
+
+At the end of a month every teacher types the scores of the monthly test. Each virtual user is one synthetic
+teacher: it logs in once, reads its classes, the year's tests (not locked) and each class's subjects, as the
+screens do; then every round opens one score sheet (API-SCO-01) and saves the whole sheet with new scores, about
+5 % absent (API-SCO-02, with `version` and an `Idempotency-Key`).
+
+Load the synthetic data **with `--scores`** (the December test and the semester 1 exam), then:
+
+```bash
+k6 run -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD=... \
+       -e SCHOOLS=100 -e TEACHERS=10 -e VUS=1000 -e RATE=85 -e RAMP=60s -e DURATION=2m \
+       src/infra/load/scores-month-end.js
+```
+
+The variables are the same as above, plus:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RAMP` | — | Climb from 1/s to `RATE` over this time first, so teachers join (and log in) over time as on a real day. Without it, every teacher logs in during the first seconds at the full rate: that measures the login burst (see `attendance-morning.js`), not score entry |
+
+Thresholds are the same (NFR-PERF-02 sheet, NFR-PERF-03 save, NFR-SCALE-01 errors, no failed login, at least one
+save). The class overview time is shown but not judged (it is opened once per class).
+
+**What rate?** About 10,000 schools × 20 classes × 8 subjects ≈ 1.6 million sheets per monthly test. Entered over
+5 working days of 8 hours that is about **11 sheets/s**, about **33/s** at a 3× peak. The runs use 28/s and 85/s
+(as for attendance), which is more. Results are recorded in `docs/sprints/SPRINT-4-LOG.md`.
+
+**CI** runs a 30-second smoke after the attendance one: 30 teachers at 5 sheets/s.

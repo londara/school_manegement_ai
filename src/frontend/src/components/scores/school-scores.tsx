@@ -8,6 +8,7 @@ import { CheckCircle2, CircleDashed } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
 import { PageHeader } from "@/components/app/page-header";
 import { SchoolChoice, useSchoolHref, useSchoolId } from "@/components/app/school-choice";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +72,16 @@ export function SchoolScoresView() {
     next.set(key, value);
     router.replace(`${pathname}?${next.toString()}`);
   };
+  // The default test is written into the URL once shown: after it is locked the default would move on to the next
+  // test, and the screen must keep showing the one the director just locked (S4-T11 E2E 9).
+  const pinned = params.get("period");
+  const shownId = period?.id;
+  useEffect(() => {
+    if (!shownId || pinned === shownId) return;
+    const next = new URLSearchParams(params.toString());
+    next.set("period", shownId);
+    router.replace(`${pathname}?${next.toString()}`);
+  }, [shownId, pinned, params, pathname, router]);
   const n = (v: number) => formatNumber(v, locale);
   const semesterNumber = period ? calendar.data?.semesters.find((s) => s.id === period.semesterId)?.number : undefined;
   const o = overview.data;

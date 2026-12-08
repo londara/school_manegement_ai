@@ -228,6 +228,16 @@ class JobQueueIntegrationTest {
     }
 
     @Test
+    void aJobIsDueTheMomentAfterItWasQueuedEvenWithinOneMicrosecond() {
+        // the clock reads 500 ns into a microsecond; the database would round the stored time up (S4-T11)
+        clock.advance(Duration.ofNanos(1_000 - clock.instant().getNano() % 1_000 + 500));
+        long id = enqueueAsOwner("TEST_OK", Map.of("rows", 1));
+        clock.advance(Duration.ofNanos(200));
+        assertThat(worker.runPending()).isEqualTo(1);
+        assertThat(statusOf(id)).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
     void temporaryFailureIsRetriedAfterTheBackOff() {
         long id = enqueueAsOwner("TEST_FLAKY", Map.of());
         worker.runPending();

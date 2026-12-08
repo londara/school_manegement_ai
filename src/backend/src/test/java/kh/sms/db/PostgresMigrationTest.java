@@ -502,6 +502,19 @@ class PostgresMigrationTest {
                     .isInstanceOf(SQLException.class).hasMessageContaining("PERIOD_LOCKED");
             assertThatThrownBy(() -> s.executeUpdate("update score_sheets set version = version + 1 where school_id = "
                     + schoolA)).isInstanceOf(SQLException.class).hasMessageContaining("PERIOD_LOCKED");
+            // S4-T09: the service writes a sheet's rows as a JDBC batch; the trigger's refusal inside a real batch
+            // is still recognised (the driver puts the server's message on the next exception)
+            try (var batch = s.getConnection().prepareStatement("update scores set score = ? where school_id = ?")) {
+                for (double v : new double[] {40, 41}) {
+                    batch.setDouble(1, v);
+                    batch.setLong(2, schoolA);
+                    batch.addBatch();
+                }
+                Throwable refused = org.assertj.core.api.Assertions.catchThrowable(batch::executeBatch);
+                assertThat(refused).isInstanceOf(java.sql.BatchUpdateException.class);
+                assertThat(kh.sms.scores.application.ScoreService.lockedByDatabase(
+                        new org.springframework.dao.UncategorizedDataAccessException("batch", refused) { })).isTrue();
+            }
             assertThat(s.executeUpdate("update scores set score = 12.5, is_absent = false where school_id = " + schoolB))
                     .isEqualTo(1);
             // unlocking deletes the row; then A can change again

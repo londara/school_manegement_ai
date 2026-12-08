@@ -2,7 +2,7 @@
 
 > **Sprint**: 4 (weeks 11–12) · **Plan**: [sprint-4-tasks.md](../design/sprint-4-tasks.md) (AGREED by PM 2026-12-08)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 4 Parts A–D
-> **Status**: IN PROGRESS — Part A ✅ (CI green on `85135b6`); Part B ✅ (CI green on `c81d73a`); Part C ✅ (CI pending); Part D in progress
+> **Status**: IN PROGRESS — Part A ✅ (CI green on `85135b6`); Part B ✅ (CI green on `c81d73a`); Part C ✅ (pushed to `dev` as `6c71977`); Part D ✅ except S4-T10 (blocked, carried over) — CI pending
 
 ---
 
@@ -95,4 +95,125 @@
 |---|---|
 | Backend `mvnw verify` (H2 + PostgreSQL 18) | 223 tests, 0 failures; 94.3 % lines (5148 / 5458) |
 | Frontend `vitest` | 369 tests, 0 failures; 95.1 % lines / 87.7 % branches; `tsc` and ESLint clean |
-| Flaky test to watch | One full run had `ImportIntegrationTest.templateMismatchAndAccessRules` fail: its job stayed `QUEUED` after `runPending()` (never claimed; no worker log line). It passed in the next full run and twice alone; cause not found yet. If CI shows it again: look at the shared H2 `jobs` table across test contexts (`JobQueueIntegrationTest` uses a 2030 clock) |
+| Flaky test to watch | One full run had `ImportIntegrationTest.templateMismatchAndAccessRules` fail: its job stayed `QUEUED` after `runPending()`. **Found and fixed in Part D (S4-T11)**: sub-microsecond rounding of job times, see "Fixes found in S4-T11" |
+
+## Part D — Load, known answers, QA (2026-12-08)
+
+| Task | Status | Evidence |
+|---|---|---|
+| S4-T09 Load | ✅ Done | `src/infra/load/scores-month-end.js` (k6) + CI smoke; calculation timing for 100 schools; extrapolation below. **Four fixes found by it** (table below) |
+| S4-T10 Known answers from a real sheet | ⏸ Blocked — waiting for the PM | Needs one official filled score sheet (anonymized) from the PM, together with EXT-001 (curriculum values) and EXT-002 (mention bands), both still open. The general known-answer cases (coefficients, ties 1-2-2-4, ½ + ½) are covered by the Part B calculator tests; T10 is about matching a real sheet. Carried over until the sheet arrives |
+| S4-T11 QA | ✅ Done | E2E 9, independent review (APPROVE), two bugs found and fixed (below), coverage, 7-dimension self-evaluation and retro ([SPRINT-4-RETRO.md](SPRINT-4-RETRO.md)) |
+
+### S4-T09 setup
+
+This PC (Windows 11; PostgreSQL 18, Redis, backend and k6 on the same machine), database `sms_load`: 100 synthetic
+schools, 1,250 users, 1,002 classes, 30,000 active students, **360,000 scores** in 12,024 sheets (`--scores`), plus
+the Sprint 3 attendance history and 82,000 audit rows. One backend (`api,local`: API + job worker, pool 20, worker
+concurrency 8). Each run: 1,000 teachers (100 schools × 10), each saving whole sheets of ~31 students.
+
+**Target.** About 10,000 schools × 20 classes × 8 subjects ≈ 1.6 million sheets per monthly test; over 5 working days
+of 8 hours ≈ 11 sheets/s, ≈ 33/s at a 3× peak. The runs use 28/s and 85/s (the Sprint 3 rates), which is more.
+
+### S4-T09 results — month-end score entry
+
+| Run | Sheet p95 / p99 (≤ 200 / 500) | Save p95 / p99 (≤ 300 / 800) | Sheets/s | Errors |
+|---|---|---|---|---|
+| Part C code, 28/s | 83.9 / 157.0 ms | **622 / 1,079 ms ✗** | 24.7 | 0 % |
+| Part C code, 85/s | 6,717 / 7,919 ms ✗ | 5,027 / 6,825 ms ✗ | 54.6 | 1.38 % ✗ (pool exhausted) |
+| + index of a sheet's scores (V71), 28/s | 10.8 / 13.7 ms | 52.5 / 60.1 ms | 24.7 | 0 % |
+| + audit chain index (V72), batched row writes, 28/s | 13.3 / 17.7 ms | **30.4 / 38.5 ms** | 24.7 | 0 % |
+| same, 85/s, all 1,000 teachers log in during the first seconds | 206.7 / 442.5 ms ✗ | 278.6 / 496.6 ms | 73.5 | 0 %; 133 logins "busy, try again" ✗ |
+| **same, 85/s after a 60 s ramp** (teachers join over time) | **13.7 / 17.5 ms** | **29.8 / 36.6 ms** | 61.8 (11,128 sheets in 3 min) | **0 %**, 0 failed logins |
+
+The 85/s run without a ramp fails only on the login burst: 1,000 Argon2id password checks in about 12 s at full
+rate, the limit documented in Sprint 3 (`attendance-morning.js`). Score entry itself passes at 3× the month-end
+peak with a large margin (save p95 30 ms of 300). Rounds `skipped` are teachers whose classes have no open test.
+
+### S4-T09 results — result calculation (NFR-PERF-05)
+
+All 100 schools queue their calculation at once (both semester 1 tests locked first); times from the `jobs` table.
+
+| Run | 100 schools, wall time | Work per school (avg) | 202 Accepted p95 (≤ 200 ms) |
+|---|---|---|---|
+| PERIOD, Part C code | 12.5 s | 0.27 s | 434 ms ✗ (first burst after start) |
+| SEMESTER, Part C code | 12.6 s | 0.25 s | 108 ms |
+| PERIOD, worker fix (below), first after restart | 4.1 s | 0.25 s | 351 ms ✗ (cold) |
+| SEMESTER, worker fix | 3.8–4.5 s | 0.27 s | 104–170 ms |
+| PERIOD, worker fix, warm | 3.9 s | 0.25 s | 93 ms |
+
+Every job finished; 1,002 classes and 30,000 students each time.
+
+**Extrapolation to 10,000 schools.** 10,000 × 0.25 s / 8 threads ≈ **5 min per result type** for one worker process.
+Real schools are bigger than the synthetic ones: about 2× the students, 2× the subjects and 3× the tests in a
+semester, so about 12× the work per school, ≈ **65 min** for one worker process, ≈ 33 min with the two worker pods of
+the minimum deployment. That is within **2 hours** (NFR-PERF-05) with margin. Still to confirm on staging with the
+official curriculum (Sprint 5 load test).
+
+**202 Accepted.** Warm, 93–170 ms. The first burst of 100 requests just after a restart reached 351–434 ms. Same
+cause as the Sprint 3 cold-JVM finding: watch it on staging; a warm-up request after deploy is enough if it shows.
+
+### Fixes found by S4-T09
+
+| Finding | Fix |
+|---|---|
+| **No index on a sheet's scores.** Every save read the sheet's scores twice (before and after) by `score_sheet_id`, and each delete did the same: a scan of the whole year partition (360,000 rows, ~50 ms; hundreds of millions of rows a year at national scale). The foreign key had no index either | **V71** `ix_scores_sheet (score_sheet_id, enrollment_id)` on the partitioned table (every year partition gets it). Save p95 622 → 52 ms |
+| **Audit chain read the whole day.** Every audited change (score correction, attendance correction, …) read the previous link of its school's chain with no index on the chain key and no `LIMIT`: a scan of the month partition, a sort of the school's day, all rows sent to Java to keep one; 16–20 ms per save while the school's chain lock was held, growing all month | **V72** `ix_audit_logs_chain ((coalesce(school_id, 0)), created_at desc, id desc)` and `limit 1` in `AuditService.previousHash`: 16 ms → 0.5 ms. Save p95 52 → 30 ms. The nightly chain check uses the same index |
+| **One statement per score row.** A first entry of a 45-student class was 45 round trips (no difference on this PC, ~1 ms each over a cloud network) | Inserts, updates and deletes of a sheet are each one JDBC batch. A lock raised by the database trigger inside a batch is recognised on the driver's *next* exception (`ScoreService.lockedByDatabase`, `LockedByDatabaseTest`, also used by the Excel import) |
+| **Job worker idled with jobs waiting.** With all slots busy, the poller asked for 0 jobs, got none and slept a full poll interval (1 s): at most 8 jobs per second however short | `JobWorker` waits for a free slot instead (bounded by the poll interval, so stopping stays quick). 100 calculations: 12.6 s → 3.9 s |
+
+### Open point for the PM (from S4-T09)
+
+**YEAR results when a semester has no tests.** The synthetic year has tests only in semester 1. A YEAR calculation
+then reports every class "calculated" with **0 students** (a student needs both semester results) and nothing
+under "incomplete", so a director who calculates the year mid-year sees a success that did nothing. Options:
+(a) refuse the YEAR calculation until every semester has at least one locked test, with a clear message; or
+(b) keep it and list the classes as incomplete ("semester 2 has no results"). Recommendation: (a).
+
+### S4-T11 — E2E 9: complete → lock → calculate → ranking with a tie
+
+`e2e/results.spec.ts` (Android), school 00004 (primary, max 10), class 1A, December test:
+
+1. If a run before left the test locked, the director unlocks it (reason required), so the test can run again.
+2. Homeroom teacher t001: for **every subject** (6), gives the first two students 9 (un-marking synthetic absences)
+   and saves.
+3. Director: the school screen shows 1A **Complete**; **Lock** with the confirmation; **Calculate** the test's
+   results (job with progress) until the summary shows.
+4. 1A's **ranking list**: the two students share the same rank, in Khmer digits.
+
+**Ran locally** on the private stack (new backend with V71 / V72, new frontend build): passed in 6–11 s, three
+times (first run, and twice again through the unlock path). In the database: both at total 63.00 (7 coefficient
+points × 9; PE not counted), average 9.00, rank **1 / 5 and 1 / 5**, then 3, 4, 5. E2E 8 still passes on the same
+build (110 scores entered and saved in 5.2 s).
+
+### Fixes found in S4-T11
+
+| Finding | Fix |
+|---|---|
+| **The director's screen jumped to another test after locking.** With no `?period` in the URL the screen shows "the first test not locked"; once the director locked December that became the semester exam, so the lock badge said "open" and *Calculate* would have used the wrong test. Found by E2E 9 | The test shown is written into the URL (`?period=`) as soon as it is chosen by default, so it stays after the lock. New component test (`school-scores.test.tsx`: "keeps showing the test just locked") |
+| **Jobs sometimes stayed QUEUED in tests** (the flaky test of Part C, then two at once). Found with temporary diagnostics: a job created at `…58.0602375` was stored rounded up to `.060238` (the database keeps microseconds), so a claim a few hundred nanoseconds later (`now = .0602377`) did not see it as due. In production the next poll (1 s) takes it; in tests `runPending()` gave up | `JobRepository.now()` truncates to microseconds, what the database stores (as `AuditService` already does). New test `JobQueueIntegrationTest.aJobIsDueTheMomentAfterItWasQueuedEvenWithinOneMicrosecond`: without the fix it and two later tests fail the same way; with it all pass |
+
+### Independent review (code-reviewer, S4-T11)
+
+Verdict **APPROVE**, no blocker or major; own score about 89. Findings:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | Lock-in-a-batch mapping tested only with built exceptions | **Fixed**: `PostgresMigrationTest` now sends a real JDBC batch into the V70 trigger on PostgreSQL and checks `lockedByDatabase` |
+| 2 | `CREATE INDEX` on a partitioned parent locks every partition while it builds; fine for the pilot, an outage at national scale | **Recorded** (retro RA-4-02): later indexes on big partitioned tables use `ON ONLY` + `CONCURRENTLY` per partition + `ATTACH` |
+| 3 | E2E 9 read the lock badge without waiting | **Fixed**: waits until it shows locked or open |
+| 4 | Cause-chain walk could loop on a cyclic chain | **Fixed**: at most 20 levels; test `aCauseLoopEnds` |
+| 5 | One extra soft navigation on the first visit to `/scores` | Accepted |
+| 6 | `INCLUDE (hash)` would make the audit lookup index-only | Later, if needed |
+| 7 | (existing) audit `created_at` from the app clock: skew between API pods could reorder the chain | Recorded (retro RA-4-03) |
+
+### Part D results
+
+| Check | Result |
+|---|---|
+| Backend `mvnw verify` (H2 + PostgreSQL 18) | **228 tests, 0 failures**; 94.2 % lines (5306 / 5632) / 79.0 % branches (1786 / 2262); coverage gates pass |
+| Frontend `vitest` | 370 tests, 0 failures; 95.1 % lines / 87.7 % branches; `tsc` and ESLint clean |
+| E2E 9 and E2E 8 (Android, private local stack) | Both pass, also when run again on the same data |
+| k6 month-end score entry | 85/s after a 60 s ramp: sheet p95 13.7 ms, save p95 29.8 ms, 0 errors (limits 200 / 300 ms) |
+| Result calculation, 100 schools | 3.8–4.5 s; ≈ 65 min estimated for 10,000 real-size schools on one worker process (limit 2 h) |
+| CI | Pending — runs when Part D is pushed (new load-smoke step for score entry, E2E 9) |

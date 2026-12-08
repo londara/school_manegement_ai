@@ -135,15 +135,17 @@ public class AuditService {
         return broken;
     }
 
+    // req: ADR-005 #2, NFR-PERF-03 — the last link of today's chain: one row from the chain index (V72), not the day
     private String previousHash(long chainKey, Instant now) {
         Instant dayStart = now.atZone(CHAIN_ZONE).toLocalDate().atStartOfDay(CHAIN_ZONE).toInstant();
         return jdbc.sql("""
                         select hash from audit_logs
                         where coalesce(school_id, 0) = ? and created_at >= ?
-                        order by created_at desc, id desc""")
+                        order by created_at desc, id desc
+                        limit 1""")
                 .param(chainKey).param(Timestamp.from(dayStart))
                 .query(String.class)
-                .stream().findFirst().orElse(null);
+                .optional().orElse(null);
     }
 
     /**

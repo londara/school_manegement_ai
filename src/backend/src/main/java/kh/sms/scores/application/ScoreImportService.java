@@ -242,7 +242,7 @@ public class ScoreImportService implements JobHandler {
             });
         } catch (DataAccessException e) {
             // the database trigger (V70): the test was locked for the school while the job ran
-            if (String.valueOf(e.getMessage()).contains("PERIOD_LOCKED")) {
+            if (ScoreService.lockedByDatabase(e)) {
                 throw locked(target, khmer);
             }
             throw e;
