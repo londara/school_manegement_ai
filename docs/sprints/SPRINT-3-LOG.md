@@ -2,7 +2,7 @@
 
 > **Sprint**: 3 (weeks 9–10) · **Plan**: [sprint-3-tasks.md](../design/sprint-3-tasks.md) (AGREED by PM 2026-12-07)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 3 Parts A–D
-> **Status**: IN PROGRESS — Part A
+> **Status**: IN PROGRESS — Part A (T01 waiting on PM: Dependabot rebase, branch protection), Part B ✅
 
 ---
 
@@ -21,3 +21,39 @@
 |---|---|---|
 | Year partitions | Created by a `SECURITY DEFINER` function the app calls when a year is created; default partition catches anything else | The app role keeps no DDL rights; a save never fails for a missing partition |
 | Coverage scope | All pages counted, nothing excluded but generated UI parts, layouts, types and test data | RA-2-02: a hand-kept list hid untested code twice |
+
+### Part A — results after the first green CI (2026-12-07)
+
+| Item | Result |
+|---|---|
+| First fully green CI (`fa20aa4`) | backend (H2 + PostgreSQL), frontend, migrations, synthetic data, Helm, **E2E on Chrome + Android**, Security, CodeQL |
+| Bugs found by running on real PostgreSQL | V69: a monthly test without a month passed the database check (NULL in a CHECK); year partitions were not created (bigint vs integer function argument); E2E selectors hit pages Next.js keeps alive hidden (login form also cleared after login now) |
+| Deploy | Image scan blocked the web image: 5 fixable HIGH (OpenSSL, zstd) in `node:26-slim` → runtime images now install OS security fixes; npm removed from the web image (`b939f60`) |
+| S3-T02 | ✅ `PostgresApiIntegrationTest` (6 tests incl. attendance) on its own database as a member of `sms_app`; CI fails if skipped |
+| S3-T04 | ✅ proven in CI |
+| S3-T01 | Waiting on PM: `@dependabot rebase` (merge #1 #3 #4, hold #2 POI 6 and #5 TypeScript 6), branch protection, Dependency graph |
+
+## Part B — Attendance APIs (2026-12-08)
+
+| Task | Status | Evidence |
+|---|---|---|
+| S3-T05 School days + holidays | ✅ Done | `SchoolDaysService`: school week as the `school_week_days` setting (Mon–Sat), national holidays; one cached value (24 h) answers "is this a school day" without a query. API-CAL-08/09: read for everyone, week change by nationwide SYSTEM_ADMIN, holidays by nationwide CALENDAR_MANAGE, audited |
+| S3-T06 Attendance sheet | ✅ Done | API-ATT-01/02. Sheet: students enrolled on the date (BR-026), PRESENT unless marked, `taken`, `version`, `editable` + reason. Save: one transaction, replaces the late / absent list, `version` required once taken, unique per class and day (a parallel first save gets VERSION_CONFLICT). Rules: assigned teacher only — homeroom or subject teacher (BR-023, `NOT_ASSIGNED_TO_CLASS`); CLASS_MANAGE users any class of their school; teachers today + 3 days back, director any date of the year (BR-025 / AMB-001, `ATTENDANCE_TOO_OLD`); no future date, inside the class's year, school day (BR-024, new code `ATTENDANCE_NOT_SCHOOL_DAY`); only students of the class on that date (`STUDENT_NOT_IN_CLASS`). Corrections audited with before / after, first entry not |
+| S3-T07 Reports | ✅ Done | API-ATT-03 director's daily status (one query per school: taken / not taken, counts), API-ATT-04 a student's marks in a range (≤ 1 year), API-ATT-05 monthly totals per student (school days only, not after today) |
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Backend `mvnw verify` with PostgreSQL 18 (as CI) | **170 run · 0 failures · 0 skipped** |
+| New tests | `AttendanceApiIntegrationTest` (4: take + correct + audit, every rule, reports, school week + holidays), PostgreSQL attendance test through the app role (RLS + year partition) |
+
+### Decisions in Part B
+
+| Item | Decision | Reason |
+|---|---|---|
+| "Today" | Cambodia time (`SchoolTime`, UTC+7); the server clock stays UTC | At 06:30 in Phnom Penh it is still yesterday in UTC — attendance would be refused as a future date |
+| Who may take attendance | Teachers: classes they teach or are homeroom of; users with CLASS_MANAGE for the school (director, admin staff): any class | BR-023; admin staff help when a teacher is absent |
+| Who may correct old dates | Role SCHOOL_DIRECTOR of the school, or a nationwide role | AMB-001 says "only the director" |
+| Leave date | A student counts up to and including `left_on` | BR-026 "between enrollment and leave date" |
+| Holiday added after attendance was taken | Records stay; monthly totals skip that day | Totals count school days only |

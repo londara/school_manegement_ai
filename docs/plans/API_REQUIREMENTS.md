@@ -390,6 +390,8 @@ All paths are under `/api/v1`.
 | API-CAL-05 | GET / POST | `/academic-years/{id}/assessment-periods` | Read: logged in · Write: `CALENDAR_MANAGE` | Monthly tests and semester exams ⚠️ | 1 |
 | API-CAL-06 | POST | `/assessment-periods/{id}/lock` | `SCORE_APPROVE` | Lock period: scores can no longer change | 1 |
 | API-CAL-07 | POST | `/assessment-periods/{id}/unlock` | `SCORE_APPROVE` | Unlock with a required reason (audited) | 1 |
+| API-CAL-08 | GET / PUT | `/school-days`, `/school-days/week` | Read: logged in · Write: `SYSTEM_ADMIN` (nationwide) | School week (ISO days, default Monday–Saturday, PM 2026-12-07) and all holidays (cached) | 1 |
+| API-CAL-09 | POST / DELETE | `/holidays`, `/holidays/{id}` | `CALENDAR_MANAGE` (nationwide) | National public holidays: no attendance, not counted in monthly totals | 1 |
 
 > ⚠️ If locking is per school rather than national, lock/unlock becomes `/schools/{schoolId}/assessment-periods/{id}/lock`. To confirm.
 
@@ -814,6 +816,7 @@ Success message for password reset request (not an error, always the same): *"If
 | `ATTENDANCE_DATE_IN_FUTURE` | 422 | You cannot take attendance for a future date. | មិនអាចស្រង់វត្តមានសម្រាប់ថ្ងៃខាងមុខបានទេ។ | Field |
 | `ATTENDANCE_TOO_OLD` | 422 | Attendance can only be changed within {days} days. Please ask the school director. | អាចកែវត្តមានបានតែក្នុងរយៈពេល {days} ថ្ងៃប៉ុណ្ណោះ។ សូមស្នើសុំទៅនាយកសាលា។ | Dialog |
 | `ATTENDANCE_OUTSIDE_YEAR` | 422 | This date is outside the academic year. | កាលបរិច្ឆេទនេះនៅក្រៅឆ្នាំសិក្សា។ | Field |
+| `ATTENDANCE_NOT_SCHOOL_DAY` | 422 | {date} is not a school day (no classes that day, or a public holiday). | ថ្ងៃទី {date} មិនមែនជាថ្ងៃសិក្សាទេ (ថ្ងៃឈប់សម្រាក ឬថ្ងៃបុណ្យ)។ | Field. Added Sprint 3 (PM 2026-12-07: Mon–Sat + holidays) |
 | `STUDENT_NOT_IN_CLASS` | 422 | {studentName} was not in this class on {date}. | {studentName} មិនបានសិក្សានៅក្នុងថ្នាក់នេះនៅថ្ងៃទី {date} ទេ។ | Field (on that row) |
 | `INVALID_SESSION` | 422 | This class has no {session} session. | ថ្នាក់នេះមិនមានវេន{session}ទេ។ | Toast. **Not used in Phase 1**: attendance is per day (BR-020) |
 

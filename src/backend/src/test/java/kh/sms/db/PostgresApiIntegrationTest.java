@@ -172,6 +172,50 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .isEqualTo(2);
     }
 
+    // req: S3-T06/T07 — attendance through the app role: RLS on sessions / records, year partition, teacher check
+    @Test
+    void homeroomTeacherSavesAttendanceUnderRowLevelSecurity() throws Exception {
+        java.time.LocalDate today = kh.sms.shared.config.SchoolTime.today(java.time.Clock.systemUTC());
+        java.time.LocalDate day = today.getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? today.minusDays(1) : today;
+        String name = TestAccounts.unique("N").substring(0, 10);
+        owner.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)").param(name)
+                .param(today.minusDays(100)).param(today.plusDays(100)).update();
+        long now = owner.sql("select id from academic_years where name = ?").param(name).query(Long.class).single();
+        owner.sql("select ensure_attendance_partitions(cast(? as integer))").param(now).query((rs, n) -> 1).list();
+        owner.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, 7, '7T')")
+                .param(schoolA).param(now).update();
+        long classId = owner.sql("select id from classes where school_id = ? and name = '7T'").param(schoolA)
+                .query(Long.class).single();
+        long studentId = student(schoolA, TestAccounts.unique("PGT").replace(".", "").toUpperCase());
+        owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, ?)")
+                .param(studentId).param(classId).param(schoolA).param(today.minusDays(100)).update();
+        long enrollment = owner.sql("select id from enrollments where student_id = ?").param(studentId)
+                .query(Long.class).single();
+        String t = TestAccounts.unique("pgteacher");
+        long userId = data.user(t, false, "TEACHER", "SCHOOL", schoolA);
+        owner.sql("insert into staff (registered_school_id, name_kh, user_id) values (?, 'គ្រូ', ?)").param(schoolA)
+                .param(userId).update();
+        owner.sql("update classes set homeroom_staff_id = (select id from staff where user_id = ?) where id = ?")
+                .param(userId).param(classId).update();
+        Cookie teacher = TestAccounts.cookies(mvc, t)[0];
+
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                        "/api/v1/classes/" + classId + "/attendance").param("date", day.toString()), teacher,
+                        "{\"absences\":[{\"enrollmentId\":" + enrollment + ",\"status\":\"LATE\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.taken").value(true))
+                .andExpect(jsonPath("$.totals.late").value(1));
+        // stored in the year's own partition
+        assertThat(owner.sql("select count(*) from attendance_records_y" + now).query(Long.class).single()).isEqualTo(1);
+        mvc.perform(get("/api/v1/schools/" + schoolA + "/attendance/daily").param("date", day.toString())
+                        .cookie(directorA))
+                .andExpect(jsonPath("$.taken").value(1))
+                .andExpect(jsonPath("$.late").value(1));
+        // another school's director sees nothing
+        mvc.perform(get("/api/v1/classes/" + classId + "/attendance").param("date", day.toString()).cookie(directorB))
+                .andExpect(status().isNotFound());
+    }
+
     // ------------------------------------------------------------------------------------------------
 
     private static String[] row(String code, String nameKh, String className) {
