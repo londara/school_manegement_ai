@@ -28,9 +28,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <jacoco.version>0.8.16</jacoco.version>
         <bouncycastle.version>1.87</bouncycastle.version>
-        <awssdk.version>2.46.7</awssdk.version>
+        <awssdk.version>2.60.0</awssdk.version>
         <poi.version>5.5.1</poi.version>
-        <springdoc.version>3.2.0</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <!-- TEST-PLAN §3 coverage gates -->
         <coverage.line.minimum>0.80</coverage.line.minimum>
         <coverage.branch.minimum>0.70</coverage.branch.minimum>
