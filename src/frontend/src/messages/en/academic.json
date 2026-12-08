@@ -8,7 +8,8 @@
       "calendar": "Calendar",
       "subjects": "Subjects",
       "curriculum": "Curriculum",
-      "mentions": "Mention bands"
+      "mentions": "Mention bands",
+      "schoolDays": "School days"
     },
     "year": "Academic year",
     "yearsHelp": "Exactly one year is the current year. Schools record attendance and scores in it.",

@@ -16,10 +16,12 @@ export type MenuItem = {
 
 export type MenuGroup = { key: string; items: MenuItem[] };
 
-type Rule = { item: MenuItem; any?: string[]; roles?: string[] };
+/** any: one of these permissions; all: every one of these; roles: one of these role codes. */
+type Rule = { item: MenuItem; any?: string[]; all?: string[]; roles?: string[] };
 
-const has = (me: Me, any?: string[], roles?: string[]) =>
+const has = (me: Me, any?: string[], roles?: string[], all?: string[]) =>
   (!any || any.some((p) => me.permissions.includes(p))) &&
+  (!all || all.every((p) => me.permissions.includes(p))) &&
   (!roles || me.roles.some((r) => roles.includes(r.code)));
 
 const GROUPS: { key: string; rules: Rule[] }[] = [
@@ -32,9 +34,12 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
     key: "teaching",
     rules: [
       { item: { key: "myClasses", href: "/teaching", icon: "book" }, roles: ["TEACHER"] },
-      { item: { key: "today", href: "/soon/today", icon: "calendarCheck", sprint: 3 }, any: ["ATTENDANCE_TAKE"] },
-      { item: { key: "attendance", href: "/soon/attendance", icon: "calendarCheck", sprint: 3 },
-        any: ["ATTENDANCE_TAKE", "ATTENDANCE_VIEW"] },
+      // S3-T08: the teacher takes attendance of their own classes
+      { item: { key: "today", href: "/attendance/today", icon: "calendarCheck" }, roles: ["TEACHER"],
+        all: ["ATTENDANCE_TAKE"] },
+      // S3-T09: the whole school on one day (director, admin staff, offices)
+      { item: { key: "attendance", href: "/attendance", icon: "calendarCheck" }, all: ["ATTENDANCE_VIEW"],
+        any: ["CLASS_MANAGE", "REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
       { item: { key: "scores", href: "/soon/scores", icon: "clipboard", sprint: 4 }, any: ["SCORE_ENTER", "SCORE_APPROVE"] },
     ],
   },
@@ -81,7 +86,7 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
 export function menuFor(me: Me): MenuGroup[] {
   return GROUPS.map((g) => ({
     key: g.key,
-    items: g.rules.filter((r) => has(me, r.any, r.roles)).map((r) => r.item),
+    items: g.rules.filter((r) => has(me, r.any, r.roles, r.all)).map((r) => r.item),
   })).filter((g) => g.items.length > 0);
 }
 

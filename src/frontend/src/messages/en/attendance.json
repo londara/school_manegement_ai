@@ -1,0 +1,105 @@
+{
+  "attendance": {
+    "today": {
+      "title": "Today's attendance",
+      "body": "Choose a class to take attendance.",
+      "take": "Take attendance"
+    },
+    "sheet": {
+      "title": "Attendance",
+      "date": "Date",
+      "prevDay": "Previous day",
+      "nextDay": "Next day",
+      "hint": "Everyone is present. Tap a student to mark late or absent; tap again to change.",
+      "save": "Save attendance",
+      "saveAgain": "Save changes",
+      "saving": "Saving…",
+      "saved": "Attendance saved.",
+      "upToDate": "Saved — no changes",
+      "alreadyTaken": "Attendance was taken at {time}. Saving replaces it.",
+      "conflict": "Someone else saved this class just now. The latest list is shown — please check it and save again.",
+      "noStudents": "No students were in this class on this date.",
+      "note": "Note",
+      "noteFor": "Note for {name}",
+      "notePlaceholder": "e.g. sick, family event",
+      "monthly": "Monthly totals",
+      "summary": "{students} students · {present} present · {late} late · {absent} absent"
+    },
+    "status": {
+      "PRESENT": "Present",
+      "LATE": "Late",
+      "ABSENT_PERMISSION": "Absent with permission",
+      "ABSENT_NO_PERMISSION": "Absent without permission"
+    },
+    "short": {
+      "PRESENT": "Present",
+      "LATE": "Late",
+      "ABSENT_PERMISSION": "Excused",
+      "ABSENT_NO_PERMISSION": "Absent"
+    },
+    "notEditable": {
+      "ATTENDANCE_DATE_IN_FUTURE": "This date is in the future. Attendance can be taken from the day itself.",
+      "ATTENDANCE_OUTSIDE_YEAR": "This date is outside the class's school year.",
+      "ATTENDANCE_NOT_SCHOOL_DAY": "This is not a school day.",
+      "NOT_ASSIGNED_TO_CLASS": "You do not teach this class, so you can only look at its attendance.",
+      "ATTENDANCE_TOO_OLD": "Teachers can change attendance up to {days} days back. Ask the director to correct older days.",
+      "FORBIDDEN": "You can look at this attendance but not change it."
+    },
+    "daily": {
+      "title": "Daily attendance",
+      "body": "Which classes have taken attendance, and how many students are absent or late.",
+      "taken": "Taken",
+      "notTaken": "Not taken",
+      "absent": "Absent",
+      "late": "Late",
+      "takenAt": "Taken at {time}",
+      "notTakenYet": "Not taken yet",
+      "open": "Open",
+      "month": "Month",
+      "notSchoolDay": "This is not a school day.",
+      "noClasses": "This school has no classes in the school year of this date.",
+      "onlyNotTaken": "Only classes not taken",
+      "counts": "{students} students · {late} late · {absent} absent"
+    },
+    "month": {
+      "title": "Monthly attendance",
+      "month": "Month",
+      "schoolDays": "School days",
+      "daysTaken": "Days taken",
+      "print": "Print",
+      "code": "Code",
+      "name": "Name",
+      "late": "Late",
+      "absentPermission": "Excused",
+      "absentNoPermission": "Absent",
+      "totalAbsent": "Absent days",
+      "notAllTaken": "Attendance is missing for {missing} school days this month; the totals count only the days taken."
+    },
+    "days": {
+      "weekTitle": "School week",
+      "weekBody": "Days on which schools teach. Attendance can only be taken on these days.",
+      "weekSaved": "School week saved.",
+      "weekEmpty": "Choose at least one day.",
+      "weekdays": {
+        "1": "Monday",
+        "2": "Tuesday",
+        "3": "Wednesday",
+        "4": "Thursday",
+        "5": "Friday",
+        "6": "Saturday",
+        "7": "Sunday"
+      },
+      "holidays": "Holidays",
+      "holidaysBody": "National holidays: no attendance on these days.",
+      "addHoliday": "Add holiday",
+      "addHolidayBody": "Schools do not take attendance on this day.",
+      "date": "Date",
+      "nameKh": "Name (Khmer)",
+      "nameEn": "Name (English)",
+      "added": "Holiday added.",
+      "deleted": "Holiday deleted.",
+      "confirmDelete": "Delete the holiday \"{name}\"?",
+      "noHolidays": "No holidays yet."
+    }
+  }
+}

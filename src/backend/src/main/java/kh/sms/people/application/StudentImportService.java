@@ -14,15 +14,16 @@ import java.util.regex.Pattern;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.classes.application.ClassService;
-import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.ExcelSheets.Column;
 import kh.sms.jobs.ExcelSheets.DataRow;
+import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.FileService;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
 import kh.sms.jobs.JobQueue;
 import kh.sms.jobs.JobResult;
+import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -244,7 +245,7 @@ public class StudentImportService implements JobHandler {
     }
 
     private List<Checked> check(List<DataRow> rows, long schoolId, boolean confirmDuplicates, ImportRows check) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = SchoolTime.today(clock); // Cambodia date, not the UTC server date
         String pattern = jdbc.sql("select setting_value from system_settings where setting_key = 'student_code_pattern'")
                 .query(String.class).optional().orElse("^[0-9A-Za-z-]{4,30}$");
         Map<String, Long> classIds = new HashMap<>();
@@ -317,7 +318,7 @@ public class StudentImportService implements JobHandler {
     }
 
     private Map<String, Integer> write(List<Checked> rows, long schoolId, JobContext context) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = SchoolTime.today(clock); // Cambodia date, not the UTC server date
         String reason = "IMPORT job " + context.id();
         Map<String, Long> guardians = new HashMap<>();
         int studentsAdded = 0;

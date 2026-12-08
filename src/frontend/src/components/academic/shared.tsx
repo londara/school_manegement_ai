@@ -22,7 +22,8 @@ export const RULE_KEYS = {
 
 /**
  * 쓰기 권한 판단 / Who may change national academic data.
- * School roles only read; others need SYSTEM_ADMIN (calendar) or CURRICULUM_MANAGE (subjects, curriculum, mentions).
+ * School roles only read; others need SYSTEM_ADMIN (calendar, school week), CALENDAR_MANAGE (holidays) or
+ * CURRICULUM_MANAGE (subjects, curriculum, mentions).
  * The backend still enforces this; the UI only hides the controls.
  */
 export function useAcademicAccess() {
@@ -32,6 +33,7 @@ export function useAcademicAccess() {
     ready: !!me,
     calendar: !schoolRole && can(me, "SYSTEM_ADMIN"),
     curriculum: !schoolRole && can(me, "CURRICULUM_MANAGE"),
+    holidays: !schoolRole && can(me, "CALENDAR_MANAGE"),
   };
 }
 

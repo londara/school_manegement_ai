@@ -15,9 +15,18 @@ const keys = (me: Me) => menuFor(me).flatMap((g) => g.items.map((i) => i.key));
 
 describe("menuFor", () => {
   it("gives a teacher the short teaching menu first", () => {
-    const groups = menuFor(user(["ATTENDANCE_TAKE", "SCORE_ENTER"], ["TEACHER"]));
+    const groups = menuFor(user(["ATTENDANCE_TAKE", "ATTENDANCE_VIEW", "SCORE_ENTER"], ["TEACHER"]));
     expect(groups.map((g) => g.key)).toEqual(["main", "teaching", "offices"]);
-    expect(groups[1].items.map((i) => i.key)).toEqual(["myClasses", "today", "attendance", "scores"]);
+    expect(groups[1].items.map((i) => i.key)).toEqual(["myClasses", "today", "scores"]);
+    expect(groups[1].items[1]).toEqual({ key: "today", href: "/attendance/today", icon: "calendarCheck" });
+  });
+
+  it("gives the school daily attendance to directors and offices, not to teachers", () => {
+    const director = keys(user(["ATTENDANCE_TAKE", "ATTENDANCE_VIEW", "CLASS_MANAGE"], ["SCHOOL_DIRECTOR"]));
+    expect(director).toContain("attendance");
+    expect(director).not.toContain("today");
+    expect(keys(user(["ATTENDANCE_VIEW", "REPORT_VIEW_DISTRICT"], ["DISTRICT_OFFICER"]))).toContain("attendance");
+    expect(keys(user(["REPORT_VIEW_DISTRICT"]))).not.toContain("attendance");
   });
 
   it("shows admin screens only with the right permissions", () => {

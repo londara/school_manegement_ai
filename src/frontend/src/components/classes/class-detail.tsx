@@ -1,7 +1,7 @@
-// req: FR-CLS-001..004, FR-CLS-006, API-CLS-03 (class details); teachers (STUDENT_VIEW) see it read-only.
+// req: FR-CLS-001..004, FR-CLS-006, API-CLS-03 (class details), S3-T08 (link to today's attendance); teachers (STUDENT_VIEW) see it read-only.
 "use client";
 
-import { ArrowLeft, Info } from "lucide-react";
+import { ArrowLeft, CalendarCheck, Info } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { PageHeader } from "@/components/app/page-header";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppLocale, useMe } from "@/hooks/use-me";
+import { schoolToday } from "@/lib/attendance";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
 import { can } from "@/lib/menu";
@@ -45,6 +46,13 @@ export function ClassDetailView({ id }: { id: string }) {
         actions={(
           <>
             <Button variant="outline" asChild><Link href={back}><ArrowLeft />{t("common.back")}</Link></Button>
+            {c && can(me, "ATTENDANCE_TAKE") && (
+              <Button asChild>
+                <Link href={`/attendance/classes/${c.id}?date=${schoolToday()}`}>
+                  <CalendarCheck />{t("attendance.today.take")}
+                </Link>
+              </Button>
+            )}
             {c && editable && <ClassEditDialog key={c.version} cls={c} />}
           </>
         )}

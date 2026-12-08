@@ -1,4 +1,4 @@
-// req: NFR-USE-03 (teacher home), API-CLS-12 (/me/teaching: homeroom first, NO_CURRENT_YEAR, empty)
+// req: NFR-USE-03 (teacher home), S3-T08 (take attendance from My classes), API-CLS-12 (/me/teaching: homeroom first, NO_CURRENT_YEAR, empty)
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { json, renderWithProviders, routeFetch } from "@/test/render";
@@ -28,7 +28,8 @@ describe("TeacherHome", () => {
   it("shows one card per class, homeroom first, linking to the class", async () => {
     routes(() => json(200, HOME));
     renderWithProviders(<TeacherHome />);
-    const cards = within(await screen.findByRole("list", { name: "My classes" })).getAllByRole("link");
+    const list = within(await screen.findByRole("list", { name: "My classes" }));
+    const cards = list.getAllByRole("link").filter((l) => l.textContent !== "Take attendance");
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveAttribute("href", "/classes/50");
     expect(within(cards[0]).getByText("Homeroom")).toBeInTheDocument();
@@ -37,6 +38,12 @@ describe("TeacherHome", () => {
     expect(cards[1]).toHaveAttribute("href", "/classes/51");
     expect(within(cards[1]).queryByText("Homeroom")).not.toBeInTheDocument();
     expect(await screen.findByText("School year 2026-2027")).toBeInTheDocument();
+    // S3-T08: each class also opens today's attendance sheet in one tap
+    const take = list.getAllByRole("link", { name: "Take attendance" });
+    expect(take.map((l) => l.getAttribute("href"))).toEqual([
+      expect.stringMatching(/^\/attendance\/classes\/50\?date=\d{4}-\d{2}-\d{2}$/),
+      expect.stringMatching(/^\/attendance\/classes\/51\?date=\d{4}-\d{2}-\d{2}$/),
+    ]);
   });
 
   it("uses Khmer digits on Khmer screens", async () => {

@@ -295,3 +295,82 @@ export type Job = {
   finishedAt: string | null;
 };
 export type StoredFile = { id: string; fileName: string; contentType: string; sizeBytes: number; purpose: string };
+
+// ---- Attendance (API-ATT-01..05, API-CAL-08/09) ----
+
+export type AttendanceStatus = "PRESENT" | "LATE" | "ABSENT_PERMISSION" | "ABSENT_NO_PERMISSION";
+
+export type SheetRow = {
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: string;
+  status: AttendanceStatus;
+  note: string | null;
+};
+
+export type AttendanceTotals = {
+  students: number;
+  present: number;
+  late: number;
+  absentPermission: number;
+  absentNoPermission: number;
+};
+
+export type AttendanceSheet = {
+  classId: string;
+  className: string;
+  date: string;
+  schoolDay: boolean;
+  taken: boolean;
+  version: number | null;
+  takenAt: string | null;
+  updatedAt: string | null;
+  editable: boolean;
+  /** Catalog code saying why the caller may not save now (null when editable). */
+  notEditable: string | null;
+  students: SheetRow[];
+  totals: AttendanceTotals;
+};
+
+export type DailyClass = {
+  classId: string;
+  className: string;
+  gradeId: number;
+  students: number;
+  taken: boolean;
+  takenAt: string | null;
+  late: number;
+  absentPermission: number;
+  absentNoPermission: number;
+};
+
+export type DailyStatus = {
+  schoolId: string;
+  date: string;
+  schoolDay: boolean;
+  classes: DailyClass[];
+  taken: number;
+  notTaken: number;
+  absent: number;
+  late: number;
+};
+
+export type MonthRow = {
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  late: number;
+  absentPermission: number;
+  absentNoPermission: number;
+};
+
+export type MonthSummary = { classId: string; month: string; schoolDays: number; daysTaken: number; students: MonthRow[] };
+
+export type Holiday = { id: string; date: string; nameKh: string; nameEn: string };
+
+/** School week (ISO days 1 = Monday … 7 = Sunday) and national holidays. */
+export type SchoolCalendar = { weekDays: number[]; holidays: Holiday[] };

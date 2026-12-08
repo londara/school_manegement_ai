@@ -1,17 +1,19 @@
-// req: NFR-USE-03 (teacher home, phone-first: 360 px, large touch targets), FR-CLS-006, API-CLS-12 (/me/teaching)
+// req: NFR-USE-03 (teacher home, phone-first: 360 px, large touch targets), FR-CLS-006, API-CLS-12 (/me/teaching), S3-T08 (take attendance from here)
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ChevronRight, Star, Users } from "lucide-react";
+import { BookOpen, CalendarCheck, ChevronRight, Star, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useYears } from "@/hooks/use-academic";
 import { useAppLocale } from "@/hooks/use-me";
 import { nameOf } from "@/hooks/use-reference";
 import { api } from "@/lib/api";
+import { schoolToday } from "@/lib/attendance";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
 import type { TeacherHome as Home, TeachingClass } from "@/lib/types";
@@ -101,6 +103,12 @@ function ClassCard({ c }: { c: TeachingClass }) {
           )}
         </Card>
       </Link>
+      {/* S3-T08: one tap from "My classes" to today's attendance sheet */}
+      <Button asChild variant="secondary" className="mt-2 h-11 w-full text-base">
+        <Link href={`/attendance/classes/${c.classId}?date=${schoolToday()}`}>
+          <CalendarCheck />{t("attendance.today.take")}
+        </Link>
+      </Button>
     </li>
   );
 }

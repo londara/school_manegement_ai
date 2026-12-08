@@ -1,4 +1,4 @@
-// req: FR-CLS-001..004, FR-CLS-006, API-CLS-03 — header counts, read-only for teachers, tabs.
+// req: FR-CLS-001..004, FR-CLS-006, API-CLS-03, S3-T08 — header counts, read-only for teachers, tabs.
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +36,14 @@ describe("ClassDetailView", () => {
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/classes");
     expect(screen.queryByText("You can view this class but not change it.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Take attendance" })).not.toBeInTheDocument();
+  });
+
+  it("links to today's attendance sheet for users who take attendance (S3-T08)", async () => {
+    routes(["STUDENT_VIEW", "ATTENDANCE_TAKE"]);
+    renderWithProviders(<ClassDetailView id="50" />);
+    expect(await screen.findByRole("link", { name: "Take attendance" }))
+      .toHaveAttribute("href", expect.stringMatching(/^\/attendance\/classes\/50\?date=\d{4}-\d{2}-\d{2}$/));
   });
 
   it("is read-only without CLASS_MANAGE and switches tabs", async () => {

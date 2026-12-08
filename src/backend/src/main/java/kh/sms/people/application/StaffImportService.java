@@ -11,15 +11,16 @@ import java.util.Map;
 import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
-import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.ExcelSheets.Column;
 import kh.sms.jobs.ExcelSheets.DataRow;
+import kh.sms.jobs.ExcelSheets;
 import kh.sms.jobs.FileService;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
 import kh.sms.jobs.JobQueue;
 import kh.sms.jobs.JobResult;
+import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
 import kh.sms.shared.i18n.KhmerDigits;
@@ -177,7 +178,7 @@ public class StaffImportService implements JobHandler {
     }
 
     private List<Checked> checkRows(List<DataRow> rows, ImportRows check) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = SchoolTime.today(clock); // Cambodia date, not the UTC server date
         Set<String> codes = new HashSet<>();
         List<Checked> checked = new ArrayList<>();
         for (DataRow row : rows) {

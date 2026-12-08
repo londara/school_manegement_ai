@@ -131,3 +131,11 @@
     @apply font-sans;
   }
 }
+/* Printing (monthly attendance, S3-T09): only the page content — no menu, top bar or toasts. */
+@media print {
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

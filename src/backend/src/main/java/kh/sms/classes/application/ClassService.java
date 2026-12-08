@@ -1,5 +1,6 @@
 package kh.sms.classes.application;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -10,6 +11,7 @@ import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.shared.cache.CacheSpec;
+import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -161,6 +163,7 @@ public class ClassService {
     private final AccessGuard guard;
     private final AuditService audit;
     private final CacheManager caches;
+    private final Clock clock;
 
     /**
      * 생성자.
@@ -170,12 +173,14 @@ public class ClassService {
      * @param guard  access guard
      * @param audit  audit log
      * @param caches cache manager
+     * @param clock  clock (default dates are Cambodia dates)
      */
-    public ClassService(JdbcClient jdbc, AccessGuard guard, AuditService audit, CacheManager caches) {
+    public ClassService(JdbcClient jdbc, AccessGuard guard, AuditService audit, CacheManager caches, Clock clock) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.audit = audit;
         this.caches = caches;
+        this.clock = clock;
     }
 
     /**
@@ -373,7 +378,7 @@ public class ClassService {
     public List<ClassStudent> enroll(long classId, List<Long> studentIds, LocalDate enrolledOn, boolean repeater) {
         ClassKey key = key(classId);
         guard.requireSchool(CLASS_MANAGE, key.schoolId());
-        LocalDate day = enrolledOn != null ? enrolledOn : LocalDate.now();
+        LocalDate day = enrolledOn != null ? enrolledOn : SchoolTime.today(clock);
         for (Long studentId : new java.util.LinkedHashSet<>(studentIds)) {
             String name = jdbc.sql("select name_kh from students where id = ? and school_id = ?")
                     .param(studentId).param(key.schoolId()).query(String.class).optional()
@@ -441,7 +446,7 @@ public class ClassService {
             if (reason == null) {
                 throw new ApiException(ErrorCode.LEAVE_REASON_REQUIRED);
             }
-            leftOn = change.leftOn() != null ? change.leftOn() : LocalDate.now();
+            leftOn = change.leftOn() != null ? change.leftOn() : SchoolTime.today(clock);
             if (leftOn.isBefore(row.enrolledOn())) {
                 throw new ApiException(ErrorCode.INVALID_DATE_RANGE);
             }

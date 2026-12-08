@@ -242,8 +242,13 @@ jobs:
         run: |
           cd src/infra/testdata
           pnpm install --frozen-lockfile
+          # The school year containing today in Cambodia (years run 1 Nov – 31 Aug): the attendance E2E needs
+          # "today" inside the current year. In September and October the coming year is used (that E2E then skips).
+          Y=$(TZ=Asia/Phnom_Penh date +%Y); M=$(TZ=Asia/Phnom_Penh date +%-m)
+          if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
+          echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
