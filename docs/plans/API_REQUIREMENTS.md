@@ -387,9 +387,9 @@ All paths are under `/api/v1`.
 | API-CAL-02 | POST | `/academic-years` | `CALENDAR_MANAGE` | Create year ⚠️ | 1 |
 | API-CAL-03 | POST | `/academic-years/{id}/set-current` | `SYSTEM_ADMIN` | Make it the only current year | 1 |
 | API-CAL-04 | GET / POST | `/academic-years/{id}/semesters` | Read: logged in · Write: `CALENDAR_MANAGE` | Semesters 1 and 2 | 1 |
-| API-CAL-05 | GET / POST | `/academic-years/{id}/assessment-periods` | Read: logged in · Write: `CALENDAR_MANAGE` | Monthly tests and semester exams ⚠️ | 1 |
-| API-CAL-06 | POST | `/assessment-periods/{id}/lock` | `SCORE_APPROVE` | Lock period: scores can no longer change | 1 |
-| API-CAL-07 | POST | `/assessment-periods/{id}/unlock` | `SCORE_APPROVE` | Unlock with a required reason (audited) | 1 |
+| API-CAL-05 | GET / POST | `/academic-years/{id}/assessment-periods` (GET: optional `?schoolId=` → `locked` is that school's lock, AMB-002) | Read: logged in · Write: `CALENDAR_MANAGE` | Monthly tests and semester exams ⚠️ | 1 |
+| API-CAL-06 | POST | `/schools/{schoolId}/assessment-periods/{id}/lock` | `SCORE_APPROVE` (that school) | Lock the period **for the school** (AMB-002): its scores can no longer change | 1 |
+| API-CAL-07 | POST | `/schools/{schoolId}/assessment-periods/{id}/unlock` | `SCORE_APPROVE` (that school) | Unlock for the school with a required reason (audited) | 1 |
 | API-CAL-08 | GET / PUT | `/school-days`, `/school-days/week` | Read: logged in · Write: `SYSTEM_ADMIN` (nationwide) | School week (ISO days, default Monday–Saturday, PM 2026-12-07) and all holidays (cached) | 1 |
 | API-CAL-09 | POST / DELETE | `/holidays`, `/holidays/{id}` | `CALENDAR_MANAGE` (nationwide) | National public holidays: no attendance, not counted in monthly totals | 1 |
 
@@ -841,6 +841,7 @@ Success message for password reset request (not an error, always the same): *"If
 | `SCORES_INCOMPLETE` | 409 | Scores are missing for {count} subjects: {subjects}. | ពិន្ទុនៅខ្វះសម្រាប់មុខវិជ្ជាចំនួន {count}៖ {subjects}។ | Dialog with the list |
 | `RESULTS_NOT_CALCULATED` | 409 | Please calculate results before publishing. | សូមគណនាលទ្ធផលមុននឹងផ្សព្វផ្សាយ។ | Dialog |
 | `RESULTS_ALREADY_PUBLISHED` | 409 | Results are already published. Confirm to calculate and publish them again. | លទ្ធផលត្រូវបានផ្សព្វផ្សាយរួចហើយ។ សូមបញ្ជាក់ ដើម្បីគណនា និងផ្សព្វផ្សាយម្តងទៀត។ | Dialog: confirm (resend with `confirmRepublish: true`) |
+| `PERIOD_NOT_LOCKED` | 409 | Lock {period} before calculating results. | សូមចាក់សោ {period} មុននឹងគណនាលទ្ធផល។ | Dialog: offer to lock (S4-T05; results only from locked scores) |
 | `CALCULATION_IN_PROGRESS` | 409 | Results for this school are already being calculated. Please wait. | លទ្ធផលសម្រាប់សាលានេះកំពុងត្រូវបានគណនា។ សូមរង់ចាំ។ | Toast + show running job |
 | `RESULT_NOT_PUBLISHED` | 404 | Results are not published yet. | លទ្ធផលមិនទាន់ត្រូវបានផ្សព្វផ្សាយនៅឡើយទេ។ | Empty state on parent screen |
 | `COMMENT_LOCKED` | 409 | Comments cannot be changed after results are published. | មិនអាចកែមតិយោបល់បានទេ បន្ទាប់ពីលទ្ធផលត្រូវបានផ្សព្វផ្សាយ។ | Toast |

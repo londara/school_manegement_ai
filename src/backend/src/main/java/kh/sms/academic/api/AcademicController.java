@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import kh.sms.academic.application.CalendarService;
 import kh.sms.academic.application.CalendarService.PeriodValues;
 import kh.sms.academic.application.CalendarService.Year;
@@ -24,6 +25,7 @@ import kh.sms.academic.application.CurriculumService.CurriculumInput;
 import kh.sms.academic.application.CurriculumService.MentionBand;
 import kh.sms.academic.application.CurriculumService.MentionBands;
 import kh.sms.academic.application.CurriculumService.Subject;
+import kh.sms.scores.application.PeriodLockService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -173,6 +175,7 @@ public class AcademicController {
     }
 
     private final CalendarService calendar;
+    private final PeriodLockService locks;
     private final CurriculumService curriculum;
 
     /**
@@ -180,10 +183,12 @@ public class AcademicController {
      * Creates the controller.
      *
      * @param calendar   calendar service
+     * @param locks      per-school period locks
      * @param curriculum curriculum service
      */
-    public AcademicController(CalendarService calendar, CurriculumService curriculum) {
+    public AcademicController(CalendarService calendar, CurriculumService curriculum, PeriodLockService locks) {
         this.calendar = calendar;
+        this.locks = locks;
         this.curriculum = curriculum;
     }
 
@@ -262,15 +267,21 @@ public class AcademicController {
 
     /**
      * 평가 기간 목록.
-     * Assessment periods of a year.
+     * Assessment periods of a year. With {@code schoolId}, {@code locked} is the lock of that school (AMB-002);
+     * without it, no period is shown as locked (periods are national, locks are per school).
      *
-     * @param yearId year
+     * @param yearId   year
+     * @param schoolId school whose locks to show (optional; must be inside the caller's scope)
      * @return periods
      */
-    // req: API-CAL-05
+    // req: API-CAL-05, S4-T04
     @GetMapping("/academic-years/{yearId}/assessment-periods")
-    public List<CalendarService.Period> periods(@PathVariable long yearId) {
-        return calendar.calendar(yearId).periods();
+    public List<CalendarService.Period> periods(@PathVariable long yearId,
+            @RequestParam(required = false) Long schoolId) {
+        List<CalendarService.Period> all = calendar.calendar(yearId).periods();
+        Set<String> locked = schoolId == null ? Set.of() : locks.lockedPeriods(schoolId, yearId);
+        return all.stream().map(p -> new CalendarService.Period(p.id(), p.semesterId(), p.periodType(), p.month(),
+                p.nameKh(), p.nameEn(), p.sortOrder(), locked.contains(p.id()))).toList();
     }
 
     /**

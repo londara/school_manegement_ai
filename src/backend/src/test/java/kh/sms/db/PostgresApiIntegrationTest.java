@@ -167,9 +167,99 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                         + "\",\"startDate\":\"" + start + "-11-01\",\"endDate\":\"" + (start + 1) + "-08-31\"}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$.id");
-        assertThat(owner.sql("select count(*) from pg_class where relname in (?, ?)")
-                .param("attendance_sessions_y" + id).param("attendance_records_y" + id).query(Long.class).single())
-                .isEqualTo(2);
+        assertThat(owner.sql("select count(*) from pg_class where relname in (?, ?, ?, ?, ?)")
+                .param("attendance_sessions_y" + id).param("attendance_records_y" + id).param("score_sheets_y" + id)
+                .param("scores_y" + id).param("student_results_y" + id).query(Long.class).single())
+                .isEqualTo(5);
+    }
+
+    // req: S4-T03/T04 — scores through the app role: RLS on sheets / scores / locks, year partition, lock per school
+    @Test
+    void teacherSavesScoresAndTheLockHoldsUnderRowLevelSecurity() throws Exception {
+        int y = 2300 + (int) (Math.random() * 600);
+        String name = TestAccounts.unique("Q").substring(0, 10);
+        owner.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)").param(name)
+                .param(java.time.LocalDate.of(y, 11, 1)).param(java.time.LocalDate.of(y + 1, 8, 31)).update();
+        long yr = owner.sql("select id from academic_years where name = ?").param(name).query(Long.class).single();
+        owner.sql("select ensure_year_partitions(cast(? as integer))").param(yr).query((rs, n) -> 1).list();
+        owner.sql("insert into semesters (academic_year_id, number, start_date, end_date) values (?, 1, ?, ?)")
+                .param(yr).param(java.time.LocalDate.of(y, 11, 1)).param(java.time.LocalDate.of(y + 1, 3, 31)).update();
+        owner.sql("""
+                        insert into assessment_periods (academic_year_id, semester_id, period_type, period_month, name_kh,
+                                                        name_en)
+                        select ?, id, 'MONTHLY_TEST', 12, 'ធ្នូ', 'December test' from semesters where academic_year_id = ?""")
+                .param(yr).param(yr).update();
+        long period = owner.sql("select id from assessment_periods where academic_year_id = ?").param(yr)
+                .query(Long.class).single();
+        String code = TestAccounts.unique("PGS");
+        owner.sql("insert into subjects (code, name_kh, name_en) values (?, 'គណិត', 'Maths')").param(code).update();
+        long subject = owner.sql("select id from subjects where code = ?").param(code).query(Long.class).single();
+        owner.sql("insert into curriculum_subjects (academic_year_id, grade_id, subject_id, max_score) values (?, 7, ?, 50)")
+                .param(yr).param(subject).update();
+        owner.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, 7, '7S')")
+                .param(schoolA).param(yr).update();
+        long classId = owner.sql("select id from classes where school_id = ? and academic_year_id = ? and name = '7S'")
+                .param(schoolA).param(yr).query(Long.class).single();
+        long studentId = student(schoolA, TestAccounts.unique("PGQ").replace(".", "").toUpperCase());
+        owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, ?)")
+                .param(studentId).param(classId).param(schoolA).param(java.time.LocalDate.of(y, 11, 1)).update();
+        long enrollment = owner.sql("select id from enrollments where student_id = ?").param(studentId)
+                .query(Long.class).single();
+        String t = TestAccounts.unique("pgscore");
+        long userId = data.user(t, false, "TEACHER", "SCHOOL", schoolA);
+        owner.sql("insert into staff (registered_school_id, name_kh, user_id) values (?, 'គ្រូ', ?)").param(schoolA)
+                .param(userId).update();
+        owner.sql("update classes set homeroom_staff_id = (select id from staff where user_id = ?) where id = ?")
+                .param(userId).param(classId).update();
+        Cookie teacher = TestAccounts.cookies(mvc, t)[0];
+        String url = "/api/v1/classes/" + classId + "/scores";
+        String p = String.valueOf(period);
+        String s = String.valueOf(subject);
+
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(url)
+                        .param("assessmentPeriodId", p).param("subjectId", s), teacher,
+                        "{\"scores\":[{\"enrollmentId\":" + enrollment + ",\"score\":47.25}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.students[0].score").value(47.25));
+        // stored in the year's own partitions
+        assertThat(owner.sql("select count(*) from scores_y" + yr).query(Long.class).single()).isEqualTo(1);
+        assertThat(owner.sql("select count(*) from score_sheets_y" + yr).query(Long.class).single()).isEqualTo(1);
+        mvc.perform(get(url + "/overview").param("assessmentPeriodId", p).cookie(directorA))
+                .andExpect(jsonPath("$.completeSubjects").value(1));
+
+        // the director locks for the school: the sheet becomes read-only
+        mvc.perform(json(post("/api/v1/schools/" + schoolA + "/assessment-periods/" + period + "/lock"), directorA, "{}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.locked").value(true));
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(url)
+                        .param("assessmentPeriodId", p).param("subjectId", s), teacher,
+                        "{\"version\":0,\"scores\":[{\"enrollmentId\":" + enrollment + ",\"score\":40}]}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PERIOD_LOCKED"));
+        mvc.perform(get("/api/v1/academic-years/" + yr + "/assessment-periods").param("schoolId",
+                        String.valueOf(schoolA)).cookie(directorA))
+                .andExpect(jsonPath("$[0].locked").value(true));
+        // another school's director neither sees the class nor locks for school A
+        mvc.perform(get(url).param("assessmentPeriodId", p).param("subjectId", s).cookie(directorB))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(post("/api/v1/schools/" + schoolA + "/assessment-periods/" + period + "/unlock"), directorB,
+                "{\"reason\":\"x\"}")).andExpect(status().isNotFound());
+        assertThat(owner.sql("select count(*) from assessment_period_locks where assessment_period_id = ?").param(period)
+                .query(Long.class).single()).isEqualTo(1);
+
+        // S4-T05: the calculation job runs in the worker's system scope and writes into the year's partition
+        String queued = mvc.perform(json(post("/api/v1/classes/" + classId + "/results/calculate"), directorA,
+                        "{\"resultType\":\"PERIOD\",\"assessmentPeriodId\":" + period + "}"))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        worker.runPending();
+        mvc.perform(get("/api/v1/jobs/" + JsonPath.read(queued, "$.jobId")).cookie(directorA))
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(owner.sql("select count(*) from student_results_y" + yr).query(Long.class).single()).isEqualTo(1);
+        mvc.perform(get("/api/v1/classes/" + classId + "/results").param("resultType", "PERIOD")
+                        .param("assessmentPeriodId", p).cookie(directorA))
+                .andExpect(jsonPath("$.rows[0].rank").value(1))
+                .andExpect(jsonPath("$.rows[0].average").value(47.25));
+        mvc.perform(get("/api/v1/classes/" + classId + "/results").param("resultType", "PERIOD")
+                .param("assessmentPeriodId", p).cookie(directorB)).andExpect(status().isNotFound());
     }
 
     // req: S3-T06/T07 — attendance through the app role: RLS on sessions / records, year partition, teacher check

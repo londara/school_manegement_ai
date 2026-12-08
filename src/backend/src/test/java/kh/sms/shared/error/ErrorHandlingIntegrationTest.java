@@ -127,7 +127,7 @@ class ErrorHandlingIntegrationTest {
                         .value("Password must have at least 8 characters."))
                 .andExpect(jsonPath("$.errors[?(@.field=='email')].code").value("INVALID_EMAIL"))
                 .andExpect(jsonPath("$.errors[?(@.field=='score')].code").value("MAX_EXCEEDED"))
-                .andExpect(jsonPath("$.errors[?(@.field=='score')].message").value("score must not be more than 50."));
+                .andExpect(jsonPath("$.errors[?(@.field=='score')].message").value("Score must not be more than 50."));
     }
 
     @Test

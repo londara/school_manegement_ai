@@ -1,0 +1,645 @@
+package kh.sms.scores.application;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import kh.sms.jobs.JobContext;
+import kh.sms.jobs.JobFailure;
+import kh.sms.jobs.JobHandler;
+import kh.sms.jobs.JobQueue;
+import kh.sms.jobs.JobResult;
+import kh.sms.scores.domain.ResultCalculator;
+import kh.sms.scores.domain.ResultCalculator.Band;
+import kh.sms.scores.domain.ResultCalculator.Figures;
+import kh.sms.scores.domain.ResultCalculator.IncompleteScoresException;
+import kh.sms.scores.domain.ResultCalculator.Ranked;
+import kh.sms.scores.domain.ResultCalculator.Settings;
+import kh.sms.scores.domain.ResultCalculator.StudentMarks;
+import kh.sms.scores.domain.ResultCalculator.SubjectRule;
+import kh.sms.shared.error.ApiException;
+import kh.sms.shared.error.ErrorCode;
+import kh.sms.shared.error.FieldErrorCode;
+import kh.sms.shared.error.FieldViolation;
+import kh.sms.shared.redis.FastStore;
+import kh.sms.shared.security.AccessGuard;
+import kh.sms.shared.security.CurrentUser;
+import kh.sms.shared.security.CurrentUsers;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 성적 계산 작업과 학급 석차표.
+ * Result calculation and the class ranking list. Calculating runs as a background job for one class or a whole
+ * school, one calculation per school at a time (a Redis key). Results come only from locked scores: a PERIOD needs
+ * its period locked for the school, a SEMESTER or YEAR every period it uses. Each class is read in a short
+ * transaction, calculated without one ({@link ResultCalculator}) and written in another short one that replaces
+ * the class's previous results, so running the job again gives the same rows (ADR-007 #3, RA-3-02).
+ */
+// req: FR-RES-001, FR-RES-003, BR-035..037, API-RES-01..03, NFR-PERF-05, S4-T05
+@Service
+public class ResultService implements JobHandler {
+
+    static final String TYPE = "RESULT_CALCULATION";
+    static final String APPROVE = "SCORE_APPROVE";
+    static final String VIEW = "RESULT_VIEW";
+    /** Longest a school's calculation may hold its key if the worker dies. */
+    static final Duration LOCK_TTL = Duration.ofMinutes(30);
+
+    /** Result type. */
+    public enum ResultType {
+        /** One test. */
+        PERIOD,
+        /** A semester: monthly tests and the exam. */
+        SEMESTER,
+        /** The year: both semesters. */
+        YEAR
+    }
+
+    /**
+     * 계산 요청 (작업 payload).
+     * What to calculate (also the job payload).
+     *
+     * @param classId    class, or {@code null} for every class of the school
+     * @param resultType PERIOD, SEMESTER or YEAR
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @param yearId     year
+     */
+    public record Payload(Long classId, ResultType resultType, Long periodId, Long semesterId, long yearId) {
+    }
+
+    /**
+     * 대기열에 넣은 작업.
+     * The queued job.
+     *
+     * @param jobId job
+     */
+    public record Queued(String jobId) {
+    }
+
+    /**
+     * 석차표의 학생 1명.
+     * One student of the ranking list.
+     *
+     * @param rank         rank
+     * @param classSize    students ranked
+     * @param enrollmentId enrollment
+     * @param studentId    student
+     * @param studentCode  code
+     * @param nameKh       Khmer name
+     * @param nameLatin    Latin name
+     * @param gender       M / F
+     * @param total        Σ(score × coefficient)
+     * @param average      average (points)
+     * @param percent      average as a percent of the maximum
+     * @param mentionKh    mention (Khmer) or {@code null}
+     * @param mentionEn    mention (English) or {@code null}
+     * @param letterGrade  letter or {@code null}
+     * @param passing      the mention is a pass ({@code null} without mention)
+     */
+    public record RankRow(int rank, int classSize, String enrollmentId, String studentId, String studentCode,
+            String nameKh, String nameLatin, String gender, BigDecimal total, BigDecimal average, BigDecimal percent,
+            String mentionKh, String mentionEn, String letterGrade, Boolean passing) {
+    }
+
+    /**
+     * 학급 석차표.
+     * Ranking list of a class.
+     *
+     * @param classId      class
+     * @param className    name
+     * @param resultType   type
+     * @param periodId     period (PERIOD)
+     * @param semesterId   semester (SEMESTER)
+     * @param calculatedAt when calculated, {@code null} when not yet
+     * @param rows         by rank, then name
+     */
+    public record RankingList(String classId, String className, ResultType resultType, String periodId,
+            String semesterId, String calculatedAt, List<RankRow> rows) {
+    }
+
+    private record ClassInfo(long id, long schoolId, long yearId, int gradeId, Integer trackId, int levelId,
+            String name) {
+    }
+
+    private record PeriodInfo(long id, long semesterId, String type, LocalDate end, String nameKh, String nameEn) {
+    }
+
+    private record SemesterInfo(long id, int number, LocalDate start, LocalDate end) {
+    }
+
+    /**
+     * One class's data for a calculation.
+     *
+     * @param rules          curriculum
+     * @param subjectNames   subject → {Khmer, English}
+     * @param bands          mention bands of the class's level
+     * @param periods        the periods used, by ID
+     * @param semesterIds    semester number → ID
+     * @param activeByPeriod students in the class at the end of each period
+     * @param marksByPeriod  scores of each period by enrollment
+     * @param ranked         students to rank (in the class at the end of the last period used)
+     */
+    private record ClassData(List<SubjectRule> rules, Map<Long, String[]> subjectNames, List<Band> bands,
+            Map<Long, PeriodInfo> periods, Map<Integer, Long> semesterIds, Map<Long, List<Long>> activeByPeriod,
+            Map<Long, Map<Long, StudentMarks>> marksByPeriod, List<Long> ranked) {
+    }
+
+    private final JdbcClient jdbc;
+    private final AccessGuard guard;
+    private final JobQueue jobs;
+    private final FastStore store;
+    private final PeriodLockService locks;
+    private final TransactionTemplate transaction;
+    private final TransactionTemplate readOnly;
+
+    /**
+     * 생성자.
+     * Creates the service.
+     *
+     * @param jdbc         JDBC client
+     * @param guard        access guard
+     * @param jobs         job queue
+     * @param store        Redis (one calculation per school)
+     * @param locks        per-school period locks
+     * @param transactions transaction manager (short transactions per class)
+     */
+    public ResultService(JdbcClient jdbc, AccessGuard guard, JobQueue jobs, FastStore store, PeriodLockService locks,
+            PlatformTransactionManager transactions) {
+        this.jdbc = jdbc;
+        this.guard = guard;
+        this.jobs = jobs;
+        this.store = store;
+        this.locks = locks;
+        this.transaction = new TransactionTemplate(transactions);
+        this.readOnly = new TransactionTemplate(transactions);
+        this.readOnly.setReadOnly(true);
+    }
+
+    @Override
+    public String type() {
+        return TYPE;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Start (API-RES-01 / 02)
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * 학급 성적 계산 시작.
+     * Starts the calculation for one class.
+     *
+     * @param classId    class
+     * @param type       result type
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @return the job
+     */
+    // req: API-RES-01
+    @Transactional
+    public Queued startClass(long classId, ResultType type, Long periodId, Long semesterId) {
+        ClassInfo cls = classInfo(classId);
+        guard.require(APPROVE);
+        guard.requireSchool(APPROVE, cls.schoolId());
+        return start(cls.schoolId(), cls.yearId(), classId, type, periodId, semesterId);
+    }
+
+    /**
+     * 학교 전체 성적 계산 시작.
+     * Starts the calculation for every class of the school in the period's (or semester's) year.
+     *
+     * @param schoolId   school
+     * @param type       result type
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @param yearId     year (YEAR)
+     * @return the job
+     */
+    // req: API-RES-02
+    @Transactional
+    public Queued startSchool(long schoolId, ResultType type, Long periodId, Long semesterId, Long yearId) {
+        guard.require(APPROVE);
+        guard.requireSchool(APPROVE, schoolId);
+        long year = switch (type) {
+            case PERIOD -> yearOfPeriod(required(periodId, "assessmentPeriodId"));
+            case SEMESTER -> yearOfSemester(required(semesterId, "semesterId"));
+            case YEAR -> required(yearId, "academicYearId");
+        };
+        return start(schoolId, year, null, type, periodId, semesterId);
+    }
+
+    private Queued start(long schoolId, long yearId, Long classId, ResultType type, Long periodId, Long semesterId) {
+        List<PeriodInfo> needed = switch (type) {
+            case PERIOD -> {
+                PeriodInfo p = period(required(periodId, "assessmentPeriodId"));
+                if (yearOfPeriod(p.id()) != yearId) {
+                    throw new ApiException(ErrorCode.PERIOD_WRONG_YEAR);
+                }
+                yield List.of(p);
+            }
+            case SEMESTER -> {
+                long s = required(semesterId, "semesterId");
+                if (yearOfSemester(s) != yearId) {
+                    throw new ApiException(ErrorCode.PERIOD_WRONG_YEAR);
+                }
+                yield periodsOfSemester(s);
+            }
+            case YEAR -> periodsOfYear(yearId);
+        };
+        boolean khmer = "km".equals(LocaleContextHolder.getLocale().getLanguage());
+        for (PeriodInfo p : needed) {
+            if (!locks.isLocked(schoolId, p.id())) {
+                throw new ApiException(ErrorCode.PERIOD_NOT_LOCKED, Map.of("period", khmer ? p.nameKh() : p.nameEn()));
+            }
+        }
+        if (needed.isEmpty() || type != ResultType.PERIOD && needed.stream()
+                .noneMatch(p -> "SEMESTER_EXAM".equals(p.type()))) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of(type == ResultType.SEMESTER ? "semesterId" : "academicYearId",
+                            FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
+        // one calculation per school at a time (API-RES-02)
+        String key = lockKey(schoolId);
+        if (!store.putIfAbsent(key, "queued", LOCK_TTL)) {
+            throw new ApiException(ErrorCode.CALCULATION_IN_PROGRESS);
+        }
+        long jobId = jobs.enqueue(TYPE, schoolId, new Payload(classId, type,
+                type == ResultType.PERIOD ? periodId : null, type == ResultType.SEMESTER ? semesterId : null, yearId));
+        store.put(key, String.valueOf(jobId), LOCK_TTL);
+        return new Queued(String.valueOf(jobId));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Job
+    // ---------------------------------------------------------------------------------------------
+
+    @Override
+    public JobResult run(JobContext context) {
+        Map<String, Object> done = context.recordedResult();
+        if (done != null) {
+            release(context);
+            return JobResult.of(done);
+        }
+        try {
+            return JobResult.of(calculate(context));
+        } finally {
+            release(context);
+        }
+    }
+
+    private Map<String, Object> calculate(JobContext context) {
+        Payload p = context.payload(Payload.class);
+        long schoolId = context.schoolId();
+        Locale locale = localeOf(context.requestedBy());
+        ResultCalculator calc = new ResultCalculator(readOnly.execute(s -> settings()));
+        List<Long> classIds = p.classId() != null ? List.of(p.classId())
+                : readOnly.execute(s -> jdbc.sql("""
+                                select id from classes where school_id = ? and academic_year_id = ? order by grade_id, name""")
+                        .param(schoolId).param(p.yearId()).query(Long.class).list());
+        int calculated = 0;
+        int students = 0;
+        List<String> incomplete = new ArrayList<>();
+        for (int i = 0; i < classIds.size(); i++) {
+            long classId = classIds.get(i);
+            ClassInfo cls = readOnly.execute(s -> classInfo(classId));
+            ClassData data = readOnly.execute(s -> load(cls, p));
+            List<Ranked> ranked;
+            try {
+                ranked = calc.rank(figures(calc, data, p), data.bands());
+            } catch (IncompleteScoresException e) {
+                List<String> names = e.subjectIds().stream().map(id -> {
+                    String[] n = data.subjectNames().get(id);
+                    return n == null ? String.valueOf(id) : "km".equals(locale.getLanguage()) ? n[0] : n[1];
+                }).toList();
+                if (p.classId() != null) {
+                    throw new JobFailure(ErrorCode.SCORES_INCOMPLETE,
+                            Map.of("count", names.size(), "subjects", String.join(", ", names)), null, null);
+                }
+                incomplete.add(cls.name() + ": " + String.join(", ", names));
+                continue;
+            }
+            transaction.execute(s -> {
+                write(cls, p, ranked);
+                return null;
+            });
+            calculated++;
+            students += ranked.size();
+            context.progress(5 + 90 * (i + 1) / classIds.size(), "CLASS " + (i + 1) + "/" + classIds.size());
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("classes", classIds.size());
+        summary.put("calculated", calculated);
+        summary.put("students", students);
+        summary.put("incomplete", incomplete);
+        transaction.execute(s -> {
+            context.recordResult(summary);
+            return null;
+        });
+        return summary;
+    }
+
+    /** Figures of the students to rank, by result type. */
+    private static List<Figures> figures(ResultCalculator calc, ClassData data, Payload p) {
+        Map<Long, Map<Long, Figures>> byPeriod = new HashMap<>();
+        for (Map.Entry<Long, Map<Long, StudentMarks>> e : data.marksByPeriod().entrySet()) {
+            List<StudentMarks> marks = data.activeByPeriod().get(e.getKey()).stream()
+                    .map(id -> e.getValue().getOrDefault(id, new StudentMarks(id, Map.of(), Set.of()))).toList();
+            Map<Long, Figures> f = new HashMap<>();
+            for (Figures x : calc.period(data.rules(), marks)) {
+                f.put(x.enrollmentId(), x);
+            }
+            byPeriod.put(e.getKey(), f);
+        }
+        List<Figures> out = new ArrayList<>();
+        if (p.resultType() == ResultType.PERIOD) {
+            Map<Long, Figures> f = byPeriod.get(p.periodId());
+            data.ranked().forEach(id -> out.add(f.get(id)));
+            return out;
+        }
+        for (long id : data.ranked()) {
+            Figures r = p.resultType() == ResultType.SEMESTER
+                    ? semester(calc, byPeriod, data, p.semesterId(), id)
+                    : calc.year(id, semester(calc, byPeriod, data, semesterId(data, 1), id),
+                            semester(calc, byPeriod, data, semesterId(data, 2), id));
+            if (r != null) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    private static Figures semester(ResultCalculator calc, Map<Long, Map<Long, Figures>> byPeriod, ClassData data,
+            Long semesterId, long enrollment) {
+        if (semesterId == null) {
+            return null;
+        }
+        List<Figures> monthly = new ArrayList<>();
+        Figures exam = null;
+        for (PeriodInfo period : data.periods().values()) {
+            if (period.semesterId() != semesterId) {
+                continue;
+            }
+            Figures f = byPeriod.get(period.id()).get(enrollment);
+            if (f == null) {
+                continue;   // not in the class at that test
+            }
+            if ("SEMESTER_EXAM".equals(period.type())) {
+                exam = f;
+            } else {
+                monthly.add(f);
+            }
+        }
+        return calc.semester(enrollment, monthly, exam);
+    }
+
+    private static Long semesterId(ClassData data, int number) {
+        return data.semesterIds().get(number);
+    }
+
+    /** Everything one class needs, read in one short transaction. */
+    private ClassData load(ClassInfo cls, Payload p) {
+        Map<Long, String[]> names = new HashMap<>();
+        List<SubjectRule> rules = jdbc.sql("""
+                        select cs.subject_id, cs.max_score, cs.coefficient, cs.is_counted_in_average, s.name_kh, s.name_en
+                        from curriculum_subjects cs join subjects s on s.id = cs.subject_id
+                        where cs.academic_year_id = ? and cs.grade_id = ? and cs.track_id is not distinct from ?""")
+                .param(cls.yearId()).param(cls.gradeId()).param(cls.trackId())
+                .query((rs, n) -> {
+                    names.put(rs.getLong(1), new String[] {rs.getString(5), rs.getString(6)});
+                    return new SubjectRule(rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBoolean(4));
+                })
+                .list();
+        List<Band> bands = jdbc.sql("""
+                        select id, min_percent, max_percent from mention_rules where academic_year_id = ? and level_id = ?""")
+                .param(cls.yearId()).param(cls.levelId())
+                .query((rs, n) -> new Band(rs.getLong(1), rs.getBigDecimal(2), rs.getBigDecimal(3)))
+                .list();
+        List<PeriodInfo> periods = switch (p.resultType()) {
+            case PERIOD -> List.of(period(p.periodId()));
+            case SEMESTER -> periodsOfSemester(p.semesterId());
+            case YEAR -> periodsOfYear(p.yearId());
+        };
+        Map<Long, PeriodInfo> periodById = new LinkedHashMap<>();
+        periods.forEach(pi -> periodById.put(pi.id(), pi));
+        Map<Integer, Long> semesterIds = new HashMap<>();
+        semesters(cls.yearId()).forEach(s -> semesterIds.put(s.number(), s.id()));
+        Map<Long, List<Long>> activeByPeriod = new HashMap<>();
+        Map<Long, Map<Long, StudentMarks>> marksByPeriod = new HashMap<>();
+        for (PeriodInfo pi : periods) {
+            activeByPeriod.put(pi.id(), activeAt(cls.id(), pi.end()));
+            marksByPeriod.put(pi.id(), marks(cls, pi.id()));
+        }
+        LocalDate rankDay = switch (p.resultType()) {
+            case PERIOD -> periods.getFirst().end();
+            case SEMESTER, YEAR -> periods.stream().map(PeriodInfo::end).max(LocalDate::compareTo).orElseThrow();
+        };
+        return new ClassData(rules, names, bands, periodById, semesterIds, activeByPeriod, marksByPeriod,
+                activeAt(cls.id(), rankDay));
+    }
+
+    private Map<Long, StudentMarks> marks(ClassInfo cls, long periodId) {
+        Map<Long, Map<Long, BigDecimal>> scores = new HashMap<>();
+        Map<Long, Set<Long>> absent = new HashMap<>();
+        jdbc.sql("""
+                        select enrollment_id, subject_id, score, is_absent from scores
+                        where academic_year_id = ? and class_id = ? and assessment_period_id = ?""")
+                .param(cls.yearId()).param(cls.id()).param(periodId)
+                .query((rs, n) -> {
+                    long e = rs.getLong(1);
+                    if (rs.getBoolean(4)) {
+                        absent.computeIfAbsent(e, k -> new HashSet<>()).add(rs.getLong(2));
+                    } else {
+                        scores.computeIfAbsent(e, k -> new HashMap<>()).put(rs.getLong(2), rs.getBigDecimal(3));
+                    }
+                    return 1;
+                })
+                .list();
+        Map<Long, StudentMarks> out = new HashMap<>();
+        Set<Long> all = new HashSet<>(scores.keySet());
+        all.addAll(absent.keySet());
+        for (long e : all) {
+            out.put(e, new StudentMarks(e, scores.getOrDefault(e, Map.of()), absent.getOrDefault(e, Set.of())));
+        }
+        return out;
+    }
+
+    private void write(ClassInfo cls, Payload p, List<Ranked> ranked) {
+        Long periodId = p.resultType() == ResultType.PERIOD ? p.periodId() : null;
+        Long semesterId = p.resultType() == ResultType.SEMESTER ? p.semesterId() : null;
+        jdbc.sql("""
+                        delete from student_results
+                        where academic_year_id = ? and class_id = ? and result_type = ?
+                          and assessment_period_id is not distinct from ? and semester_id is not distinct from ?""")
+                .param(cls.yearId()).param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId)
+                .update();
+        for (Ranked r : ranked) {
+            jdbc.sql("""
+                            insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type,
+                                                         assessment_period_id, semester_id, total_score, average,
+                                                         average_percent, class_rank, class_size, mention_rule_id)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .param(cls.yearId()).param(cls.schoolId()).param(cls.id()).param(r.enrollmentId())
+                    .param(p.resultType().name()).param(periodId).param(semesterId).param(r.total()).param(r.average())
+                    .param(r.percent()).param(r.rank()).param(r.classSize())
+                    .param(r.mention() == null ? null : r.mention().id())
+                    .update();
+        }
+    }
+
+    private void release(JobContext context) {
+        String key = lockKey(context.schoolId());
+        if (store.get(key).map(v -> v.equals(String.valueOf(context.id())) || v.equals("queued")).orElse(false)) {
+            store.delete(key);
+        }
+    }
+
+    private static String lockKey(long schoolId) {
+        return "results:calculating:" + schoolId;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Ranking list (API-RES-03)
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * 학급 석차표 (석차·학생수·총점·평균·평어).
+     * Ranking list of a class: rank / class size, total, average, percent and mention; one query.
+     *
+     * @param classId    class
+     * @param type       result type
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @return the list (empty rows when not calculated yet)
+     */
+    // req: API-RES-03, FR-RES-003
+    @Transactional(readOnly = true)
+    public RankingList ranking(long classId, ResultType type, Long periodId, Long semesterId) {
+        ClassInfo cls = classInfo(classId);
+        CurrentUser user = CurrentUsers.require();
+        guard.requireSchool(user.has(VIEW) ? VIEW : APPROVE, cls.schoolId());
+        Long period = type == ResultType.PERIOD ? required(periodId, "assessmentPeriodId") : null;
+        Long semester = type == ResultType.SEMESTER ? required(semesterId, "semesterId") : null;
+        String[] calculatedAt = new String[1];
+        List<RankRow> rows = jdbc.sql("""
+                        select r.class_rank, r.class_size, r.enrollment_id, s.id, s.student_code, s.name_kh, s.name_latin,
+                               s.gender, r.total_score, r.average, r.average_percent, m.mention_kh, m.mention_en,
+                               m.letter_grade, m.is_passing, r.calculated_at
+                        from student_results r
+                        join enrollments e on e.id = r.enrollment_id
+                        join students s on s.id = e.student_id
+                        left join mention_rules m on m.id = r.mention_rule_id
+                        where r.academic_year_id = ? and r.class_id = ? and r.result_type = ?
+                          and r.assessment_period_id is not distinct from ? and r.semester_id is not distinct from ?
+                        order by r.class_rank, s.name_kh, s.id""")
+                .param(cls.yearId()).param(cls.id()).param(type.name()).param(period).param(semester)
+                .query((rs, n) -> {
+                    calculatedAt[0] = rs.getTimestamp(16).toInstant().toString();
+                    return new RankRow(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                            rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9),
+                            rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getString(12), rs.getString(13),
+                            rs.getString(14), (Boolean) rs.getObject(15, Boolean.class));
+                })
+                .list();
+        return new RankingList(String.valueOf(cls.id()), cls.name(), type, period == null ? null : String.valueOf(period),
+                semester == null ? null : String.valueOf(semester), calculatedAt[0], rows);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+
+    private Settings settings() {
+        Map<String, String> v = new HashMap<>();
+        jdbc.sql("""
+                        select setting_key, setting_value from system_settings where setting_key in
+                        ('score_decimals', 'result_absent_counts_as_zero', 'result_rank_ties', 'result_semester_weights',
+                         'result_year_weights')""")
+                .query((rs, n) -> v.put(rs.getString(1), rs.getString(2))).list();
+        return Settings.parse(v.get("score_decimals"), v.get("result_absent_counts_as_zero"), v.get("result_rank_ties"),
+                v.get("result_semester_weights"), v.get("result_year_weights"));
+    }
+
+    private Locale localeOf(Long userId) {
+        String language = userId == null ? "km"
+                : readOnly.execute(s -> jdbc.sql("select preferred_language from users where id = ?").param(userId)
+                        .query(String.class).optional().orElse("km").trim());
+        return Locale.forLanguageTag(language);
+    }
+
+    private ClassInfo classInfo(long classId) {
+        return jdbc.sql("""
+                        select c.id, c.school_id, c.academic_year_id, c.grade_id, c.track_id, g.level_id, c.name
+                        from classes c join grades g on g.id = c.grade_id where c.id = ?""")
+                .param(classId)
+                .query((rs, n) -> new ClassInfo(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4),
+                        (Integer) rs.getObject(5, Integer.class), rs.getInt(6), rs.getString(7)))
+                .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private PeriodInfo period(long periodId) {
+        return jdbc.sql("""
+                        select p.id, p.semester_id, p.period_type, p.period_month, se.start_date, se.end_date, p.name_kh,
+                               p.name_en
+                        from assessment_periods p join semesters se on se.id = p.semester_id where p.id = ?""")
+                .param(periodId)
+                .query((rs, n) -> new PeriodInfo(rs.getLong(1), rs.getLong(2), rs.getString(3),
+                        ScoreService.periodEnd(rs.getString(3), (Integer) rs.getObject(4, Integer.class),
+                                rs.getDate(5).toLocalDate(), rs.getDate(6).toLocalDate()),
+                        rs.getString(7), rs.getString(8)))
+                .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private List<PeriodInfo> periodsOfSemester(long semesterId) {
+        return jdbc.sql("select id from assessment_periods where semester_id = ? order by sort_order, id")
+                .param(semesterId).query(Long.class).list().stream().map(this::period).toList();
+    }
+
+    private List<PeriodInfo> periodsOfYear(long yearId) {
+        return jdbc.sql("select id from assessment_periods where academic_year_id = ? order by sort_order, id")
+                .param(yearId).query(Long.class).list().stream().map(this::period).toList();
+    }
+
+    private List<SemesterInfo> semesters(long yearId) {
+        return jdbc.sql("select id, number, start_date, end_date from semesters where academic_year_id = ?")
+                .param(yearId)
+                .query((rs, n) -> new SemesterInfo(rs.getLong(1), rs.getInt(2), rs.getDate(3).toLocalDate(),
+                        rs.getDate(4).toLocalDate()))
+                .list();
+    }
+
+    private long yearOfPeriod(long periodId) {
+        return jdbc.sql("select academic_year_id from assessment_periods where id = ?").param(periodId)
+                .query(Long.class).optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private long yearOfSemester(long semesterId) {
+        return jdbc.sql("select academic_year_id from semesters where id = ?").param(semesterId)
+                .query(Long.class).optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    /** Students active in the class on the day: enrolled by then and not left before it. */
+    private List<Long> activeAt(long classId, LocalDate day) {
+        return jdbc.sql("""
+                        select id from enrollments
+                        where class_id = ? and enrolled_on <= ? and (left_on is null or left_on >= ?) order by id""")
+                .param(classId).param(day).param(day).query(Long.class).list();
+    }
+
+    private static long required(Long value, String field) {
+        if (value == null) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of(field, FieldErrorCode.REQUIRED)), Map.of());
+        }
+        return value;
+    }
+}
