@@ -58,7 +58,8 @@ test("E2E 6: director imports 300 students into 7A; the homeroom teacher sees th
   await expect(card.getByText(kmClasses.classes.studentCount.replace("{count}", KHMER_DIGITS(310)))).toBeVisible();
 
   // 4. The teacher can open the class (read-only) and finds an imported student
-  await card.getByRole("link").click();
+  // the class link, not the card's "Take attendance" button (S3-T08)
+  await card.locator('a[href^="/classes/"]').click();
   await expect(page).toHaveURL(/\/classes\/\d+$/);
   await expect(page.getByText(`សិស្ស ${run} 0`, { exact: true })).toBeVisible();
 });
