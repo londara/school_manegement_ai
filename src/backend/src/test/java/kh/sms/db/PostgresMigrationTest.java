@@ -398,6 +398,141 @@ class PostgresMigrationTest {
         }
     }
 
+    // req: S4-T01, BR-031..034, AMB-002, NFR-SCALE-04 — scores and results partitioned per year, a lock per school
+    // refuses changes in the database too, RLS per school
+    @Test
+    void scoresArePartitionedLockedPerSchoolAndLimitedToTheSchool() throws SQLException {
+        long schoolA;
+        long schoolB;
+        long year;
+        long period;
+        long user;
+        long subject;
+        long classB;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (4, '9932', 'D', 'D')");
+            long district = scalar(s, "select id from districts where code = '9932'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('sco-a', " + district + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('sco-b', " + district + ")");
+            schoolA = scalar(s, "select id from schools where name_kh = 'sco-a'");
+            schoolB = scalar(s, "select id from schools where name_kh = 'sco-b'");
+            long[] years = new long[2];
+            long[] periods = new long[2];
+            for (int i = 0; i < 2; i++) {
+                int y = 2093 + i;
+                s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('" + y + "-" + (y + 1)
+                        + "', '" + y + "-11-01', '" + (y + 1) + "-08-31')");
+                years[i] = scalar(s, "select id from academic_years where name = '" + y + "-" + (y + 1) + "'");
+                s.executeUpdate("insert into semesters (academic_year_id, number, start_date, end_date) values (" + years[i]
+                        + ", 1, '" + y + "-11-01', '" + (y + 1) + "-03-31')");
+                s.executeUpdate("insert into assessment_periods (academic_year_id, semester_id, period_type, period_month, "
+                        + "name_kh, name_en) select " + years[i] + ", id, 'MONTHLY_TEST', 12, 'ធ្នូ', 'December' "
+                        + "from semesters where academic_year_id = " + years[i]);
+                periods[i] = scalar(s, "select id from assessment_periods where academic_year_id = " + years[i]);
+            }
+            year = years[0];
+            period = periods[0];
+            // the owner-rights function creates every year-partitioned table's partition; running it twice is harmless,
+            // and the V68 name still works
+            s.execute("select ensure_year_partitions(" + year + ")");
+            s.execute("select ensure_year_partitions(" + year + ")");
+            s.execute("select ensure_attendance_partitions(" + year + ")");
+            assertThat(scalar(s, "select count(*) from pg_class where relname in ('score_sheets_y" + year + "', 'scores_y"
+                    + year + "', 'student_results_y" + year + "', 'attendance_sessions_y" + year
+                    + "', 'attendance_records_y" + year + "')")).isEqualTo(5);
+            s.executeUpdate("insert into subjects (code, name_kh, name_en) values ('SCO-TEST', 'គណិត', 'Maths')");
+            subject = scalar(s, "select id from subjects where code = 'SCO-TEST'");
+            s.executeUpdate("insert into users (username, password_hash, display_name) values ('sco.teacher', 'x', 'T')");
+            user = scalar(s, "select id from users where username = 'sco.teacher'");
+            for (long school : new long[] {schoolA, schoolB}) {
+                String tag = school == schoolA ? "a" : "b";
+                s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values (" + school + ", "
+                        + year + ", 7, 'sco-" + tag + "')");
+                s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values ('SCO-"
+                        + tag + "', " + school + ", 'n', 'F', '2081-01-01')");
+                s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select st.id, cl.id, "
+                        + school + ", '2093-11-01' from students st, classes cl where st.student_code = 'SCO-" + tag
+                        + "' and cl.name = 'sco-" + tag + "'");
+                s.executeUpdate("insert into score_sheets (academic_year_id, class_id, school_id, assessment_period_id, "
+                        + "subject_id, entered_by) select " + year + ", id, school_id, " + period + ", " + subject + ", "
+                        + user + " from classes where name = 'sco-" + tag + "'");
+                s.executeUpdate("insert into scores (academic_year_id, score_sheet_id, school_id, class_id, enrollment_id, "
+                        + "assessment_period_id, subject_id, score) select " + year + ", sh.id, sh.school_id, sh.class_id, "
+                        + "e.id, sh.assessment_period_id, sh.subject_id, 47.25 from score_sheets sh "
+                        + "join enrollments e on e.class_id = sh.class_id where sh.school_id = " + school);
+                s.executeUpdate("insert into student_results (academic_year_id, school_id, class_id, enrollment_id, "
+                        + "result_type, assessment_period_id, total_score, average, average_percent, class_rank, class_size) "
+                        + "select " + year + ", school_id, class_id, id, 'PERIOD', " + period + ", 47.25, 47.25, 94.50, 1, 1 "
+                        + "from enrollments where school_id = " + school);
+            }
+            classB = scalar(s, "select id from classes where name = 'sco-b'");
+            // rows went into the year's own partitions, not the default ones
+            assertThat(scalar(s, "select count(*) from scores_y" + year)).isEqualTo(2);
+            assertThat(scalar(s, "select count(*) from scores_default")).isZero();
+            assertThat(scalar(s, "select count(*) from student_results_y" + year)).isEqualTo(2);
+            // BR-033: a score or absent, never both, and never negative
+            assertThatThrownBy(() -> s.executeUpdate("update scores set is_absent = true where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_scores_value");
+            assertThatThrownBy(() -> s.executeUpdate("update scores set score = -1 where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_scores_value");
+            s.executeUpdate("update scores set score = null, is_absent = true where school_id = " + schoolB);
+            // one score per student, subject and period
+            assertThatThrownBy(() -> s.executeUpdate("insert into scores (academic_year_id, score_sheet_id, school_id, "
+                    + "class_id, enrollment_id, assessment_period_id, subject_id, score) select academic_year_id, "
+                    + "score_sheet_id, school_id, class_id, enrollment_id, assessment_period_id, subject_id, 1 from scores "
+                    + "where school_id = " + schoolA)).isInstanceOf(SQLException.class).hasMessageContaining("duplicate key");
+            // a period of another year is refused (PERIOD_WRONG_YEAR)
+            long otherYearPeriod = periods[1];
+            assertThatThrownBy(() -> s.executeUpdate("insert into score_sheets (academic_year_id, class_id, school_id, "
+                    + "assessment_period_id, subject_id, entered_by) select " + year + ", id, school_id, " + otherYearPeriod
+                    + ", " + subject + ", " + user + " from classes where name = 'sco-a'"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("fk_score_sheets_period");
+            // a PERIOD result names its period and no semester; rank within the class size
+            assertThatThrownBy(() -> s.executeUpdate("update student_results set semester_id = (select id from semesters "
+                    + "where academic_year_id = " + year + ") where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_student_results_type");
+            assertThatThrownBy(() -> s.executeUpdate("update student_results set class_rank = 2 where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_student_results_rank");
+            // AMB-002 / BR-034: locked for school A only — A's scores cannot change, B's still can
+            s.executeUpdate("insert into assessment_period_locks (assessment_period_id, school_id, locked_by) values ("
+                    + period + ", " + schoolA + ", " + user + ")");
+            assertThatThrownBy(() -> s.executeUpdate("update scores set score = 50 where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIOD_LOCKED");
+            assertThatThrownBy(() -> s.executeUpdate("delete from scores where school_id = " + schoolA))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("PERIOD_LOCKED");
+            assertThatThrownBy(() -> s.executeUpdate("update score_sheets set version = version + 1 where school_id = "
+                    + schoolA)).isInstanceOf(SQLException.class).hasMessageContaining("PERIOD_LOCKED");
+            assertThat(s.executeUpdate("update scores set score = 12.5, is_absent = false where school_id = " + schoolB))
+                    .isEqualTo(1);
+            // unlocking deletes the row; then A can change again
+            s.executeUpdate("delete from assessment_period_locks where school_id = " + schoolA);
+            assertThat(s.executeUpdate("update scores set score = 48 where school_id = " + schoolA)).isEqualTo(1);
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            s.execute("select set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, "select count(*) from score_sheets where academic_year_id = " + year)).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from scores where academic_year_id = " + year)).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from student_results where academic_year_id = " + year)).isEqualTo(1);
+            // the app role can lock its own school's period, never another school's
+            s.executeUpdate("insert into assessment_period_locks (assessment_period_id, school_id, locked_by) values ("
+                    + period + ", " + schoolA + ", " + user + ")");
+            assertThat(scalar(s, "select count(*) from assessment_period_locks where assessment_period_id = " + period))
+                    .isEqualTo(1);
+            assertThatThrownBy(() -> s.executeUpdate("insert into assessment_period_locks (assessment_period_id, school_id, "
+                    + "locked_by) values (" + period + ", " + schoolB + ", " + user + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // nor write scores for another school
+            assertThatThrownBy(() -> s.executeUpdate("insert into score_sheets (academic_year_id, class_id, school_id, "
+                    + "assessment_period_id, subject_id, entered_by) values (" + year + ", " + classB + ", " + schoolB
+                    + ", " + period + ", " + subject + ", " + user + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            s.execute("select ensure_year_partitions(" + year + ")");
+            assertThatThrownBy(() -> s.execute("create table scores_x (id int)"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+        }
+    }
+
     @Test
     void trigramExtensionIsInstalled() throws SQLException {
         try (Connection c = connect(); Statement s = c.createStatement()) {

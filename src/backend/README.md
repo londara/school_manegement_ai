@@ -325,7 +325,14 @@ Settings come from environment variables (secrets never in files, ADR-004):
 4. New error codes in `ErrorCode` + the three `messages*.properties`.
 5. Integration test (MockMvc + `TestAccounts`): happy path, validation, 404 outside scope, 403 without permission.
 6. Think about PostgreSQL: does every read run in a transaction? Does RLS let the user see what the code reads?
-7. `./mvnw verify` green; update the sprint log.
+7. Dates: "today" is `SchoolTime.today(clock)`, never `LocalDate.now()` — the server is in UTC
+   (RA-3-01; `SchoolTimeRuleTest` fails the build).
+8. No slow work inside a database transaction: password hashing, network calls, virus scan, file storage,
+   Excel parsing. Read in a short transaction, do the slow part outside, write in another short one
+   (`TransactionTemplate`; see `LoginService`, `FileService.upload`) (RA-3-02).
+9. Security counters (lockout, rate limits, attempts) change in **one SQL statement**, never read-then-write
+   (see `AccountRepository.recordFailure`). Load scripts must fail when they did no work (RA-3-07).
+10. `./mvnw verify` green; update the sprint log.
 
 ---
 

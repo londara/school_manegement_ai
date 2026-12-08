@@ -20,6 +20,7 @@ For `--schools N --teachers T`:
 | Students | `--students` per school, spread over the classes, ACTIVE enrollment, age fits the grade | code `SYN0000010001` |
 | Guardians | one main contact per student; every 4th student is a sibling sharing the guardian | Latin name `SYN-G-000001-0001`, phone `000 …` |
 | Attendance history (`--attendance-weeks W`, 0–52) | one sheet per class and school day of the W weeks **before today** (Cambodia time, school week setting, no holidays, inside the year), taken at 07:15 by the homeroom teacher; about 5 % of students marked (2 % late, 1.5 % absent with permission, 1.5 % without) | only synthetic schools (`SYN-…`); today is left empty for the load test |
+| Scores (`--scores`) | subjects `SYN-KHM` … `SYN-PE` (max 10 in primary, 50 in secondary; Khmer and maths count twice; PE not counted in the average) as the curriculum of each grade / track that has **no curriculum yet**; semesters 1 and 2; the December test and the semester 1 exam; one score sheet per class and subject of each test, entered by the homeroom teacher; scores in quarter points between 30 % and 100 % of the max; about 5 % of students absent | only synthetic schools; no period is locked, so the load test and E2E can still save |
 
 - Names are random Khmer names; phone numbers start with `000` (never a real number).
 - All users share one password (stored only as an Argon2id hash) and do not have to change it at first login.

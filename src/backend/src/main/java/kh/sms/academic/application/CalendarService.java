@@ -212,8 +212,9 @@ public class CalendarService {
                 .param(name).param(start).param(end).update(keys, "id");
         long id = keys.getKeyAs(Number.class).longValue();
         if (database.postgres()) {
-            // the year's attendance partitions (V68, NFR-SCALE-04); owner-rights function, no DDL for the app role
-            jdbc.sql("select ensure_attendance_partitions(cast(? as integer))").param(id).query((rs, n) -> 1).list();
+            // the year's partitions: attendance, score sheets, scores, results (V68, V70, NFR-SCALE-04);
+            // owner-rights function, no DDL for the app role
+            jdbc.sql("select ensure_year_partitions(cast(? as integer))").param(id).query((rs, n) -> 1).list();
         }
         audit.record(AuditEntry.of("INSERT", "academic_years", id, null, null,
                 values("name", name, "startDate", start.toString(), "endDate", end.toString())));

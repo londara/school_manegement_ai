@@ -1,7 +1,7 @@
 # Sprint Retrospective — Sprint 3
 
 > **Sprint**: 3 (weeks 9–10) · **Log**: [SPRINT-3-LOG.md](SPRINT-3-LOG.md) · **Plan**: [sprint-3-tasks.md](../design/sprint-3-tasks.md)
-> **Written**: 2026-12-08 by team-leader (Claude) · **Status**: waiting for PM gate approval
+> **Written**: 2026-12-08 by team-leader (Claude) · **Status**: gate approved by PM 2026-12-08 (score 91)
 
 ---
 
@@ -67,8 +67,8 @@ Sprint 2 actions: RA-2-01 PostgreSQL API tests in CI ✅ · RA-2-02 coverage by 
 
 - [x] Sprint tasks 100 % done
 - [x] 7-dimension ≥ 90 — **91**
-- [ ] CI build + tests PASS — Parts A–C green (`d5dcd32`); Part D runs after the push (needs PM approval)
+- [x] CI build + tests PASS — green on `1f0a853` (backend, frontend, E2E incl. monthly totals, load smoke, Security, CodeQL)
 - [x] code-reviewer verdict — REJECT on first read (lockout race, CI smoke that could not fail, scan off by default, hashing in transactions + 4 minor); all 8 fixed and re-tested (190 tests green)
 - [x] security: virus-scan hook (fail closed), login bulkhead, no secrets in source, EICAR test file never stored on disk
 - [x] Retro written with owners and dates
-- [ ] PM gate approval
+- [x] PM gate approval — approved 2026-12-08 at 91

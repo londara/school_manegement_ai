@@ -2,7 +2,7 @@
 
 > **Sprint**: 3 (weeks 9–10) · **Plan**: [sprint-3-tasks.md](../design/sprint-3-tasks.md) (AGREED by PM 2026-12-07)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 3 Parts A–D
-> **Status**: IN PROGRESS — Part A ✅, Part B ✅, Part C ✅ (2026-12-08, CI green on `d5dcd32`); Part D done locally (T10–T12 ✅, T13 QA + retro written), waiting for push and CI
+> **Status**: DONE — Part A ✅, Part B ✅, Part C ✅ (2026-12-08, CI green on `d5dcd32`); Part D ✅ (2026-12-08, CI green on `1f0a853`: E2E 12 passed incl. E2E 7 with monthly totals — 41 students in 0.8 s; load smoke 151 saves, 0 errors, sheet p95 16 ms / save p95 39 ms); **gate approved by PM 2026-12-08 (score 91)**
 
 ---
 

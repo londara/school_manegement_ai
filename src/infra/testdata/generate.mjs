@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// req: S1-T18, S2-T14, S3-T10, TEST-PLAN §8 — synthetic schools, users, classes and students for dev / staging / CI.
+// req: S1-T18, S2-T14, S3-T10, S4-T02c, TEST-PLAN §8 — synthetic schools, users, classes and students for dev / staging / CI.
 // See README.md.
 //
 //   SMS_SYNTH_PASSWORD=... node generate.mjs --schools 10 --teachers 20 --students 300 --seed 42 --out synthetic.sql
@@ -22,6 +22,7 @@ const { values } = parseArgs({
     "classes-per-grade": { type: "string", default: "0" },
     year: { type: "string", default: "2025-2026" },
     "attendance-weeks": { type: "string", default: "0" },
+    scores: { type: "boolean", default: false },
     seed: { type: "string", default: "42" },
     out: { type: "string" },
   },
@@ -55,6 +56,7 @@ const data = plan({
   classesPerGrade: Number(values["classes-per-grade"]),
   year: values.year,
   attendanceWeeks: Number(values["attendance-weeks"]),
+  scores: values.scores,
   seed: Number(values.seed),
 });
 
@@ -73,6 +75,7 @@ console.log(
   `Wrote ${values.out} (${(bytes / 1024 / 1024).toFixed(1)} MB): ${data.districts.length} districts, ` +
     `${data.communes.length} communes, ${data.schools.length} schools, ${data.users.length} users` +
     (data.people ? `, classes ${data.people.classesPerGrade}/grade, up to ${students} students (year ${data.people.year})` +
-      (data.people.attendanceWeeks ? `, attendance of ${data.people.attendanceWeeks} weeks` : "") : "") +
+      (data.people.attendanceWeeks ? `, attendance of ${data.people.attendanceWeeks} weeks` : "") +
+      (data.people.scores ? ", scores of the December test and the semester 1 exam" : "") : "") +
     ".",
 );

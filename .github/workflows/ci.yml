@@ -238,7 +238,7 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       # Synthetic data first: the Sprint 2 E2E needs a current year, classes and homeroom teachers (S2-T14).
-      - name: Synthetic data — 10 schools, users, classes, 30 students each, 3 weeks of attendance (S1-T18, S2-T14, S3-T10)
+      - name: Synthetic data — 10 schools, users, classes, 30 students each, 3 weeks of attendance, scores (S1-T18, S2-T14, S3-T10, S4-T02c)
         run: |
           cd src/infra/testdata
           pnpm install --frozen-lockfile
@@ -248,7 +248,7 @@ jobs:
           if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
           echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
@@ -271,8 +271,15 @@ jobs:
                     and e.enrolled_on <= se.attendance_date join schools s on s.id = se.school_id
                   where s.emis_code like 'SYN-%') d,
                  (select count(*) n from attendance_records ar join schools s on s.id = ar.school_id
-                  where s.emis_code like 'SYN-%') r;" | tee counts.txt
-          for want in schools=10 students=300 active=300 guardians=300 current=1; do
+                  where s.emis_code like 'SYN-%') r;
+            -- S4-T02c: 300 students x 6 subjects x 2 tests, once (loaded twice), about 5 % absent, nothing locked
+            select 'scores=' || count(*) from scores sc join schools s on s.id = sc.school_id
+              where s.emis_code like 'SYN-%';
+            select 'absent=' || case when avg(case when is_absent then 1 else 0 end) between 0.02 and 0.08
+                then 'ok' else 'bad ' || avg(case when is_absent then 1 else 0 end) end
+              from scores sc join schools s on s.id = sc.school_id where s.emis_code like 'SYN-%';
+            select 'locks=' || count(*) from assessment_period_locks;" | tee counts.txt
+          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0; do
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
           grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }
