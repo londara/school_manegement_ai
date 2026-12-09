@@ -348,6 +348,9 @@ jobs:
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
           grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }
+          # S6-T13: E2E 12 waits for an absence alert; on servers it goes out 30 minutes after saving (PM 2026-12-09)
+          PGPASSWORD="$OWNER_PW" psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -c \
+            "update system_settings set setting_value = '0' where setting_key = 'absence_alert_delay_minutes'"
 
       - name: A synthetic user can log in
         run: |
