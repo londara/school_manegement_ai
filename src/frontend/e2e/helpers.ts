@@ -31,6 +31,12 @@ export function env(name: string): string {
   return value;
 }
 
+/** A private-range address for one simulated device (see login). */
+function deviceAddress(): string {
+  const [a, b, c] = crypto.getRandomValues(new Uint8Array(3));
+  return `10.${a}.${b}.${c}`;
+}
+
 /** A strong throw-away password for this run. */
 export function newPassword(): string {
   return `E2e-${crypto.randomUUID()}`;
@@ -42,6 +48,10 @@ export function newPassword(): string {
  * so the same id or a second submit button can be in the DOM.
  */
 export async function login(page: Page, username: string, password: string) {
+  // Each login acts as its own device. In CI every test runs on one machine, so all logins would share 127.0.0.1
+  // and the suite would hit the real per-address login limit (20 / minute, AuthController.LOGIN_PER_IP), as it did
+  // once E2E 9 was added. The backend trusts X-Forwarded-For only from internal proxies (here the Next.js server).
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": deviceAddress() });
   await page.goto("/login");
   await page.locator("#username:visible").fill(username);
   await page.locator("#password:visible").fill(password);

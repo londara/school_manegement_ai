@@ -216,4 +216,4 @@ Verdict **APPROVE**, no blocker or major; own score about 89. Findings:
 | E2E 9 and E2E 8 (Android, private local stack) | Both pass, also when run again on the same data |
 | k6 month-end score entry | 85/s after a 60 s ramp: sheet p95 13.7 ms, save p95 29.8 ms, 0 errors (limits 200 / 300 ms) |
 | Result calculation, 100 schools | 3.8–4.5 s; ≈ 65 min estimated for 10,000 real-size schools on one worker process (limit 2 h) |
-| CI | Pending — runs when Part D is pushed (new load-smoke step for score entry, E2E 9) |
+| CI (started by hand on `dev`, `7bc967c`) | Everything green except 2 Android E2E tests (E2E 6, E2E 8): the teacher login got 429 "too many requests". All E2E logins come from 127.0.0.1 in CI and E2E 9 added 3 more, which went over the real per-address limit (20 / minute). E2E 9 itself passed. **Fix**: the E2E `login` helper gives each login its own private-range `X-Forwarded-For`, i.e. its own simulated phone; the production limit is unchanged. Checked locally: 24 logins from one address → the last 4 get 429; with their own address → none. E2E 6–9 pass together |
