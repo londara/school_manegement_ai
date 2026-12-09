@@ -90,10 +90,17 @@ public class TelegramWebhookController {
             return ResponseEntity.ok().build();
         }
         // Telegram resends an update until it gets 200: each update ID is handled once (24 h)
-        if (!store.putIfAbsent("tg:update:" + bot + ":" + update.updateId(), "1", Duration.ofHours(24))) {
+        String seen = "tg:update:" + bot + ":" + update.updateId();
+        if (!store.putIfAbsent(seen, "1", Duration.ofHours(24))) {
             return ResponseEntity.ok().build();
         }
-        SystemScope.run(() -> tx.execute(s -> jobs.enqueueAt(TelegramUpdateJob.TYPE, null, update, null)));
+        try {
+            SystemScope.run(() -> tx.execute(s -> jobs.enqueueAt(TelegramUpdateJob.TYPE, null, update, null)));
+        } catch (RuntimeException e) {
+            // not queued (database down): forget the ID, so Telegram's resend is handled (code review minor 5)
+            store.delete(seen);
+            throw e;
+        }
         return ResponseEntity.ok().build();
     }
 

@@ -13,7 +13,7 @@ const MOTHER: Guardian = {
 const LIST = "/api/v1/students/55/guardians";
 // 14:35 local time, whatever the test machine's time zone
 const EXPIRES = new Date(2026, 11, 9, 14, 35).toISOString();
-const CODE = { code: "482915", expiresAt: EXPIRES, botUsername: "sms_school_bot", link: "https://t.me/sms_school_bot?start=482915" };
+const CODE = { code: "48291537", expiresAt: EXPIRES, botUsername: "sms_school_bot", link: "https://t.me/sms_school_bot?start=48291537" };
 
 describe("GuardiansPanel parent login and Telegram code", () => {
   beforeEach(() => {
@@ -53,7 +53,7 @@ describe("GuardiansPanel parent login and Telegram code", () => {
     await ui.click(await screen.findByRole("button", { name: "Telegram code" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Telegram link code" });
-    expect(within(dialog).getByTestId("link-code")).toHaveTextContent("482915");
+    expect(within(dialog).getByTestId("link-code")).toHaveTextContent("48291537");
     expect(within(dialog).getByText("Valid until 14:35")).toBeInTheDocument();
     expect(within(dialog).getByText("Open Telegram and find the bot @sms_school_bot.")).toBeInTheDocument();
     expect(within(dialog).getByText(/Give this code to ចាន់ ស្រីមុំ/)).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe("GuardiansPanel parent login and Telegram code", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/១៤:៣៥/)).toBeInTheDocument();
     // the code itself stays in Western digits: it is what the parent types to the bot
-    expect(within(dialog).getByTestId("link-code")).toHaveTextContent("482915");
+    expect(within(dialog).getByTestId("link-code")).toHaveTextContent("48291537");
   });
 
   it("shows the server's reason when the code cannot be made", async () => {
@@ -85,6 +85,44 @@ describe("GuardiansPanel parent login and Telegram code", () => {
     await ui.click(await screen.findByRole("button", { name: "Telegram code" }));
     expect(await screen.findByText("Not found.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before a new code moves a parent who already uses Telegram, then sends replace=true", async () => {
+    let calls = 0;
+    const fetch = routeFetch([
+      ["GET", LIST, () => json(200, [{ ...MOTHER, hasLogin: true }])],
+      ["POST", "/api/v1/guardians/33/telegram-link-code", () => (++calls === 1
+        ? json(409, { code: "TELEGRAM_ALREADY_LINKED", detail: "Already linked." })
+        : json(201, CODE))],
+    ]);
+    renderWithProviders(<GuardiansPanel studentId="55" canEdit />);
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole("button", { name: "Telegram code" }));
+
+    const ask = await screen.findByRole("alertdialog", { name: "ចាន់ ស្រីមុំ already uses Telegram. Make a new code?" });
+    expect(screen.queryByText("Already linked.")).not.toBeInTheDocument();
+    await ui.click(within(ask).getByRole("button", { name: "Yes" }));
+
+    const slip = await screen.findByRole("dialog", { name: "Telegram link code" });
+    expect(within(slip).getByTestId("link-code")).toHaveTextContent("48291537");
+    const posts = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("telegram-link-code"));
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).not.toContain("replace=true");
+    expect(posts[1]).toContain("replace=true");
+  });
+
+  it("makes no code when the staff member says no", async () => {
+    const fetch = routeFetch([
+      ["GET", LIST, () => json(200, [{ ...MOTHER, hasLogin: true }])],
+      ["POST", "/api/v1/guardians/33/telegram-link-code",
+        () => json(409, { code: "TELEGRAM_ALREADY_LINKED", detail: "Already linked." })],
+    ]);
+    renderWithProviders(<GuardiansPanel studentId="55" canEdit />);
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole("button", { name: "Telegram code" }));
+    await ui.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(fetch.mock.calls.filter(([u]) => String(u).includes("telegram-link-code"))).toHaveLength(1);
   });
 
   it("hides both buttons from readers", async () => {

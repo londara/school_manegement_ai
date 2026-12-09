@@ -78,7 +78,8 @@ public class AnnouncementFanoutJob implements JobHandler {
 
     private int fanOut(long id) {
         Target t = jdbc.sql("""
-                        select school_id, class_id, district_id, province_id, audience, title, body
+                        select school_id, class_id, cast(district_id as bigint), cast(province_id as bigint),
+                               audience, title, body
                         from announcements where id = ? and removed_at is null""")
                 .param(id)
                 .query((rs, n) -> {

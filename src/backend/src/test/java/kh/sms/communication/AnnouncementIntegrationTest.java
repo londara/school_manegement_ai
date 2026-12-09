@@ -297,6 +297,40 @@ class AnnouncementIntegrationTest {
                 .andExpect(jsonPath("$.items[0].read").value(true));
     }
 
+    @Test
+    void removingAnAnnouncementStopsItsUnsentTelegramMessages() throws Exception {
+        String title = TestAccounts.unique("Wrong date");
+        String id = created(director, "\"schoolId\":" + schoolA, "PARENTS", title, true);
+        worker.runPending();                       // the fan-out queues the messages; none sent yet
+        assertThat(jdbc.sql("select count(*) from notifications where related_type = 'announcements' "
+                + "and related_id = ? and status = 'PENDING'").param(Long.parseLong(id)).query(Long.class).single())
+                .isPositive();
+
+        send(delete("/api/v1/announcements/" + id), director, null).andExpect(status().isNoContent());
+
+        // review M2: what was not sent yet is cancelled, so parents never get a removed announcement
+        assertThat(jdbc.sql("select count(*) from notifications where related_type = 'announcements' "
+                + "and related_id = ? and status = 'PENDING'").param(Long.parseLong(id)).query(Long.class).single())
+                .isZero();
+        drain();
+        assertThat(telegram.sent()).noneMatch(m -> m.text().contains(title));
+    }
+
+    @Test
+    void readingAnnouncementsClearsOnlyTheirCount() throws Exception {
+        inApp(parent7AId, "unread result");
+        created(director, "\"schoolId\":" + schoolA, "PARENTS", TestAccounts.unique("Seen"), false);
+        mvc.perform(get("/api/v1/me/notifications").cookie(parent7A))
+                .andExpect(jsonPath("$.announcements").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        // review M3: opening the announcements list marks them seen; other notifications stay unread
+        send(post("/api/v1/me/notifications/read"), parent7A, "{\"announcements\":true}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/me/notifications").cookie(parent7A))
+                .andExpect(jsonPath("$.announcements").value(0))
+                .andExpect(jsonPath("$.unread").value(1));
+    }
+
     private long inApp(long user, String message) {
         jdbc.sql("insert into notifications (user_id, channel, priority, kind, message, status, dedupe_key, "
                 + "send_after, created_at, sent_at) values (?, 'IN_APP', 2, 'RESULTS_READY', ?, 'SENT', ?, "

@@ -50,6 +50,7 @@ export function NotificationBell() {
     mutationFn: (id: string) =>
       api<void>("/api/v1/me/notifications/read", { method: "POST", body: { ids: [Number(id)] } }),
     onSuccess: () => client.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+    onError: (e) => toastError(e, t),
   });
   const data = page.data;
   const total = (data?.unread ?? 0) + (data?.announcements ?? 0);

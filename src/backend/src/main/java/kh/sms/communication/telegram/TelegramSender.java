@@ -198,13 +198,19 @@ public class TelegramSender implements SmartLifecycle {
                 count(bot, "cancelled");
                 return;
             }
-            Duration wait;
-            while (!(wait = limiter.acquire(bot.id())).isZero()) {
-                Thread.sleep(wait.toMillis());
-            }
+            // the chat first (code review minor 4): a message turned back for its chat must not use a bot slot
             if (!limiter.tryChat(bot.id(), message.chatId())) {
                 repository.retryAt(message.id(), clock.instant().plus(properties.perChatInterval()), null, false);
                 return;
+            }
+            Duration wait;
+            boolean waited = false;
+            while (!(wait = limiter.acquire(bot.id())).isZero()) {
+                Thread.sleep(wait.toMillis());
+                waited = true;
+            }
+            if (waited) {
+                limiter.markChat(bot.id(), message.chatId());   // the chat's gap counts from the real send
             }
             TelegramClient.SendResult result = client.send(bot, message.chatId(), message.message());
             switch (result) {

@@ -13,15 +13,17 @@ const NEWS: Announcement = {
   createdAt: "2026-12-08T03:00:00Z", updatedAt: null, version: 1,
 };
 const LIST = "/api/v1/announcements";
+const READ = "/api/v1/me/notifications/read";
 type Routes = Parameters<typeof routeFetch>[0];
 
-const calls = (fetch: ReturnType<typeof routeFetch>, method: string) =>
-  fetch.mock.calls.filter(([, i]) => (i?.method ?? "GET") === method);
+const calls = (fetch: ReturnType<typeof routeFetch>, method: string, path = LIST) =>
+  fetch.mock.calls.filter(([u, i]) => (i?.method ?? "GET") === method && String(u).split("?")[0].includes(path));
 const body = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body));
 
 const routes = (permissions: string[], list: () => Announcement[], extra: Routes = []) => routeFetch([
   ["GET", "/api/v1/me", () => json(200, meWith(permissions))],
   ["GET", LIST, () => json(200, list())],
+  ["POST", READ, () => new Response(null, { status: 204 })],
   ["GET", "/api/v1/schools/1/classes", () => json(200, {
     academicYearId: "3",
     items: [{ id: "5", name: "7A", gradeId: 7, trackId: null, shift: "MORNING", homeroomId: null, homeroomName: null, room: null, students: 40 }],
@@ -43,6 +45,14 @@ describe("Announcements page", () => {
     expect(screen.queryByRole("button", { name: "New announcement" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit Parents meeting" })).not.toBeInTheDocument();
+  });
+
+  it("marks announcements read when the reader opens the list, once", async () => {
+    const fetch = routes([], () => [NEWS]);
+    renderWithProviders(<AnnouncementsPage />);
+    expect(await screen.findByText("Parents meeting")).toBeInTheDocument();
+    await waitFor(() => expect(calls(fetch, "POST", READ)).toHaveLength(1));
+    expect(body(calls(fetch, "POST", READ)[0])).toEqual({ announcements: true });
   });
 
   it("shows the empty state and Khmer digits in Khmer", async () => {

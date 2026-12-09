@@ -363,7 +363,7 @@ public class UserAdminService {
             throw new ApiException(ErrorCode.FORBIDDEN);
         }
         RoleSpec existing = jdbc.sql("""
-                        select r.code, ur.school_id, ur.district_id, ur.province_id
+                        select r.code, ur.school_id, cast(ur.district_id as bigint), cast(ur.province_id as bigint)
                         from user_roles ur join roles r on r.id = ur.role_id where ur.id = ? and ur.user_id = ?""")
                 .param(userRoleId).param(userId)
                 .query((rs, n) -> new RoleSpec(rs.getString(1), (Long) rs.getObject(2, Long.class),

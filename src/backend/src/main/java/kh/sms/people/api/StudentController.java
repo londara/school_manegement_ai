@@ -201,14 +201,15 @@ public class StudentController {
      * A Telegram link code for the guardian's login, shown or printed by the school (10 minutes, single use).
      *
      * @param guardianId guardian (must already have a login)
+     * @param replace    {@code true} to make a code for a login that is already linked (else 409)
      * @return 201 with the code (never cached)
      */
     // req: FR-PAR-001, UC-006 step 1, S6-T04
     @PostMapping("/guardians/{guardianId}/telegram-link-code")
     public ResponseEntity<kh.sms.communication.application.TelegramLinkService.LinkCode> guardianTelegramCode(
-            @PathVariable long guardianId) {
+            @PathVariable long guardianId, @RequestParam(defaultValue = "false") boolean replace) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(accounts.guardianLinkCode(guardianId));
+                .body(accounts.guardianLinkCode(guardianId, replace));
     }
 
     /**

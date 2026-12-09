@@ -98,3 +98,60 @@
 |---|---|
 | Frontend `vitest run` | **91 files, 428 tests, 0 failures** |
 | `tsc --noEmit`, `eslint` | clean |
+
+## Part D — Load, check against official documents, QA (2026-12-09)
+
+| Task | Status | Evidence |
+|---|---|---|
+| S6-T11 Telegram load test | ✅ Done (CI smoke) — full local run waits for the PM | `src/infra/load/telegram-fanout.js`: a PARENTS announcement with Telegram per school (and with `RESULTS=1` a "results ready" round), plus a webhook burst with repeated updates. It checks: no message lost or doubled; the peak per second ≤ the per-bot limit; the shortest gap per chat ≥ 900 ms; webhook p95 < 1 s. CI smoke: 10 schools × 30 students, 10 updates/s for 20 s. The full run (sms_load, `--telegram`) needs a backend on Sprint 6 code; see "Waiting for the PM" |
+| S6-T12 Check against the official score sheet and report book | ⏸ Blocked | Waits for the PM to send the documents |
+| S6-T13 Sprint QA | 🔄 In progress | E2E 12 (link → absence alert → results ready → report book in Khmer), E2E 13 (reset by Telegram), E2E 14 (class announcement reaches only that class, in the app and on Telegram) in `e2e/telegram.spec.ts`; code review and security review findings fixed (below) |
+
+### Found by the new E2E (CI run 48272679240)
+
+| Problem | Fix |
+|---|---|
+| **"Results ready" and announcement Telegram jobs failed on PostgreSQL** with "conversion to class java.lang.Long from int4 not supported". They read `assessment_period_id`, `semester_id`, `district_id` (integer) and `province_id` (smallint) with `getObject(i, Long.class)`. H2 converts these silently, so every H2 test passed | Cast to `bigint` in the SQL (`ResultsReadyJob`, `AnnouncementFanoutJob`, `AnnouncementService.row`). The same bug was in `UserAdminService` when removing a district or province role (since Sprint 2), and is fixed there too. New PostgreSQL regression checks in `PostgresApiIntegrationTest`: every RESULTS_READY job succeeds, and a district announcement with Telegram fans out and can be removed |
+
+### Review fixes (code review: APPROVE WITH FIXES; security review: conditional approve, nothing ≥ CVSS 7.0)
+
+| Finding | Fix | Test |
+|---|---|---|
+| F1 / M1 Link code guessing over many chats; a new link silently took over (CVSS 6.5) | 8-digit codes; wrong codes also counted per bot (300 / h: then no code is tried until the hour is over); linking a new chat moves the link, tells the old chat at once and is audited `REPLACED` | `manyChatsGuessingPauseLinkingForTheWholeBot`, `linkingAnotherChatMovesTheLinkAndWarnsTheOldChat` |
+| F4 A staff code quietly replaced a parent's link; no limit (4.9) | Staff codes: 409 `TELEGRAM_ALREADY_LINKED` unless `replace=true`; 10 codes / hour per parent; the guardians panel asks "replace?" first | `theSchoolMustAskToReplaceAParentsTelegram`, `guardians-telegram.test.tsx` (2 new) |
+| F2 Reset confirm told which accounts had a live code (5.3) | A used-up code answers `INVALID_CODE` like a wrong one | `fiveWrongTriesEndTheCode` |
+| F3 No daily cap on reset codes (5.9) | At most 6 codes a day besides 3 an hour (≤ 30 guesses a day) | `noMoreThanSixCodesADay` |
+| M2 A removed announcement or withdrawn results kept sending | After the commit, their `PENDING` Telegram rows are cancelled (new partial index, V77) | `removingAnAnnouncementStopsItsUnsentTelegramMessages`, `withdrawingResultsStopsTheirUnsentMessages` |
+| M3 Opening announcements never cleared the bell | `POST /me/notifications/read {"announcements":true}` when the "for me" list opens | `readingAnnouncementsClearsOnlyTheirCount`, `announcements/page.test.tsx` (1 new) |
+| M4 No index for `lower(username)` (reset request, also login) | `ix_users_username_lower` (V77) | migrations run in CI (PostgreSQL) |
+| Minor 4 The sender used a bot slot before the per-chat check | Per-chat check first; marks the chat after waiting | existing `TelegramSenderIntegrationTest` still passes (no new test) |
+| Minor 5 The webhook could lose an update when queuing failed | The "seen" key is removed again, so Telegram's resend is handled | — (needs a database failure) |
+| Minor 10 Frontend: bell "mark one" had no error message; posting did not refresh the bell; the child home used the UTC date | `onError`; the bell is refreshed after posting; Cambodia date | existing tests |
+
+**Accepted trade-off (for PM review):** the per-bot pause (F1) means 300 wrong codes in an hour stop linking for everyone on that bot until the hour is over. Without it, many Telegram accounts could guess together. The pause is logged as a WARN, so operations can see it.
+
+### Deferred review minors (carry over to Sprint 7, or PM decision)
+
+| # | Finding | Proposal |
+|---|---|---|
+| 1 | A national fan-out runs in one transaction | Sprint 7: split it into school batches (one job per province) before the first national announcement |
+| 2 | National STAFF announcements skip area officers | PM: should district and province officers get national staff news? |
+| 3 | The absence-alert window is per day, not per change | Keep (ADR-010 #1: one alert per child, guardian and day) unless the PM wants a "corrected" alert |
+| 6 | The creator keeps edit rights after losing the scope | Sprint 7: check the scope again on edit |
+| 7 | Announcement lists sort by id, not `created_at` | Same order today (ids grow with time); revisit only if imports back-date announcements |
+| 8 | `forChild` mixes the parents' and the students' audiences | Sprint 7: split by the reader's role |
+| 9 | Some bot texts are hard-coded; claim batching | Sprint 7 clean-up |
+
+### Found while fixing
+
+| Problem | Fix |
+|---|---|
+| `SchoolApiIntegrationTest.gazetteerImportIsAllOrNothing` failed once: a random test district got code 8801, the code that test imports | Random test district codes are now 1000–7999 (`TestAccounts.district`) |
+
+### Part D results (review fixes)
+
+| Check | Result |
+|---|---|
+| Backend `mvnw verify` (H2; PostgreSQL and real-Redis tests skipped on this PC, run in CI) | **301 tests, 0 failures, 25 skipped**; coverage gates met |
+| Frontend `vitest run` | **91 files, 431 tests, 0 failures** |
+| `tsc --noEmit`, `eslint` | clean |

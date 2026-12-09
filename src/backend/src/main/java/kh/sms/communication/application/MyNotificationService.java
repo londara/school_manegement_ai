@@ -95,16 +95,20 @@ public class MyNotificationService {
 
     /**
      * 읽음 표시: ID 목록, 또는 전부 (공지 포함).
-     * Marks notifications read: the given IDs, or everything (then also the announcements).
+     * Marks notifications read: the given IDs, or everything (then also the announcements); or only the announcements.
      *
-     * @param ids IDs (ignored when {@code all})
-     * @param all mark everything read
+     * @param ids           IDs (ignored when {@code all})
+     * @param all           mark everything read
+     * @param announcements the announcements were seen (the "for me" list was opened, code review M3)
      */
-    // req: API-COM-05
+    // req: API-COM-05, S6-T13 review M3
     @Transactional
-    public void markRead(List<Long> ids, boolean all) {
+    public void markRead(List<Long> ids, boolean all, boolean announcements) {
         long me = CurrentUsers.require().userId();
         Timestamp now = DbTime.timestamp(clock);
+        if (announcements && !all) {
+            jdbc.sql("update users set announcements_read_at = ? where id = ?").params(now, me).update();
+        }
         if (all) {
             jdbc.sql("update notifications set read_at = ? where user_id = ? and channel = 'IN_APP' and read_at is null")
                     .params(now, me).update();

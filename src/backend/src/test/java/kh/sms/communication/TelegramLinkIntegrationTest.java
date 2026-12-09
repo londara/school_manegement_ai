@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.util.List;
 import kh.sms.communication.telegram.TelegramSender;
 import kh.sms.jobs.JobWorker;
@@ -109,7 +110,7 @@ class TelegramLinkIntegrationTest {
                 .andExpect(jsonPath("$.botUsername").value("sms_test_bot"))
                 .andReturn().getResponse().getContentAsString();
         String code = JsonPath.read(body, "$.code");
-        assertThat(code).matches("\\d{6}");
+        assertThat(code).matches("\\d{8}");   // 10^8 codes: guessing is hopeless (review M1/F1)
         assertThat((String) JsonPath.read(body, "$.link")).isEqualTo("https://t.me/sms_test_bot?start=" + code);
         return code;
     }
@@ -177,10 +178,63 @@ class TelegramLinkIntegrationTest {
     void fiveWrongCodesFromOneChatStopItForAWhile() throws Exception {
         String code = newCode(parent);
         for (int i = 0; i < 5; i++) {
-            chatSends(5553, "000000".equals(code) ? "111111" : "000000");
+            chatSends(5553, "00000000".equals(code) ? "11111111" : "00000000");
         }
         assertThat(chatSends(5553, code)).last().asString().contains("ច្រើនដងពេក");   // CODE_ATTEMPTS_EXCEEDED
         assertThat(chatOf(parentId)).isNull();
+    }
+
+    @Test
+    void manyChatsGuessingPauseLinkingForTheWholeBot() throws Exception {
+        String code = newCode(parent);
+        // one wrong code is counted per bot, whatever the chat (review M1/F1: new chats are free to make)
+        chatSends(5560, "00000000".equals(code) ? "11111111" : "00000000");
+        assertThat(store.get("rl:tg:link:wrong:1")).contains("1");
+
+        // at the hourly cap even the right code from a new chat is refused, and nothing is linked
+        store.put("rl:tg:link:wrong:1", "300", Duration.ofHours(1));
+        assertThat(chatSends(5561, code)).last().asString().contains("ច្រើនដងពេក");   // CODE_ATTEMPTS_EXCEEDED
+        assertThat(chatOf(parentId)).isNull();
+
+        store.clear();                       // the hour is over
+        chatSends(5561, code);
+        assertThat(chatOf(parentId)).isEqualTo(5561L);
+    }
+
+    @Test
+    void linkingAnotherChatMovesTheLinkAndWarnsTheOldChat() throws Exception {
+        chatSends(5562, newCode(parent));
+        assertThat(chatOf(parentId)).isEqualTo(5562L);
+        int before = telegram.sent().size();
+
+        chatSends(5563, newCode(parent));
+
+        assertThat(chatOf(parentId)).isEqualTo(5563L);
+        // the old chat is told at once, in the parent's language (review M1: no silent take-over)
+        assertThat(telegram.sent().subList(before, telegram.sent().size()))
+                .filteredOn(m -> m.chatId() == 5562).singleElement().extracting(SentMessage::text).asString()
+                .contains("Telegram ផ្សេង");
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'users' and record_id = ? "
+                + "and new_data like '%REPLACED%'").param(parentId).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void theSchoolMustAskToReplaceAParentsTelegram() throws Exception {
+        chatSends(5564, newCode(parent));
+        String path = "/api/v1/guardians/" + guardian + "/telegram-link-code";
+
+        // a staff code would move the parent's link: refused unless the staff member says so (review F4)
+        send(post(path), directorA).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("TELEGRAM_ALREADY_LINKED"));
+        String body = send(post(path).param("replace", "true"), directorA).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(jdbc.sql("select count(*) from audit_logs where action = 'TELEGRAM_LINK_CODE' and record_id = ? "
+                + "and new_data like '%replace%true%'").param(parentId).query(Long.class).single()).isEqualTo(1);
+
+        chatSends(5565, JsonPath.read(body, "$.code"));
+        assertThat(chatOf(parentId)).isEqualTo(5565L);
+        assertThat(telegram.sent()).filteredOn(m -> m.chatId() == 5564).last().extracting(SentMessage::text)
+                .asString().contains("Telegram ផ្សេង");
     }
 
     @Test
@@ -201,7 +255,7 @@ class TelegramLinkIntegrationTest {
         mvc.perform(post("/api/v1/integrations/telegram/webhook/9").header("X-Telegram-Bot-Api-Secret-Token", SECRET)
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
         // groups, messages without text and junk are ignored (200 so Telegram does not resend them)
-        webhook(SECRET, 2, -5555, "group", "123456").andExpect(status().isOk());
+        webhook(SECRET, 2, -5555, "group", "12345678").andExpect(status().isOk());
         webhook(SECRET, 3, 5555, "private", null).andExpect(status().isOk());
         mvc.perform(post("/api/v1/integrations/telegram/webhook/1").header("X-Telegram-Bot-Api-Secret-Token", SECRET)
                 .contentType(MediaType.APPLICATION_JSON).content("not json")).andExpect(status().isOk());
@@ -213,7 +267,7 @@ class TelegramLinkIntegrationTest {
         assertThat(jdbc.sql("select count(*) from jobs").query(Long.class).single()).isEqualTo(1);
         worker.runPending();
         sender.runPending();
-        assertThat(telegram.sent()).singleElement().extracting(SentMessage::text).asString().contains("លេខកូដ ៦ ខ្ទង់");
+        assertThat(telegram.sent()).singleElement().extracting(SentMessage::text).asString().contains("លេខកូដ ៨ ខ្ទង់");
     }
 
     @Test

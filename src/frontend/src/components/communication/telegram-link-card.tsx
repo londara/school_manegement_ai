@@ -21,7 +21,7 @@ import type { LinkCode, LinkStatus } from "@/lib/types";
 export const TELEGRAM_KEY = ["me", "telegram"] as const;
 
 /**
- * 내 텔레그램 연결 카드. Not linked: "Link Telegram" makes a 6-digit code (10 minutes) with a button that opens
+ * 내 텔레그램 연결 카드. Not linked: "Link Telegram" makes a 8-digit code (10 minutes) with a button that opens
  * the bot with the code filled in; while the code is shown the card checks every few seconds whether the bot has
  * linked the account. Linked: since when, and "Unlink" (asks first).
  */

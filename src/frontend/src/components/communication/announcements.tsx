@@ -6,12 +6,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Pencil, Send, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { useClassList } from "@/components/classes/shared";
 import { ConfirmButton, LoadMore } from "@/components/app/dialogs";
+import { NOTIFICATIONS_KEY } from "@/components/communication/notification-bell";
 import { callerSchool, SchoolPicker } from "@/components/app/role-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -157,6 +158,7 @@ export function AnnouncementDialog({ editing, open, onClose }: {
     },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["announcements"] });
+      client.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });   // the poster is also a reader
       toast.success(editing ? t("common.saved") : ta("posted"));
       close();
     },
@@ -307,6 +309,15 @@ export function AnnouncementList({ view }: { view: "me" | "managed" }) {
   });
   const items = list.data?.pages.flat() ?? [];
   const manage = view === "managed";
+  // review M3: reading "for me" clears the bell's announcement count (once per visit; a failure only keeps the badge)
+  const seen = useRef(false);
+  useEffect(() => {
+    if (view !== "me" || !list.isSuccess || seen.current) return;
+    seen.current = true;
+    api<void>("/api/v1/me/notifications/read", { method: "POST", body: { announcements: true } })
+      .then(() => client.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }))
+      .catch(() => undefined);
+  }, [view, list.isSuccess, client]);
   return (
     <div className="space-y-3">
       {list.isPending && <Skeleton className="h-32 w-full" />}

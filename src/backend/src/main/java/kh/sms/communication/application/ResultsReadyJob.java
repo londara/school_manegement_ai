@@ -113,8 +113,9 @@ public class ResultsReadyJob implements JobHandler {
 
     private int[] send(Payload p) {
         Publication pub = jdbc.sql("""
-                        select p.academic_year_id, p.class_id, c.name, p.result_type, p.assessment_period_id,
-                               p.semester_id, ap.name_kh, ap.name_en, sm.number, p.publish_count,
+                        select p.academic_year_id, p.class_id, c.name, p.result_type,
+                               cast(p.assessment_period_id as bigint), cast(p.semester_id as bigint), ap.name_kh,
+                               ap.name_en, sm.number, p.publish_count,
                                p.withdrawn_at is not null
                         from result_publications p
                         join classes c on c.id = p.class_id

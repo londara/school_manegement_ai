@@ -12,6 +12,9 @@ import kh.sms.shared.db.SystemScope;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -62,6 +65,7 @@ public class NotificationRepository {
     private final JdbcClient jdbc;
     private final DatabaseKind db;
     private final TransactionTemplate tx;
+    private final TransactionTemplate newTx;
     private final Clock clock;
 
     /**
@@ -77,6 +81,8 @@ public class NotificationRepository {
         this.jdbc = jdbc;
         this.db = db;
         this.tx = new TransactionTemplate(txManager);
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.clock = clock;
     }
 
@@ -249,6 +255,38 @@ public class NotificationRepository {
         return jdbc.sql("update notifications set status = 'CANCELLED', last_error = ?, "
                 + "message = case when kind = 'PASSWORD_RESET_CODE' then null else message end "
                 + "where user_id = ? and status = 'PENDING'").params(truncate(reason), userId).update();
+    }
+
+    /**
+     * 삭제·철회된 대상의 기다리는 텔레그램 메시지를 커밋 후 취소한다.
+     * Cancels the waiting Telegram messages about something that was removed or withdrawn (an announcement, a
+     * result publication): without this a large fan-out keeps sending for hours (S6-T13 code review M2). Runs after
+     * the caller's transaction commits (nothing is cancelled when the removal rolls back), in its own system
+     * transaction (only system sessions may write notifications, RLS). Uses {@code ix_notifications_related_pending}.
+     *
+     * @param relatedType e.g. {@code announcements}, {@code result_publications}
+     * @param ids         the removed or withdrawn rows
+     * @param reason      short reason
+     */
+    // req: S6-T13 review M2, ADR-010
+    public void cancelRelatedAfterCommit(String relatedType, List<Long> ids, String reason) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        Runnable cancel = () -> SystemScope.run(() -> newTx.execute(s -> jdbc.sql("""
+                        update notifications set status = 'CANCELLED', last_error = :reason
+                        where related_type = :type and related_id in (:ids) and status = 'PENDING'""")
+                .param("reason", truncate(reason)).param("type", relatedType).param("ids", ids).update()));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cancel.run();
+                }
+            });
+        } else {
+            cancel.run();
+        }
     }
 
     private <T> T inSystemTx(Supplier<T> work) {

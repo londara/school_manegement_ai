@@ -374,6 +374,7 @@ All paths are under `/api/v1`.
 | API-STU-08 | DELETE | `/students/{studentId}/guardians/{guardianId}` | `STUDENT_EDIT` | Unlink guardian | 1 |
 | API-STU-09 | PATCH | `/guardians/{guardianId}` | `STUDENT_EDIT` | Edit guardian | 1 |
 | API-STU-10 | POST | `/guardians/{guardianId}/account` | `STUDENT_EDIT` | Create a parent login and a Telegram link code | 1 |
+| API-STU-10a | POST | `/guardians/{guardianId}/telegram-link-code[?replace=true]` | `STUDENT_EDIT` | An 8-digit Telegram link code for the guardian's login, for a printed slip (10 min). `409 TELEGRAM_ALREADY_LINKED` when the parent already uses Telegram, unless `replace=true` (the UI asks first) | 1 |
 | API-STU-11 | GET | `/students/{studentId}/history` | `STUDENT_VIEW` | Full timeline Grade 1 → 12 (`v_student_history`) | 1 |
 | API-STU-12 | POST | `/schools/{schoolId}/students/import` | `STUDENT_EDIT` | Import students + guardians + enrollments from Excel (job). Returns a row-by-row error report | 1 |
 | API-STU-13 | GET | `/students/import-template` | `STUDENT_EDIT` | Download the Excel template | 1 |
@@ -535,10 +536,10 @@ Idempotency-Key: 7aa2...
 |---|---|---|---|---|---|
 | API-COM-01 | GET | `/announcements` | Logged in | Announcements for me (my school / class / audience), newest first | 1 |
 | API-COM-02 | POST | `/announcements` | `ANNOUNCEMENT_MANAGE` | Create; scope limited to own school / district / province. Optional Telegram send (queued) | 1 |
-| API-COM-03 | PATCH / DELETE | `/announcements/{id}` | Creator or `ANNOUNCEMENT_MANAGE` | Edit / remove | 1 |
+| API-COM-03 | PATCH / DELETE | `/announcements/{id}` | Creator or `ANNOUNCEMENT_MANAGE` | Edit / remove (remove also cancels its Telegram messages not sent yet) | 1 |
 | API-COM-04 | GET | `/me/notifications` | Logged in | My in-app notifications | 1 |
-| API-COM-05 | POST | `/me/notifications/read` | Logged in | Mark as read (list of IDs or `all`) | 1 |
-| API-COM-06 | POST | `/me/telegram/link-code` | Logged in | Create a 6-digit code to link Telegram (valid 10 min) | 1 |
+| API-COM-05 | POST | `/me/notifications/read` | Logged in | Mark as read (list of IDs, `all`, or `announcements: true` = announcements seen, sent when the list opens) | 1 |
+| API-COM-06 | POST | `/me/telegram/link-code` | Logged in | Create an 8-digit code to link Telegram (valid 10 min; 10 codes / hour). Sending it from another chat moves the link and tells the old chat | 1 |
 | API-COM-07 | DELETE | `/me/telegram` | Logged in | Unlink Telegram | 1 |
 | API-COM-08 | POST | `/integrations/telegram/webhook` | Telegram secret header | Telegram bot updates (link code, `/attendance`, `/results` commands). Must answer fast (≤ 1 s) and process in the queue | 1 |
 

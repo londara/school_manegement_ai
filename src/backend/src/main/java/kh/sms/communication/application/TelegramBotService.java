@@ -34,8 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TelegramBotService {
 
-    /** "/start 123456" (from a t.me link) or the 6 digits alone; Khmer digits are accepted too. */
-    private static final Pattern CODE = Pattern.compile("^(?:/start(?:@\\w+)?\\s+)?(\\d{6})$");
+    /** "/start 12345678" (from a t.me link) or the 8 digits alone; Khmer digits are accepted too (review F1). */
+    private static final Pattern CODE = Pattern.compile("^(?:/start(?:@\\w+)?\\s+)?(\\d{8})$");
     private static final Locale KHMER = KhmerDigits.KHMER;
     /** "/attendance" or "/results", optionally "@botname" (group-style mention). */
     private static final Pattern COMMAND = Pattern.compile("^/(attendance|results)(?:@\\w+)?$",
@@ -108,6 +108,12 @@ public class TelegramBotService {
                 default -> messages.resolve("error." + r.outcome(), Map.of(), locale);
             };
             reply(update, "LINKED".equals(r.outcome()) ? MessageKind.TELEGRAM_LINKED : MessageKind.BOT_REPLY, answer);
+            if (r.replaced() != null && r.replaced() != update.chatId()) {
+                // the chat this account was linked to before is told (security review F1 / F4: never silently)
+                outbox.queueTelegram(new NewMessage(null, r.replaced(), update.bot(), MessageKind.BOT_REPLY,
+                        messages.resolve("telegram.linkReplaced", Map.of(), locale), "TELEGRAM_UPDATE",
+                        update.updateId(), "TGU:" + update.bot() + ":" + update.updateId() + ":old", null));
+            }
             return;
         }
         reply(update, MessageKind.BOT_REPLY, messages.resolve("telegram.help", Map.of(), KHMER));

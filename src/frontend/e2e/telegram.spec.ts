@@ -118,7 +118,7 @@ test("E2E 12: a parent links Telegram, gets an absence alert and results ready, 
     }
     await link.click();
     const code = (await page.getByTestId("my-link-code").locator("visible=true").textContent())!.trim();
-    expect(code).toMatch(/^\d{6}$/);
+    expect(code).toMatch(/^\d{8}$/);
     await expect(page.getByRole("link", { name: C.telegram.openBot }).locator("visible=true"))
       .toHaveAttribute("href", new RegExp(`^https://t\\.me/.+start=${code}$`));
 

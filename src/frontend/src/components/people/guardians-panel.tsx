@@ -11,7 +11,7 @@ import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import { ConfirmButton, TempPasswordDialog } from "@/components/app/dialogs";
+import { ConfirmButton, ConfirmDialog, TempPasswordDialog } from "@/components/app/dialogs";
 import { TelegramSlipDialog } from "@/components/communication/telegram-slip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -266,6 +266,7 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
   const [editing, setEditing] = useState<Guardian | null>(null);
   const [login, setLogin] = useState<{ name: string; password: string } | null>(null);
   const [slip, setSlip] = useState<{ name: string; code: LinkCode } | null>(null);
+  const [replacing, setReplacing] = useState<Guardian | null>(null);
   const list = useQuery({
     queryKey: guardiansKey(studentId),
     queryFn: () => api<Guardian[]>(`/api/v1/students/${studentId}/guardians`),
@@ -288,10 +289,15 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
     },
     onError: (e) => toastError(e, t),
   });
+  // a parent already on Telegram: a new code would move the link, so ask first and send replace=true (review M1/F4)
   const linkCode = useMutation({
-    mutationFn: (g: Guardian) => api<LinkCode>(`/api/v1/guardians/${g.id}/telegram-link-code`, { method: "POST" }),
-    onSuccess: (code, g) => setSlip({ name: g.nameKh, code }),
-    onError: (e) => toastError(e, t),
+    mutationFn: ({ g, replace }: { g: Guardian; replace: boolean }) =>
+      api<LinkCode>(`/api/v1/guardians/${g.id}/telegram-link-code${replace ? "?replace=true" : ""}`, { method: "POST" }),
+    onSuccess: (code, { g }) => setSlip({ name: g.nameKh, code }),
+    onError: (e, { g, replace }) => {
+      if (!replace && e instanceof ApiError && e.code === "TELEGRAM_ALREADY_LINKED") setReplacing(g);
+      else toastError(e, t);
+    },
   });
   // No "set main contact" endpoint yet: re-link the same guardian as main contact (restored on failure).
   const makePrimary = useMutation({
@@ -357,7 +363,7 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
               {canEdit && (
                 <div className="flex flex-wrap gap-1">
                   {g.hasLogin ? (
-                    <Button variant="outline" size="sm" disabled={linkCode.isPending} onClick={() => linkCode.mutate(g)}>
+                    <Button variant="outline" size="sm" disabled={linkCode.isPending} onClick={() => linkCode.mutate({ g, replace: false })}>
                       <Send />{t("communication.slip.button")}
                     </Button>
                   ) : (
@@ -395,6 +401,12 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
       {canEdit && <AddGuardianDialog studentId={studentId} open={adding} onOpenChange={setAdding} />}
       {editing && <EditGuardianDialog studentId={studentId} guardian={editing} onClose={() => setEditing(null)} />}
       <TempPasswordDialog name={login?.name ?? ""} password={login?.password ?? null} onClose={() => setLogin(null)} />
+      <ConfirmDialog
+        title={replacing ? t("communication.slip.replaceTitle", { name: replacing.nameKh }) : null}
+        description={replacing ? t("communication.slip.replaceBody", { name: replacing.nameKh }) : undefined}
+        onConfirm={() => { if (replacing) linkCode.mutate({ g: replacing, replace: true }); setReplacing(null); }}
+        onClose={() => setReplacing(null)}
+      />
       <TelegramSlipDialog name={slip?.name ?? ""} code={slip?.code ?? null} onClose={() => setSlip(null)} />
     </Card>
   );

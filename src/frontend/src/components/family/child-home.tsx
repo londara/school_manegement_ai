@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppLocale } from "@/hooks/use-me";
 import { api } from "@/lib/api";
+import { schoolToday } from "@/lib/attendance";
 import { errorText } from "@/lib/errors";
 import { formatDate, formatNumber, type Locale } from "@/lib/khmer";
 import type {
@@ -273,7 +274,7 @@ function ReportBookList({ studentId, currentYearId }: { studentId: string; curre
     queryFn: () => api<{ items: AcademicYear[] }>("/api/v1/academic-years"),
     staleTime: 10 * 60_000,
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = schoolToday();   // Cambodia date, not UTC (review minor 10)
   const choices = (years.data?.items ?? [])
     .filter((y) => y.startDate <= today || y.id === currentYearId)
     .sort((a, b) => b.startDate.localeCompare(a.startDate));

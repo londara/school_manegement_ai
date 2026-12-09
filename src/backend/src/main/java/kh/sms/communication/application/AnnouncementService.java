@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.communication.notify.NotificationRepository;
 import kh.sms.jobs.JobQueue;
 import kh.sms.shared.db.DbTime;
 import kh.sms.shared.error.ApiException;
@@ -107,6 +108,7 @@ public class AnnouncementService {
     private final AuditService audit;
     private final JobQueue jobs;
     private final Clock clock;
+    private final NotificationRepository outbox;
 
     /**
      * 생성자.
@@ -117,9 +119,12 @@ public class AnnouncementService {
      * @param audit audit log
      * @param jobs  job queue (Telegram fan-out)
      * @param clock clock
+     * @param outbox  Telegram outbox (a removed announcement's waiting messages are cancelled)
      */
-    public AnnouncementService(JdbcClient jdbc, AccessGuard guard, AuditService audit, JobQueue jobs, Clock clock) {
+    public AnnouncementService(JdbcClient jdbc, AccessGuard guard, AuditService audit, JobQueue jobs, Clock clock,
+            NotificationRepository outbox) {
         this.jdbc = jdbc;
+        this.outbox = outbox;
         this.guard = guard;
         this.audit = audit;
         this.jobs = jobs;
@@ -240,6 +245,8 @@ public class AnnouncementService {
         }
         audit.record(AuditEntry.of("DELETE", "announcements", id, row.schoolId(),
                 Map.of("title", row.title(), "audience", row.audience()), null));
+        // its Telegram messages still waiting are not sent (code review M2: a national post takes hours)
+        outbox.cancelRelatedAfterCommit("announcements", List.of(id), "announcement removed");
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -494,7 +501,8 @@ public class AnnouncementService {
 
     private Row row(long id) {
         Row row = jdbc.sql("""
-                        select id, school_id, class_id, district_id, province_id, audience, title, body, created_by, version
+                        select id, school_id, class_id, cast(district_id as bigint), cast(province_id as bigint),
+                               audience, title, body, created_by, version
                         from announcements where id = ? and removed_at is null""")
                 .param(id)
                 .query((rs, n) -> new Row(rs.getLong(1), rs.getObject(2, Long.class), rs.getObject(3, Long.class),

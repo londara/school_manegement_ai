@@ -17,9 +17,12 @@ import kh.sms.audit.AuditService;
 import kh.sms.communication.telegram.TelegramProperties;
 import kh.sms.shared.db.DbTime;
 import kh.sms.shared.error.ApiException;
+import kh.sms.shared.redis.FastStore;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.security.CurrentUsers;
 import kh.sms.shared.web.RateLimiter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,22 +34,33 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>A code is made by the user (profile, API-COM-06) or by the school for a parent login. Only its SHA-256 hash
  * is stored; it is valid 10 minutes, used once, and a new code replaces the user's older one. The bot does not
  * know the user, so it finds the code by its hash among the unused codes; wrong tries are limited per chat
- * (5 in 15 minutes). One chat per user and one user per chat ({@code users.telegram_chat_id} is unique).
+ * (5 in 15 minutes) and per bot over all chats (300 wrong codes an hour, security review F1); a link that replaces
+ * another chat is audited as such and the old chat is told. One chat per user and one user per chat ({@code users.telegram_chat_id} is unique).
  */
 // req: FR-PAR-001, API-COM-06, API-COM-07, ADR-006 #9, ADR-010 #2, TM-003
 @Service
 public class TelegramLinkService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TelegramLinkService.class);
+
     static final Duration CODE_TTL = Duration.ofMinutes(10);
     static final int CHAT_TRIES = 5;
     static final Duration CHAT_TRIES_WINDOW = Duration.ofMinutes(15);
     static final int CODES_PER_HOUR = 10;
+    /** Link codes are 8 digits (security review F1): only a hash is stored, so the length costs nothing. */
+    static final int CODE_DIGITS = 8;
+    private static final int CODE_SPACE = 100_000_000;
+    /**
+     * Wrong codes per bot and hour over all chats (security review F1): many Telegram accounts guessing at once
+     * stop here; a parent typing a code wrong now and then never reaches it.
+     */
+    static final int WRONG_PER_BOT_HOUR = 300;
 
     /**
      * 발급한 연결 코드.
      * A new link code; shown once.
      *
-     * @param code        6 digits
+     * @param code        8 digits
      * @param expiresAt   end of validity
      * @param botUsername the bot to send it to
      * @param link        {@code https://t.me/<bot>?start=<code>} (opens the bot with the code filled in)
@@ -74,8 +88,12 @@ public class TelegramLinkService {
      * @param userId      the linked user, if any
      * @param displayName the linked user's name, if any
      * @param language    the user's language, or {@code null} when no user was found
+     * @param replaced    the chat the user was linked to before, now replaced (to be told), or {@code null}
      */
-    public record LinkResult(String outcome, Long userId, String displayName, String language) {
+    public record LinkResult(String outcome, Long userId, String displayName, String language, Long replaced) {
+        LinkResult(String outcome, Long userId, String displayName, String language) {
+            this(outcome, userId, displayName, language, null);
+        }
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -83,6 +101,7 @@ public class TelegramLinkService {
     private final JdbcClient jdbc;
     private final AuditService audit;
     private final RateLimiter limiter;
+    private final FastStore store;
     private final TelegramProperties telegram;
     private final Clock clock;
 
@@ -92,15 +111,17 @@ public class TelegramLinkService {
      *
      * @param jdbc     JDBC client
      * @param audit    audit log
-     * @param limiter  rate limits (codes per user, tries per chat)
+     * @param limiter  rate limits (codes per user, tries per chat, wrong codes per bot)
+     * @param store    reads the wrong-code count of a bot
      * @param telegram bot settings
      * @param clock    clock
      */
-    public TelegramLinkService(JdbcClient jdbc, AuditService audit, RateLimiter limiter, TelegramProperties telegram,
-            Clock clock) {
+    public TelegramLinkService(JdbcClient jdbc, AuditService audit, RateLimiter limiter, FastStore store,
+            TelegramProperties telegram, Clock clock) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.limiter = limiter;
+        this.store = store;
         this.telegram = telegram;
         this.clock = clock;
     }
@@ -115,6 +136,29 @@ public class TelegramLinkService {
     @Transactional
     public LinkCode codeForMe() {
         long userId = CurrentUsers.require().userId();
+        limiter.enforce("tg:code:" + userId, CODES_PER_HOUR, Duration.ofHours(1));
+        return issue(userId);
+    }
+
+    /**
+     * 학교가 부모 로그인용으로 만드는 연결 코드. 이미 연결된 계정은 {@code replace} 없이는 거부.
+     * A link code the school makes for a parent login (the caller checked the guardian's scope). A login that is
+     * already linked is refused with {@code TELEGRAM_ALREADY_LINKED} unless {@code replace} is asked for (security
+     * review F4: a code from staff must not quietly move a parent's alerts to another chat; when it does, the old
+     * chat is told). The same hourly limit per account as the profile's codes.
+     *
+     * @param userId  the parent login
+     * @param replace make a code even though the login is linked (lost phone, new number)
+     * @return the code (shown once)
+     */
+    // req: FR-PAR-001 (code from the school, PM 2026-12-09), S6-T13 review F4
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public LinkCode codeForParent(long userId, boolean replace) {
+        boolean linked = jdbc.sql("select telegram_chat_id is not null from users where id = ?").param(userId)
+                .query(Boolean.class).single();
+        if (linked && !replace) {
+            throw new ApiException(ErrorCode.TELEGRAM_ALREADY_LINKED);
+        }
         limiter.enforce("tg:code:" + userId, CODES_PER_HOUR, Duration.ofHours(1));
         return issue(userId);
     }
@@ -136,7 +180,7 @@ public class TelegramLinkService {
                 + "and used_at is null").params(now, userId).update();
         Instant expires = now.toInstant().plus(CODE_TTL);
         for (int attempt = 0; attempt < 5; attempt++) {
-            String code = String.format("%06d", RANDOM.nextInt(1_000_000));
+            String code = String.format("%0" + CODE_DIGITS + "d", RANDOM.nextInt(CODE_SPACE));
             String hash = sha256(code);
             // a code must point to one user only: skip a value another user holds right now (≈ never at pilot size)
             boolean taken = jdbc.sql("select count(*) from verification_codes where code_hash = ? "
@@ -193,7 +237,7 @@ public class TelegramLinkService {
      *
      * @param bot    bot number
      * @param chatId the chat that sent the code
-     * @param code   6 digits (already normalised)
+     * @param code   8 digits (already normalised)
      * @return what happened (the caller replies)
      */
     // req: FR-PAR-001, ADR-006 #9, TM-003, UC-006 E-1 / E-2
@@ -203,11 +247,19 @@ public class TelegramLinkService {
         if (limiter.check("tg:link:" + bot + ":" + chatId, CHAT_TRIES, CHAT_TRIES_WINDOW).isPresent()) {
             return new LinkResult(ErrorCode.CODE_ATTEMPTS_EXCEEDED.name(), null, null, null);
         }
+        // … and over all chats of the bot (security review F1): once too many wrong codes arrived this hour, no
+        // code is tried until the hour is over (a guess that might be right is not even looked up)
+        String wrongKey = "tg:link:wrong:" + bot;
+        if (wrongGuesses(wrongKey) >= WRONG_PER_BOT_HOUR) {
+            LOG.warn("Telegram bot {}: link codes paused, {} wrong codes this hour", bot, WRONG_PER_BOT_HOUR);
+            return new LinkResult(ErrorCode.CODE_ATTEMPTS_EXCEEDED.name(), null, null, null);
+        }
         Timestamp now = DbTime.timestamp(clock);
         List<long[]> codes = jdbc.sql("select id, user_id from verification_codes where code_hash = ? "
                 + "and purpose = 'TELEGRAM_LINK' and used_at is null and expires_at > ?")
                 .params(sha256(code), now).query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)}).list();
         if (codes.size() != 1) {
+            limiter.check(wrongKey, WRONG_PER_BOT_HOUR, Duration.ofHours(1));   // counts the wrong code
             return new LinkResult(ErrorCode.INVALID_CODE.name(), null, null, null);
         }
         long codeId = codes.get(0)[0];
@@ -231,13 +283,22 @@ public class TelegramLinkService {
         if (holder != null) {
             return new LinkResult("ALREADY_LINKED", userId, (String) user[0], (String) user[1]);
         }
+        // the chat linked before, if any: it is replaced and told (security review F1 / F4: never silently)
+        Long before = jdbc.sql("select telegram_chat_id from users where id = ? for update").param(userId)
+                .query(Long.class).optional().orElse(null);
         jdbc.sql("update users set telegram_chat_id = ?, telegram_linked_at = ?, telegram_bot = ?, "
                 + "updated_at = current_timestamp where id = ?").params(chatId, now, bot, userId).update();
         Map<String, Object> after = new LinkedHashMap<>();
-        after.put("telegram", "LINKED");
+        after.put("telegram", before == null ? "LINKED" : "REPLACED");
         after.put("bot", bot);
-        audit.record(AuditEntry.of("UPDATE", "users", userId, null, null, after));
-        return new LinkResult("LINKED", userId, (String) user[0], (String) user[1]);
+        audit.record(AuditEntry.of("UPDATE", "users", userId, null,
+                before == null ? null : Map.of("telegram", "LINKED"), after));
+        return new LinkResult("LINKED", userId, (String) user[0], (String) user[1], before);
+    }
+
+    /** Wrong codes counted this hour under the key (read only). */
+    private long wrongGuesses(String key) {
+        return store.get("rl:" + key).map(Long::parseLong).orElse(0L);
     }
 
     private String botUsername() {

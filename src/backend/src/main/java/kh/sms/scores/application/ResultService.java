@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.communication.notify.NotificationRepository;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
@@ -172,6 +173,7 @@ public class ResultService implements JobHandler {
     private final TransactionTemplate transaction;
     private final TransactionTemplate readOnly;
     private final AuditService audit;
+    private final NotificationRepository outbox;
 
     /**
      * 생성자.
@@ -184,15 +186,17 @@ public class ResultService implements JobHandler {
      * @param locks        per-school period locks
      * @param transactions transaction manager (short transactions per class)
      * @param audit        audit log (confirmed recalculation of published results)
+     * @param outbox       Telegram outbox (waiting "results ready" messages of withdrawn results are cancelled)
      */
     public ResultService(JdbcClient jdbc, AccessGuard guard, JobQueue jobs, FastStore store, PeriodLockService locks,
-            PlatformTransactionManager transactions, AuditService audit) {
+            PlatformTransactionManager transactions, AuditService audit, NotificationRepository outbox) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.jobs = jobs;
         this.store = store;
         this.locks = locks;
         this.audit = audit;
+        this.outbox = outbox;
         this.transaction = new TransactionTemplate(transactions);
         this.readOnly = new TransactionTemplate(transactions);
         this.readOnly.setReadOnly(true);
@@ -591,13 +595,17 @@ public class ResultService implements JobHandler {
                 .query((rs, n) -> comments.put(rs.getLong(1), rs.getString(2))).list();
         // a published result calculated again (confirmed at the start) is withdrawn until published again, and its
         // report book PDFs are removed: the retention job deletes the expired files (FR-RES-002)
-        int withdrawn = jdbc.sql("""
-                        update result_publications set withdrawn_at = current_timestamp
+        List<Long> withdrawn = jdbc.sql("""
+                        select id from result_publications
                         where class_id = ? and result_type = ? and assessment_period_id is not distinct from ?
                           and semester_id is not distinct from ? and withdrawn_at is null""")
-                .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).update();
-        if (withdrawn > 0) {
+                .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).query(Long.class).list();
+        if (!withdrawn.isEmpty()) {
+            jdbc.sql("update result_publications set withdrawn_at = current_timestamp where id in (:ids) "
+                    + "and withdrawn_at is null").param("ids", withdrawn).update();
             forgetFamilySummaries(cls.id());
+            // "results ready" messages still waiting would point to a withdrawn book (code review M2)
+            outbox.cancelRelatedAfterCommit("result_publications", withdrawn, "results withdrawn");
         }
         // uq_report_book_files starts with enrollment_id; ix_files_expires finds the files to delete
         jdbc.sql("""

@@ -150,11 +150,12 @@ public class FamilyAccountService {
      * the guardian's children attend. Audited (who gave a code to whom).
      *
      * @param guardianId guardian
+     * @param replace    the login is already linked: make a code anyway (the old chat is told when it is used)
      * @return the code (shown once)
      */
-    // req: FR-PAR-001, UC-006 step 1, S6-T04
+    // req: FR-PAR-001, UC-006 step 1, S6-T04, S6-T13 review F4
     @Transactional
-    public TelegramLinkService.LinkCode guardianLinkCode(long guardianId) {
+    public TelegramLinkService.LinkCode guardianLinkCode(long guardianId, boolean replace) {
         guardians.requireGuardianVisible(guardianId);
         Long[] g = jdbc.sql("select user_id, registered_school_id from guardians where id = ?").param(guardianId)
                 .query((rs, n) -> new Long[] {(Long) rs.getObject(1, Long.class), rs.getLong(2)}).single();
@@ -162,8 +163,8 @@ public class FamilyAccountService {
             throw new ApiException(ErrorCode.NOT_FOUND);   // no login yet: make the login first
         }
         requireAllChildrensSchools(guardianId);
-        TelegramLinkService.LinkCode code = links.issue(g[0]);
-        audit.record(AuditEntry.of("TELEGRAM_LINK_CODE", "users", g[0], g[1], null, Map.of("guardianId", guardianId)));
+        TelegramLinkService.LinkCode code = links.codeForParent(g[0], replace);
+        audit.record(AuditEntry.of("TELEGRAM_LINK_CODE", "users", g[0], g[1], null, Map.of("guardianId", guardianId, "replace", replace)));
         return code;
     }
 

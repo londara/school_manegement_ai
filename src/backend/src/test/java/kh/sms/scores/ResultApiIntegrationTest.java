@@ -928,6 +928,28 @@ class ResultApiIntegrationTest {
     }
 
     @Test
+    void withdrawingResultsStopsTheirUnsentMessages() throws Exception {
+        telegram.reset();
+        long chat = newChat();
+        familyUser(chat, students.get(0));
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+        publish(director).andExpect(status().isOk());
+        worker.runPending();                       // "results ready" is queued for the parent's chat, not sent yet
+        assertThat(jdbc.sql("select count(*) from notifications where chat_id = ? and status = 'PENDING'")
+                .param(chat).query(Long.class).single()).isEqualTo(1);
+
+        // the director recalculates: the results are withdrawn, so the old message must not go out (review M2)
+        calculate("/api/v1/classes/" + classA + "/results/calculate",
+                "{" + DEC_BODY_TYPE + dec + ",\"confirmRepublish\":true}");
+
+        assertThat(jdbc.sql("select status from notifications where chat_id = ?").param(chat).query(String.class)
+                .list()).containsExactly("CANCELLED");
+        drain();
+        assertThat(sentTo(chat)).isEmpty();
+    }
+
+    @Test
     void theBotAnswersOnlyTheLinkedParentsOwnChildrenAndOnlyPublishedResults() throws Exception {
         long chat = newChat();
         familyUser(chat, students.get(0), students.get(2));

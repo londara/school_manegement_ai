@@ -295,6 +295,13 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .isEqualTo("ល្អ");
         mvc.perform(json(post("/api/v1/classes/" + classId + "/results/publish"), directorA, publish))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(2));
+        // S6-T07: the "results ready" jobs read the publication on PostgreSQL (int period / semester IDs: the
+        // Sprint 6 E2E found them failing with "conversion to Long from int4", which H2 accepts)
+        worker.runPending();
+        assertThat(owner.sql("select count(*) from jobs where job_type = 'RESULTS_READY' and status <> 'SUCCEEDED'")
+                .query(Long.class).single()).isZero();
+        assertThat(owner.sql("select count(*) from jobs where job_type = 'RESULTS_READY'").query(Long.class).single())
+                .isPositive();
 
         // S5-T05: the parent reads the published report book under the family rules; another parent gets 404
         String parentName = TestAccounts.unique("pgpar");
@@ -369,6 +376,26 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         mvc.perform(json(post("/api/v1/students/" + studentId + "/account"), directorA, "{}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("STUDENT_LOGIN_NOT_ALLOWED"));
+    }
+
+    // req: S6-T03/T08 — a district announcement with Telegram on PostgreSQL: the fan-out job and the remove read the
+    // int / smallint area IDs (the Sprint 6 E2E found both failing with "conversion to Long from int4")
+    @Test
+    void districtAnnouncementFansOutAndIsRemovedOnPostgres() throws Exception {
+        long district = owner.sql("select district_id from schools where id = ?").param(schoolA).query(Long.class)
+                .single();
+        String officerName = TestAccounts.unique("pgoff");
+        data.user(officerName, false, "DISTRICT_OFFICER", "DISTRICT", district);
+        Cookie officer = TestAccounts.cookies(mvc, officerName)[0];
+        String body = mvc.perform(json(post("/api/v1/announcements"), officer, "{\"districtId\":" + district
+                        + ",\"audience\":\"ALL\",\"title\":\"PG news\",\"body\":\"x\",\"sendTelegram\":true}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        worker.runPending();
+        assertThat(owner.sql("select count(*) from jobs where job_type = 'ANNOUNCEMENT_TELEGRAM' and status <> "
+                + "'SUCCEEDED'").query(Long.class).single()).isZero();
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+                        "/api/v1/announcements/" + JsonPath.read(body, "$.id")), officer, "{}"))
+                .andExpect(status().isNoContent());
     }
 
     // req: S5-T08 — promotion through the app role: preview as the director, the job in worker scope

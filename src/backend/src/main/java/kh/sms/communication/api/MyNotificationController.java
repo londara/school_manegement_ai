@@ -31,8 +31,9 @@ public class MyNotificationController {
      *
      * @param ids IDs
      * @param all everything (also the announcements)
+     * @param announcements only the announcements were seen (the "for me" list was opened)
      */
-    public record ReadRequest(@Size(max = 200) List<Long> ids, Boolean all) {
+    public record ReadRequest(@Size(max = 200) List<Long> ids, Boolean all, Boolean announcements) {
     }
 
     private final MyNotificationService notifications;
@@ -72,7 +73,7 @@ public class MyNotificationController {
     // req: API-COM-05
     @PostMapping("/read")
     public ResponseEntity<Void> read(@Valid @RequestBody ReadRequest body) {
-        notifications.markRead(body.ids(), Boolean.TRUE.equals(body.all()));
+        notifications.markRead(body.ids(), Boolean.TRUE.equals(body.all()), Boolean.TRUE.equals(body.announcements()));
         return ResponseEntity.noContent().build();
     }
 }

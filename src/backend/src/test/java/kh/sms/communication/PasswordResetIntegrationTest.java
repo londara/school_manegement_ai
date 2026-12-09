@@ -167,11 +167,34 @@ class PasswordResetIntegrationTest {
             confirm(linked, wrong, NEW_PASSWORD).andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.code").value("INVALID_CODE"));
         }
-        confirm(linked, wrong, NEW_PASSWORD).andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("CODE_ATTEMPTS_EXCEEDED"));
+        // the 5th try uses the code up; the answer is the same as for a wrong code, so a guesser cannot tell
+        // which usernames have a live code (security review F2)
+        confirm(linked, wrong, NEW_PASSWORD).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_CODE"));
         // even the right code is refused now
-        confirm(linked, code, NEW_PASSWORD).andExpect(status().isTooManyRequests());
+        confirm(linked, code, NEW_PASSWORD).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_CODE"));
         assertThat(TestAccounts.login(mvc, linked, TestAccounts.PASSWORD).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void noMoreThanSixCodesADay() throws Exception {
+        // six codes earlier today, none in the last hour: the hourly cap allows one, the daily cap does not
+        for (int i = 0; i < 6; i++) {
+            jdbc.sql("insert into verification_codes (user_id, purpose, code_hash, sent_to, expires_at, created_at, "
+                    + "used_at) values (?, 'PASSWORD_RESET', 'x', ?, ?, ?, ?)")
+                    .params(linkedId, Long.toString(chat), Timestamp.from(Instant.now().minusSeconds(7_000)),
+                            Timestamp.from(Instant.now().minusSeconds(7_200 + i)),
+                            Timestamp.from(Instant.now().minusSeconds(7_000))).update();
+        }
+        answerOf(linked);                 // the same answer as always (no account enumeration)
+        worker.runPending();
+        sender.runPending();
+        assertThat(telegram.sent()).isEmpty();   // security review F3: at most 6 codes x 5 tries a day
+
+        jdbc.sql("update verification_codes set created_at = ? where user_id = ? and purpose = 'PASSWORD_RESET'")
+                .params(Timestamp.from(Instant.now().minus(java.time.Duration.ofDays(2))), linkedId).update();
+        codeByTelegram();                 // a day later it works again
     }
 
     @Test

@@ -52,6 +52,32 @@ export function ConfirmButton({ trigger, title, onConfirm, destructive }: {
   );
 }
 
+/** Asks before a risky action that the app (not a button) brings up; open while {@code title} is not null. */
+export function ConfirmDialog({ title, description, onConfirm, onClose }: {
+  title: string | null;
+  description?: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const t = useTranslations("common");
+  return (
+    <AlertDialog open={title !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription className={description ? undefined : "sr-only"}>
+            {description ?? title}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("no")}</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{t("yes")}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 /**
  * Shows a temporary password once. It lives only in memory and is gone when the dialog closes.
  */

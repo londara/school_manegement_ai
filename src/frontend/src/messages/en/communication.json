@@ -49,6 +49,8 @@
     },
     "slip": {
       "button": "Telegram code",
+      "replaceTitle": "{name} already uses Telegram. Make a new code?",
+      "replaceBody": "When {name} sends the new code, it links that Telegram instead, and the old one gets no more messages.",
       "title": "Telegram link code",
       "body": "Give this code to {name}. It works once, for 10 minutes; a new code replaces this one.",
       "validUntil": "Valid until {time}",

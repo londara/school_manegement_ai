@@ -55,9 +55,10 @@ public final class TestAccounts {
      * @return district ID
      */
     public long district() {
-        String code = String.format("%04d", (int) (Math.random() * 9000) + 1000);
+        // 1000-7999: codes 8xxx and up are left to the gazetteer import tests (8801 collided once)
+        String code = String.format("%04d", (int) (Math.random() * 7000) + 1000);
         while (jdbc.sql("select count(*) from districts where code = ?").param(code).query(Integer.class).single() > 0) {
-            code = String.format("%04d", (int) (Math.random() * 9000) + 1000);
+            code = String.format("%04d", (int) (Math.random() * 7000) + 1000);
         }
         jdbc.sql("insert into districts (province_id, code, name_kh, name_en) values (12, ?, 'ខណ្ឌតេស្ត', 'Test district')")
                 .param(code).update();

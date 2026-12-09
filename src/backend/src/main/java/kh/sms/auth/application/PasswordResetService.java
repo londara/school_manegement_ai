@@ -52,6 +52,8 @@ public class PasswordResetService {
     static final int MAX_TRIES = 5;
     /** Codes sent to one account per hour (a stranger cannot flood a parent's Telegram). */
     static final int CODES_PER_HOUR = 3;
+    /** Codes per account and day (security review F3): at most 6 × 5 = 30 guesses a day at one account. */
+    static final int CODES_PER_DAY = 6;
 
     /**
      * 작업 입력.
@@ -160,10 +162,13 @@ public class PasswordResetService {
         Timestamp now = DbTime.timestamp(clock);
         // the user row lock serialises two requests for the same account, so the hourly count below is exact
         jdbc.sql("select id from users where id = ? for update").param(t.id()).query(Long.class).single();
-        long recent = jdbc.sql("select count(*) from verification_codes where user_id = ? "
-                + "and purpose = 'PASSWORD_RESET' and created_at > ?")
-                .params(t.id(), Timestamp.from(now.toInstant().minus(Duration.ofHours(1)))).query(Long.class).single();
-        if (recent >= CODES_PER_HOUR) {
+        // per hour and per day (security review F3); one indexed count of today's codes of this user
+        Instant hourAgo = now.toInstant().minus(Duration.ofHours(1));
+        long[] recent = jdbc.sql("select count(*), count(case when created_at > ? then 1 end) from verification_codes "
+                + "where user_id = ? and purpose = 'PASSWORD_RESET' and created_at > ?")
+                .params(Timestamp.from(hourAgo), t.id(), Timestamp.from(now.toInstant().minus(Duration.ofDays(1))))
+                .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)}).single();
+        if (recent[1] >= CODES_PER_HOUR || recent[0] >= CODES_PER_DAY) {
             return null;
         }
         // one valid code per user: the older one stops working
@@ -189,7 +194,7 @@ public class PasswordResetService {
      * @param code        6 digits
      * @param newPassword new password
      * @throws ApiException {@code INVALID_CODE} (unknown user, wrong, used or expired code),
-     *                      {@code CODE_ATTEMPTS_EXCEEDED}, {@code WEAK_PASSWORD}
+     *                      {@code WEAK_PASSWORD}; a used-up code is also {@code INVALID_CODE} (review F2)
      */
     // req: FR-AUTH-006, API-AUTH-07, TM-001
     public void confirm(String username, String code, String newPassword) {
@@ -246,16 +251,16 @@ public class PasswordResetService {
             return Checked.fail(ErrorCode.INVALID_CODE);
         }
         if (a.attempts() >= MAX_TRIES) {
-            return Checked.fail(ErrorCode.CODE_ATTEMPTS_EXCEEDED);
+            return Checked.fail(ErrorCode.INVALID_CODE);   // used up: the same answer as a wrong code (review F2)
         }
         boolean match = MessageDigest.isEqual(a.hash().getBytes(StandardCharsets.US_ASCII),
                 sha256(code.strip()).getBytes(StandardCharsets.US_ASCII));
         if (!match) {
             // conditional write: parallel wrong guesses each cost a try and never go past the limit
-            int counted = jdbc.sql("update verification_codes set attempts = attempts + 1 where id = ? "
+            jdbc.sql("update verification_codes set attempts = attempts + 1 where id = ? "
                     + "and attempts < ?").params(a.id(), MAX_TRIES).update();
-            boolean last = counted == 0 || a.attempts() + 1 >= MAX_TRIES;
-            return Checked.fail(last ? ErrorCode.CODE_ATTEMPTS_EXCEEDED : ErrorCode.INVALID_CODE);
+            // the same answer as for an unknown user (security review F2): no hint which accounts exist
+            return Checked.fail(ErrorCode.INVALID_CODE);
         }
         return new Checked(a.userId(), a.id(), null);
     }
