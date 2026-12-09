@@ -27,6 +27,18 @@ app:
     local-key-file: ~/.sms/column-key   # created once on this PC, outside the repository; servers use APP_CRYPTO_KEYS
   jobs:
     enabled: true                 # one process on a developer PC / CI runs the background jobs too (servers: worker pods)
+  # Telegram (ADR-010): the mock Bot API inside this process; messages a parent would get are listed at
+  # GET http://localhost:8080/mock-telegram/messages?chatId=... The fake token / secret are not secrets.
+  telegram:
+    api-base-url: http://localhost:${SERVER_PORT:8080}/mock-telegram
+    sender-enabled: true
+    bots:
+      - id: 1
+        token: local-mock-token
+        username: sms_local_bot
+        webhook-secret: local-mock-secret
+    mock:
+      enabled: true
 
 logging:
   structured:

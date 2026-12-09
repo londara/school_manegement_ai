@@ -94,6 +94,27 @@ test("parent logins only with --parents: one per guardian, role PARENT, linked, 
   assert.throws(() => plan({ schools: 1, teachers: 1, seed: 1, students: 4, parents: "yes" }));
 });
 
+// req: S6-T02 — every second synthetic parent linked to a mock Telegram chat; one announcement per school
+test("telegram links only with --telegram: every second parent, unique fake chats, safe to re-run", () => {
+  assert.equal(people(3, { parents: true }).p.guardians.some((g) => g.chat), false);
+  const { p } = people(3, { parents: true, telegram: true });
+  const linked = p.guardians.filter((g) => g.chat);
+  assert.equal(linked.length, Math.ceil(p.guardians.length / 2));
+  assert.equal(p.guardians[0].chat, 800_000_030_001);
+  assert.equal(p.guardians[1].chat, null);
+  assert.equal(new Set(linked.map((g) => g.chat)).size, linked.length);
+
+  const sql = buildSql(plan({ schools: 2, teachers: 1, seed: 4, students: 8, parents: true, telegram: true }),
+    { passwordHash: HASH });
+  assert.match(sql, /update users u set telegram_chat_id = v\.chat/);
+  assert.match(sql, /and u\.telegram_chat_id is null/);             // never re-links
+  assert.match(sql, /\('syn\.s00001\.p0001', 800000010001\)/);
+  assert.match(sql, /insert into announcements .*\n.*'PARENTS'/);
+  assert.match(sql, /\('SYN-000001', 'syn\.s00001\.director'\)/);
+  assert.match(sql, /where not exists \(select 1 from announcements a/);
+  assert.throws(() => plan({ schools: 1, teachers: 1, seed: 1, students: 4, telegram: true }), /needs --parents/);
+});
+
 test("10,000 schools stream without building one huge string", () => {
   const data = plan({ schools: 10_000, teachers: 2, seed: 5, students: 1 });
   let parts = 0;

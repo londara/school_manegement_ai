@@ -73,7 +73,9 @@ public class SecurityConfig {
         csrf.setRequestHandler(new CsrfTokenRequestAttributeHandler());
         csrf.setRequireCsrfProtectionMatcher(request -> !SAFE_METHODS.contains(request.getMethod())
                 && !BEARER_REQUEST.matches(request)
-                && !request.getRequestURI().startsWith("/api/v1/integrations/telegram/"));
+                && !request.getRequestURI().startsWith("/api/v1/integrations/telegram/")
+                // the mock Bot API (local / CI only; the controller does not exist elsewhere, ADR-010)
+                && !request.getRequestURI().startsWith("/mock-telegram/"));
         csrf.setAccessDeniedHandler(handlers);
 
         http
@@ -88,6 +90,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**", "/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                        // mock Bot API: exists only with app.telegram.mock.enabled (local, CI), else 404 (ADR-010)
+                        .requestMatchers("/mock-telegram/**").permitAll()
                         // API documentation: only answers when springdoc is switched on (local / dev), else 404
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html",
                                 "/swagger-ui/**").permitAll()

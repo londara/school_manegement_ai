@@ -38,6 +38,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * Each test covers a flow that only breaks on PostgreSQL — the Sprint 2 review found three such bugs.
  */
 // req: RA-2-01, S3-T02, NFR-SEC-ACCESS, FR-STU-003, API-STU-04, API-STF-05, API-CLS-01, S3-T04
+// The condition is repeated here: JUnit does not inherit it from the base class, so without SMS_TEST_PG_URL (a PC
+// without the test database) the tests ran and failed instead of being skipped (found in S6, CI always sets it).
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "SMS_TEST_PG_URL", matches = ".+")
 class PostgresApiIntegrationTest extends PostgresApiTestBase {
 
     @Autowired

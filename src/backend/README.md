@@ -340,7 +340,14 @@ Settings come from environment variables (secrets never in files, ADR-004):
 11. Times the code writes and later compares come from `DbTime` (microseconds, what the database stores)
     (RA-4-05). Parent / student data: the family RLS rules (V73) only allow reads of their own rows — still
     check the guardian link in the service, and answer `404` for anything not theirs or not published.
-12. `./mvnw verify` green; update the sprint log.
+12. **Every "check, then write" across statements names its lock or uses a conditional write** (RA-5-04): either
+    the write itself carries the check (`update … where status = 'PENDING'`, `where published_at is null`,
+    `insert … on conflict do nothing`, a unique constraint) or the code takes a row / advisory lock first and the
+    comment next to it says which lock and in which order (e.g. "class row, then student rows"). Two locks are
+    always taken in the order written there. Sprint 5 found two races of this kind only in review.
+13. Messages to other people (Telegram, in-app) are never written in a user's request: queue a job in the same
+    transaction; the job (system scope) writes `notifications` rows; the sender sends them (ADR-010).
+14. `./mvnw verify` green; update the sprint log.
 
 ---
 

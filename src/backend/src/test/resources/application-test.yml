@@ -23,6 +23,15 @@ app:
       mode: NONE                  # VirusScanIntegrationTest turns CLAMD on against a fake clamd
   jobs:
     enabled: false              # tests run jobs with JobWorker.runPending()
+  telegram:
+    sender-enabled: false       # tests send with TelegramSender.runPending() through a recording client
+    bots:
+      - id: 1
+        token: test-token
+        username: sms_test_bot
+        webhook-secret: test-webhook-secret
+    mock:
+      enabled: true
   security:
     jwt:
       generate-if-missing: true

@@ -301,7 +301,7 @@ jobs:
           if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
           echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --parents --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --parents --telegram --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
@@ -337,8 +337,14 @@ jobs:
                 then 'ok' else 'bad ' || count(*) || '/' || count(g.id) || '/' || count(ur.user_id) end
               from users u left join guardians g on g.user_id = u.id
               left join user_roles ur on ur.user_id = u.id and ur.role_id = 8
-              where u.username like 'syn.s%.p%';" | tee counts.txt
-          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0 parents=ok; do
+              where u.username like 'syn.s%.p%';
+            -- S6-T02: every second parent linked to a mock Telegram chat; one parents' announcement per school
+            select 'telegram=' || case when count(u.telegram_chat_id) * 2 between count(*) and count(*) + 10
+                then 'ok' else 'bad ' || count(u.telegram_chat_id) || '/' || count(*) end
+              from users u where u.username like 'syn.s%.p%';
+            select 'announcements=' || count(*) from announcements a join schools s on s.id = a.school_id
+              where s.emis_code like 'SYN-%';" | tee counts.txt
+          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0 parents=ok telegram=ok announcements=10; do
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
           grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }

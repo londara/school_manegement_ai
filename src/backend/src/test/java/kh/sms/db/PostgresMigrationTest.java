@@ -699,6 +699,120 @@ class PostgresMigrationTest {
         }
     }
 
+    // req: S6-T01, FR-COM-001/002, BR-063, ADR-010 — messages: own rows only, written by system sessions only;
+    // announcements: written inside the target's scope, read by the school's families and by anyone for areas
+    @Test
+    void notificationsAndAnnouncementsFollowTheirRules() throws SQLException {
+        long districtA;
+        long districtB;
+        long schoolA;
+        long schoolB;
+        long parent;
+        long other;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (6, '9961', 'D', 'D')");
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (7, '9962', 'D', 'D')");
+            districtA = scalar(s, "select id from districts where code = '9961'");
+            districtB = scalar(s, "select id from districts where code = '9962'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('com-a', " + districtA + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('com-b', " + districtA + ")");
+            schoolA = scalar(s, "select id from schools where name_kh = 'com-a'");
+            schoolB = scalar(s, "select id from schools where name_kh = 'com-b'");
+            for (String u : new String[] {"com.parent", "com.other"}) {
+                s.executeUpdate("insert into users (username, password_hash, display_name) values ('" + u + "', 'x', 'u')");
+            }
+            parent = scalar(s, "select id from users where username = 'com.parent'");
+            other = scalar(s, "select id from users where username = 'com.other'");
+            s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values "
+                    + "('COM-CHILD', " + schoolA + ", 'n', 'F', '2015-01-01')");
+            s.executeUpdate("insert into guardians (name_kh, registered_school_id, user_id) values ('com-g', " + schoolA
+                    + ", " + parent + ")");
+            s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship, is_primary) select "
+                    + "st.id, g.id, 'FATHER', true from students st, guardians g where st.student_code = 'COM-CHILD' "
+                    + "and g.name_kh = 'com-g'");
+            for (long u : new long[] {parent, other}) {
+                s.executeUpdate("insert into notifications (user_id, channel, priority, kind, message, status) values ("
+                        + u + ", 'IN_APP', 2, 'RESULTS_READY', 'm', 'SENT')");
+            }
+            s.executeUpdate("insert into notifications (user_id, channel, priority, kind, message, dedupe_key) values ("
+                    + parent + ", 'TELEGRAM', 1, 'ABSENCE_ALERT', 'm', 'ABS:com:1')");
+            // one message per dedupe key (a job that runs twice)
+            assertThatThrownBy(() -> s.executeUpdate("insert into notifications (user_id, channel, priority, kind, "
+                    + "message, dedupe_key) values (" + parent + ", 'TELEGRAM', 1, 'ABSENCE_ALERT', 'm', 'ABS:com:1')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_notifications_dedupe");
+            // an in-app row is delivered when written; a row needs a recipient
+            assertThatThrownBy(() -> s.executeUpdate("insert into notifications (user_id, channel, priority, kind) "
+                    + "values (" + parent + ", 'IN_APP', 2, 'RESULTS_READY')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_notifications_in_app");
+            assertThatThrownBy(() -> s.executeUpdate("insert into notifications (channel, priority, kind) "
+                    + "values ('TELEGRAM', 0, 'BOT_REPLY')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_notifications_recipient");
+            s.executeUpdate("insert into announcements (school_id, audience, title, body, created_by) values (" + schoolA
+                    + ", 'PARENTS', 'com-a', 'b', " + other + ")");
+            s.executeUpdate("insert into announcements (school_id, audience, title, body, created_by) values (" + schoolB
+                    + ", 'ALL', 'com-b', 'b', " + other + ")");
+            s.executeUpdate("insert into announcements (district_id, audience, title, body, created_by) values ("
+                    + districtA + ", 'ALL', 'com-district', 'b', " + other + ")");
+            s.executeUpdate("insert into announcements (audience, title, body, created_by) values ('ALL', 'com-country', "
+                    + "'b', " + other + ")");
+            // one target only
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (school_id, district_id, audience, title, "
+                    + "body, created_by) values (" + schoolA + ", " + districtA + ", 'ALL', 't', 'b', " + other + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_announcements_target");
+        }
+        String seen = "select string_agg(title, ',' order by title) from announcements where title like 'com-%'";
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            // a parent: own messages only; may mark own in-app rows read, nothing else
+            s.execute("select set_config('app.user_id', '" + parent + "', false), set_config('app.family', '1', false)");
+            assertThat(scalar(s, "select count(*) from notifications where user_id in (" + parent + ", " + other + ")"))
+                    .isEqualTo(2);
+            assertThat(s.executeUpdate("update notifications set read_at = now() where channel = 'IN_APP'")).isEqualTo(1);
+            assertThat(s.executeUpdate("update notifications set status = 'CANCELLED' where channel = 'TELEGRAM'"))
+                    .isZero();
+            assertThatThrownBy(() -> s.executeUpdate("insert into notifications (user_id, channel, priority, kind, "
+                    + "message, status) values (" + other + ", 'IN_APP', 3, 'ANNOUNCEMENT', 'x', 'SENT')"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // the child's school, the district and the country; never another school; never writes
+            assertThat(text(s, seen)).isEqualTo("com-a,com-country,com-district");
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (school_id, audience, title, body, "
+                    + "created_by) values (" + schoolA + ", 'ALL', 'com-x', 'b', " + parent + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // school staff: own school only
+            s.execute("select set_config('app.user_id', '" + other + "', false), set_config('app.family', '', false), "
+                    + "set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, "select count(*) from notifications where user_id in (" + parent + ", " + other + ")"))
+                    .isEqualTo(1);
+            assertThat(text(s, seen)).isEqualTo("com-a,com-country,com-district");
+            s.executeUpdate("insert into announcements (school_id, audience, title, body, created_by) values (" + schoolA
+                    + ", 'STAFF', 'com-staff', 'b', " + other + ")");
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (school_id, audience, title, body, "
+                    + "created_by) values (" + schoolB + ", 'ALL', 'com-x', 'b', " + other + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (district_id, audience, title, body, "
+                    + "created_by) values (" + districtA + ", 'ALL', 'com-x', 'b', " + other + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // a district officer: the district and its schools, never another district or the whole country
+            s.execute("select set_config('app.school_ids', '', false), set_config('app.district_ids', '" + districtA
+                    + "', false)");
+            s.executeUpdate("insert into announcements (district_id, audience, title, body, created_by) values ("
+                    + districtA + ", 'STAFF', 'com-officer', 'b', " + other + ")");
+            s.executeUpdate("insert into announcements (school_id, audience, title, body, created_by) values (" + schoolB
+                    + ", 'ALL', 'com-officer-b', 'b', " + other + ")");
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (district_id, audience, title, body, "
+                    + "created_by) values (" + districtB + ", 'ALL', 'com-x', 'b', " + other + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            assertThatThrownBy(() -> s.executeUpdate("insert into announcements (audience, title, body, created_by) "
+                    + "values ('ALL', 'com-x', 'b', " + other + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // a system session (job, sender) writes messages
+            s.execute("select set_config('app.district_ids', '', false), set_config('app.scope', 'ALL', false)");
+            s.executeUpdate("insert into notifications (user_id, channel, priority, kind, message) values (" + other
+                    + ", 'TELEGRAM', 3, 'ANNOUNCEMENT', 'x')");
+            assertThat(scalar(s, "select count(*) from notifications where user_id = " + other)).isEqualTo(2);
+        }
+    }
+
     @Test
     void trigramExtensionIsInstalled() throws SQLException {
         try (Connection c = connect(); Statement s = c.createStatement()) {

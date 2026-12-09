@@ -72,6 +72,10 @@ export function schoolPeople(school, i, users, opt) {
         key: `SYN-G-${pad(i, 6)}-${pad(guardians.length + 1, 4)}`,
         // S5-T02: a parent login per guardian (syn.s00001.p0001), only with --parents
         username: opt.parents ? `${s}.p${pad(guardians.length + 1, 4)}` : null,
+        // S6-T02: every second parent is linked to a mock Telegram chat (--telegram); the others stay unlinked so
+        // linking can be tested too. Chat IDs 8xxxxxxxxxxx are fake and unique per school and guardian.
+        chat: opt.parents && opt.telegram && guardians.length % 2 === 0
+          ? 800_000_000_000 + i * 10_000 + guardians.length + 1 : null,
         name: `${family} ${pick(rand, rand() < 0.5 ? BOYS : GIRLS)}`,
         gender: rand() < 0.5 ? "M" : "F",
         phone: `000 ${pad(Math.floor(rand() * 1_000_000), 6)}`,
@@ -165,7 +169,29 @@ where u.username in (${parents.map((g) => lit(g.username)).join(", ")})
 ${parents.map((g) => `(${lit(g.key)}, ${lit(g.username)})`).join(",\n")}
 ) v(gkey, username) join users u on u.username = v.username
 where g.name_latin = v.gkey and g.user_id is null;`;
+      const linked = parents.filter((g) => g.chat);
+      if (linked.length) {
+        // S6-T02: linked to the mock Bot API (bot 1); never changes a login that already has a chat
+        yield `update users u set telegram_chat_id = v.chat, telegram_linked_at = now() from (values
+${linked.map((g) => `(${lit(g.username)}, ${g.chat})`).join(",\n")}
+) v(username, chat)
+where u.username = v.username and u.telegram_chat_id is null
+  and not exists (select 1 from users x where x.telegram_chat_id = v.chat);`;
+      }
     }
+  }
+  if (batch.some(({ people }) => people.guardians.some((g) => g.chat))) {
+    // S6-T02: one announcement to the parents of each school, by its director (once)
+    const schools = batch.filter(({ people }) => people.guardians.some((g) => g.chat)).map(({ school, people }) => ({
+      emis: school.emis,
+      director: people.staff.find((x) => x.position === "DIRECTOR").username,
+    }));
+    yield `insert into announcements (school_id, audience, title, body, created_by)
+select s.id, 'PARENTS', 'ការប្រជុំមាតាបិតា (សាកល្បង)', 'សូមអញ្ជើញមាតាបិតាចូលរួមការប្រជុំនៅថ្ងៃសៅរ៍។ — Synthetic announcement.', u.id
+from (values ${schools.map((x) => `(${lit(x.emis)}, ${lit(x.director)})`).join(", ")}) v(emis, director)
+join schools s on s.emis_code = v.emis
+join users u on u.username = v.director
+where not exists (select 1 from announcements a where a.school_id = s.id and a.title = 'ការប្រជុំមាតាបិតា (សាកល្បង)');`;
   }
   const students = batch.flatMap(({ school, people }) => people.students.map((x) => ({ ...x, emis: school.emis })));
   if (students.length) {
