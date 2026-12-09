@@ -189,3 +189,5 @@ Confirmed in the code: /me paths always use the family view (also for staff who 
 | E2E 9, 10, 11 (Android, private local stack, frontend and backend rebuilt after the review fixes) | all pass, also when run again |
 | k6 results day | 150/s after a ramp: report book p95 6.9 ms, other reads ≤ 8.4 ms, 0 errors |
 | PDF jobs | ≈ 95–100 class PDFs / min / worker; 10,000 schools × all classes ≈ 51 worker-hours, spread over the two results weeks |
+
+**CI (first run with the real renderer, `aae53cf`)**: everything green except the real Chromium test: Ubuntu 24.04 blocks unprivileged user namespaces with AppArmor, so Chromium's sandbox could not start (exit 133). The backend and e2e jobs now allow them on the throw-away runner (`kernel.apparmor_restrict_unprivileged_userns=0`), so CI renders **with** the sandbox. The same restriction exists on Ubuntu 23.10+ nodes: input for the PM's `--no-sandbox` decision for the worker pod (ADR-009).

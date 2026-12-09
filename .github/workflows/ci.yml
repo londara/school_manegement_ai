@@ -69,6 +69,9 @@ jobs:
           worker image, ADR-009)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-khmeros
+          # Ubuntu 24.04 blocks unprivileged user namespaces (AppArmor), which the Chromium sandbox needs. Allow them on
+          # this throw-away runner so the test renders WITH the sandbox (the worker pod setting is ADR-009 follow-up).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           version=$(sed -n 's/^ARG CHROME_HEADLESS_SHELL_VERSION=//p' Dockerfile)
           curl -fsSL -o /tmp/chs.zip \
             "https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-headless-shell-linux64.zip"
@@ -246,6 +249,9 @@ jobs:
       - name: Headless Chromium + Khmer OS fonts for report book PDFs (same pinned version as the worker image)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-khmeros
+          # Ubuntu 24.04 blocks unprivileged user namespaces (AppArmor), which the Chromium sandbox needs. Allow them on
+          # this throw-away runner so the test renders WITH the sandbox (the worker pod setting is ADR-009 follow-up).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           version=$(sed -n 's/^ARG CHROME_HEADLESS_SHELL_VERSION=//p' src/backend/Dockerfile)
           curl -fsSL -o /tmp/chs.zip \
             "https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-headless-shell-linux64.zip"
