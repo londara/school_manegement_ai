@@ -95,6 +95,25 @@ public class JobQueue {
     }
 
     /**
+     * 나중에 실행할 작업, 또는 로그인 사용자가 없는 작업을 넣는다.
+     * Queues a job to start at {@code runAfter}, for the current user if there is one, else as a system job
+     * (the webhook: the caller then runs with system scope). Joins the caller's transaction.
+     *
+     * @param type     job type
+     * @param schoolId school or {@code null}
+     * @param payload  input (serialized as JSON)
+     * @param runAfter earliest start, or {@code null} for now
+     * @return the job ID
+     */
+    // req: ADR-007 #1, ADR-010
+    @Transactional
+    public long enqueueAt(String type, Long schoolId, Object payload, java.time.Instant runAfter) {
+        Long requestedBy = CurrentUsers.find().map(CurrentUser::userId).orElse(null);
+        return repository.insert(type, schoolId, requestedBy, json.writeValueAsString(payload),
+                properties.maxAttempts(), runAfter);
+    }
+
+    /**
      * 작업 상태 (본인 작업만; 남의 작업은 404).
      * Status of one of the caller's own jobs; anyone else's job answers 404 (no hint that it exists).
      *

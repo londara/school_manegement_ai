@@ -18,7 +18,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import kh.sms.communication.telegram.TelegramSender;
 import kh.sms.jobs.JobWorker;
+import kh.sms.support.RecordingTelegramClient;
+import kh.sms.support.RecordingTelegramClient.SentMessage;
 import kh.sms.shared.redis.InMemoryFastStore;
 import kh.sms.support.FakePdfRenderer;
 import kh.sms.support.TestAccounts;
@@ -53,7 +56,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * </pre>
  */
 // req: FR-RES-001..005, FR-PAR-002, BR-034..040, BR-051, API-RES-01..09, S4-T05, S5-T04..T06
-@SpringBootTest
+@SpringBootTest(properties = "app.telegram.per-chat-interval=1ms")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ResultApiIntegrationTest {
@@ -70,6 +73,10 @@ class ResultApiIntegrationTest {
     private InMemoryFastStore store;
     @Autowired
     private JobWorker worker;
+    @Autowired
+    private TelegramSender sender;
+    @Autowired
+    private RecordingTelegramClient telegram;
 
     private TestAccounts data;
     private long school;
@@ -820,5 +827,142 @@ class ResultApiIntegrationTest {
         String html = FakePdfRenderer.LAST_HTML.get();
         assertThat(html.indexOf("ឈ្មោះសិស្ស៖ ក<")).isLessThan(html.indexOf("ឈ្មោះសិស្ស៖ ខ<"));
         assertThat(html.indexOf("ឈ្មោះសិស្ស៖ គ<")).isLessThan(html.indexOf("ឈ្មោះសិស្ស៖ ឃ<"));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // S6-T07: "results ready" (FR-PAR-005) and the bot's /results and /attendance (FR-PAR-004)
+    // ---------------------------------------------------------------------------------------------
+
+    private long nextUpdate = System.nanoTime();
+
+    /** A parent login (English) guardian of the given enrollments, linked to the chat when not null. */
+    private long familyUser(Long chat, long... enrollments) {
+        String p = TestAccounts.unique("tgpar");
+        long user = data.user(p, false, "PARENT", "SELF", null);
+        jdbc.sql("update users set telegram_chat_id = ?, preferred_language = 'en' where id = ?").param(chat)
+                .param(user).update();
+        jdbc.sql("insert into guardians (name_kh, registered_school_id, user_id) values (?, ?, ?)").param(p)
+                .param(school).param(user).update();
+        for (long enrollment : enrollments) {
+            jdbc.sql("insert into student_guardians (student_id, guardian_id, relationship) select e.student_id, "
+                    + "g.id, 'MOTHER' from enrollments e, guardians g where e.id = ? and g.user_id = ?")
+                    .param(enrollment).param(user).update();
+        }
+        return user;
+    }
+
+    private long newChat() {
+        // other tests leave messages in the shared outbox: they would use up the per-bot rate here
+        jdbc.sql("update notifications set status = 'CANCELLED' where status = 'PENDING'").update();
+        store.clear();
+        return 500_000_000_000L + (System.nanoTime() % 1_000_000_000L) * 7;
+    }
+
+    /** Runs the sender until the 1 ms per-chat gap has let every due message out. */
+    private void drain() throws InterruptedException {
+        for (int i = 0; i < 5; i++) {
+            sender.runPending();
+            Thread.sleep(5);
+        }
+    }
+
+    private List<String> sentTo(long chat) {
+        return telegram.sent().stream().filter(m -> m.chatId() == chat).map(SentMessage::text).toList();
+    }
+
+    /** A chat sends text to the bot; the update job and the sender run; returns what that chat received. */
+    private List<String> ask(long chat, String text) throws Exception {
+        telegram.reset();
+        String json = "{\"update_id\":" + (++nextUpdate) + ",\"message\":{\"message_id\":1,\"chat\":{\"id\":" + chat
+                + ",\"type\":\"private\"},\"text\":\"" + text + "\"}}";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/integrations/telegram/webhook/1").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Telegram-Bot-Api-Secret-Token", "test-webhook-secret").content(json))
+                .andExpect(status().isOk());
+        worker.runPending();
+        drain();
+        return sentTo(chat);
+    }
+
+    private long inApp(long user) {
+        return jdbc.sql("select count(*) from notifications where user_id = ? and channel = 'IN_APP' "
+                + "and kind = 'RESULTS_READY'").param(user).query(Long.class).single();
+    }
+
+    @Test
+    void publishingTellsFamiliesAndRepublishingSaysCorrected() throws Exception {
+        telegram.reset();
+        long chat = newChat();
+        long linked = familyUser(chat, students.get(0));
+        long unlinked = familyUser(null, students.get(1));
+        long first = studentOf(students.get(0));
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+        assertThat(inApp(linked)).isZero();
+
+        publish(director).andExpect(status().isOk());
+        worker.runPending();
+        drain();
+        // Telegram only to the linked parent, with the report book link; in-app for both
+        assertThat(sentTo(chat)).hasSize(1);
+        assertThat(sentTo(chat).get(0)).startsWith("Results of ក are ready: December test (class 7A).")
+                .contains("/family/" + first + "/report-book?year=" + year + "&type=PERIOD&period=" + dec);
+        assertThat(inApp(linked)).isEqualTo(1);
+        assertThat(inApp(unlinked)).isEqualTo(1);
+
+        // publishing again without a change sends nothing
+        publish(director).andExpect(status().isOk());
+        worker.runPending();
+        drain();
+        assertThat(sentTo(chat)).hasSize(1);
+
+        // recalculated and published again: "corrected"
+        calculate("/api/v1/classes/" + classA + "/results/calculate",
+                "{" + DEC_BODY_TYPE + dec + ",\"confirmRepublish\":true}");
+        publish(director).andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(2));
+        worker.runPending();
+        drain();
+        assertThat(sentTo(chat)).hasSize(2);
+        assertThat(sentTo(chat).get(1)).startsWith("Corrected results of ក: December test");
+        assertThat(inApp(linked)).isEqualTo(2);
+    }
+
+    @Test
+    void theBotAnswersOnlyTheLinkedParentsOwnChildrenAndOnlyPublishedResults() throws Exception {
+        long chat = newChat();
+        familyUser(chat, students.get(0), students.get(2));
+        long otherChat = chat + 1;
+        familyUser(otherChat, students.get(1));
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+
+        // calculated but not published: nothing to tell
+        assertThat(ask(chat, "/results")).containsExactlyInAnyOrder(
+                "ក: no results have been published yet.", "គ: no results have been published yet.");
+
+        publish(director).andExpect(status().isOk());
+        worker.runPending();
+        drain();         // the "results ready" messages go out first
+        store.clear();   // the family summary is cached for a minute
+        // one answer per child; s1 14.00 rank 2, s3 17.00 rank 1; never the other family's child (ខ)
+        List<String> answers = ask(chat, "/results");
+        assertThat(answers).hasSize(2);
+        assertThat(answers).anySatisfy(a -> assertThat(a).startsWith("ក, December test: average 14")
+                .contains("rank 2 of 4"));
+        assertThat(answers).anySatisfy(a -> assertThat(a).startsWith("គ, December test: average 17")
+                .contains("rank 1 of 4"));
+        assertThat(answers).noneMatch(a -> a.contains("ខ"));
+        assertThat(ask(otherChat, "/results")).singleElement().asString().startsWith("ខ, December test");
+
+        assertThat(ask(chat, "/attendance")).hasSize(2)
+                .allSatisfy(a -> assertThat(a).contains("absent with permission"));
+
+        // an unlinked chat must link first; a linked teacher is not a parent
+        assertThat(ask(chat + 2, "/results")).singleElement().asString().contains("មិនទាន់ភ្ជាប់");   // unknown chat: Khmer
+        String t = TestAccounts.unique("tgteach");
+        long teacherUser = data.user(t, false, "TEACHER", "SCHOOL", school);
+        jdbc.sql("update users set telegram_chat_id = ?, preferred_language = 'en' where id = ?")
+                .param(chat + 3).param(teacherUser).update();
+        assertThat(ask(chat + 3, "/attendance")).containsExactly("This question is for parents. Please use the school app.");
     }
 }

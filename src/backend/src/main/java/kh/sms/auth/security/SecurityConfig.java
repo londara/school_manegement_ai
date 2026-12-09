@@ -88,10 +88,14 @@ public class SecurityConfig {
                 .addFilterBefore(csrf, BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/**", "/error").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
+                                "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm")
+                        .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         // mock Bot API: exists only with app.telegram.mock.enabled (local, CI), else 404 (ADR-010)
                         .requestMatchers("/mock-telegram/**").permitAll()
+                        // Telegram webhook: authenticated by its secret header in the controller (API-COM-08)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/integrations/telegram/webhook/*").permitAll()
                         // API documentation: only answers when springdoc is switched on (local / dev), else 404
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html",
                                 "/swagger-ui/**").permitAll()

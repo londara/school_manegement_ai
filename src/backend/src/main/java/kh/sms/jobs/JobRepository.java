@@ -108,11 +108,30 @@ public class JobRepository {
      */
     // req: FR-OPS-002, ADR-007 #1
     public long insert(String type, Long schoolId, Long requestedBy, String payload, int maxAttempts) {
+        return insert(type, schoolId, requestedBy, payload, maxAttempts, null);
+    }
+
+    /**
+     * 작업을 나중에 실행하도록 큐에 넣는다 (호출자 트랜잭션 안).
+     * Queues a job that must not start before {@code runAfter}, inside the caller's transaction.
+     *
+     * @param type        job type
+     * @param schoolId    school or {@code null}
+     * @param requestedBy requester or {@code null} (a system job: the caller needs system scope)
+     * @param payload     input JSON
+     * @param maxAttempts allowed attempts
+     * @param runAfter    earliest start, or {@code null} for now
+     * @return the job ID
+     */
+    // req: FR-OPS-002, ADR-007 #1, ADR-010 (absence alert delay, webhook updates)
+    public long insert(String type, Long schoolId, Long requestedBy, String payload, int maxAttempts, Instant runAfter) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        Timestamp now = now();
         jdbc.sql("""
                 insert into jobs (job_type, school_id, requested_by, payload, max_attempts, run_after, created_at)
                 values (?, ?, ?, ?, ?, ?, ?)""")
-                .params(type, schoolId, requestedBy, payload, maxAttempts, now(), now())
+                .params(type, schoolId, requestedBy, payload, maxAttempts,
+                        runAfter == null ? now : Timestamp.from(runAfter), now)
                 .update(keys, "id");
         return keys.getKeyAs(Long.class);
     }

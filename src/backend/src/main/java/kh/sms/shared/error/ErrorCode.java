@@ -117,7 +117,11 @@ public enum ErrorCode {
     IMPORT_ROW_ERRORS(HttpStatus.UNPROCESSABLE_CONTENT),
     /** Only stored in a job's status, never sent as an HTTP error. */
     JOB_FAILED(HttpStatus.INTERNAL_SERVER_ERROR),
-    FILE_LINK_EXPIRED(HttpStatus.GONE);
+    FILE_LINK_EXPIRED(HttpStatus.GONE),
+
+    // A.13 Telegram (Sprint 6)
+    TELEGRAM_ALREADY_LINKED(HttpStatus.CONFLICT),
+    TELEGRAM_NOT_LINKED(HttpStatus.CONFLICT);
 
     private final HttpStatus status;
 

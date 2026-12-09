@@ -10,6 +10,10 @@ import java.time.Duration;
 import java.util.Map;
 import kh.sms.auth.application.AccountService;
 import kh.sms.auth.application.LoginService;
+import kh.sms.auth.application.PasswordResetService;
+import kh.sms.shared.i18n.KhmerDigits;
+import kh.sms.shared.i18n.MessageResolver;
+import org.springframework.context.i18n.LocaleContextHolder;
 import kh.sms.auth.application.SessionService;
 import kh.sms.auth.domain.Account;
 import kh.sms.auth.security.SessionCookies;
@@ -42,6 +46,9 @@ public class AuthController {
     static final int LOGIN_PER_USERNAME = 5;
     static final int LOGIN_PER_IP = 20;
     private static final Duration MINUTE = Duration.ofMinutes(1);
+    static final int RESET_PER_USERNAME = 3;
+    static final int RESET_PER_IP = 10;
+    private static final Duration QUARTER = Duration.ofMinutes(15);
 
     /**
      * 로그인 요청.
@@ -65,6 +72,36 @@ public class AuthController {
     }
 
     /**
+     * 비밀번호 재설정 요청 (코드 받기).
+     * Password-reset request: asks for a code on Telegram.
+     *
+     * @param username username
+     */
+    public record ResetRequest(@NotBlank @Size(max = 100) String username) {
+    }
+
+    /**
+     * 비밀번호 재설정 확인.
+     * Password-reset confirmation.
+     *
+     * @param username    username
+     * @param code        6-digit code from Telegram (Khmer digits accepted)
+     * @param newPassword new password
+     */
+    public record ResetConfirm(@NotBlank @Size(max = 100) String username, @NotBlank @Size(max = 20) String code,
+            @NotBlank @Size(max = 200) String newPassword) {
+    }
+
+    /**
+     * 재설정 요청 응답 (계정이 있든 없든 같다).
+     * Answer to a reset request; the same whether or not the account exists.
+     *
+     * @param message "If this account exists and has Telegram linked, a code has been sent"
+     */
+    public record ResetAccepted(String message) {
+    }
+
+    /**
      * CSRF 토큰 응답.
      * CSRF token response.
      *
@@ -81,6 +118,8 @@ public class AuthController {
     private final TokenService tokens;
     private final RoleCatalogService catalog;
     private final RateLimiter limiter;
+    private final PasswordResetService resets;
+    private final MessageResolver messages;
 
     /**
      * 생성자.
@@ -93,9 +132,14 @@ public class AuthController {
      * @param tokens   token service
      * @param catalog  role catalog
      * @param limiter  rate limiter
+     * @param resets   password reset by Telegram
+     * @param messages message texts
      */
     public AuthController(LoginService login, SessionService sessions, AccountService accounts,
-            SessionCookies cookies, TokenService tokens, RoleCatalogService catalog, RateLimiter limiter) {
+            SessionCookies cookies, TokenService tokens, RoleCatalogService catalog, RateLimiter limiter,
+            PasswordResetService resets, MessageResolver messages) {
+        this.resets = resets;
+        this.messages = messages;
         this.login = login;
         this.sessions = sessions;
         this.accounts = accounts;
@@ -215,6 +259,43 @@ public class AuthController {
                 me.sessionFamily());
         cookies.setAccess(response, tokens.issue(updated, me.sessionFamily()));
         return noStore(MeResponse.of(updated, catalog.load()));
+    }
+
+    /**
+     * 비밀번호 재설정 코드 요청 (텔레그램, SMS 없음). 항상 202.
+     * Asks for a password-reset code by Telegram. Always {@code 202} with the same text (no account enumeration).
+     *
+     * @param body    username
+     * @param request request (client address for the rate limit)
+     * @return 202
+     */
+    // req: FR-AUTH-006, BR-058, API-AUTH-06, NFR-SEC-RATE
+    @PostMapping("/password-reset/request")
+    public ResponseEntity<ResetAccepted> requestReset(@Valid @RequestBody ResetRequest body,
+            HttpServletRequest request) {
+        limiter.enforce("pwreset:ip:" + request.getRemoteAddr(), RESET_PER_IP, QUARTER);
+        limiter.enforce("pwreset:user:" + body.username().strip().toLowerCase(java.util.Locale.ROOT),
+                RESET_PER_USERNAME, QUARTER);
+        resets.request(body.username());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                .body(new ResetAccepted(messages.resolve("auth.passwordReset.sent", Map.of(),
+                        LocaleContextHolder.getLocale())));
+    }
+
+    /**
+     * 코드 + 새 비밀번호로 재설정. 모든 기기 로그아웃.
+     * Resets the password with the Telegram code; every device is logged out.
+     *
+     * @param body    username, code, new password
+     * @param request request (client address for the rate limit)
+     * @return 204
+     */
+    // req: FR-AUTH-006, API-AUTH-07, NFR-SEC-RATE
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<Void> confirmReset(@Valid @RequestBody ResetConfirm body, HttpServletRequest request) {
+        limiter.enforce("pwreset:confirm:ip:" + request.getRemoteAddr(), RESET_PER_IP, QUARTER);
+        resets.confirm(body.username(), KhmerDigits.toWestern(body.code()), body.newPassword());
+        return ResponseEntity.noContent().build();
     }
 
     static <T> ResponseEntity<T> noStore(T body) {

@@ -37,6 +37,25 @@ public final class SystemScope {
     }
 
     /**
+     * 시스템 범위를 잠시 끄고 실행한다 (작업이 사용자 권한으로 읽을 때).
+     * Runs the action without system scope, e.g. a job reading data as one user (their RLS applies).
+     *
+     * @param action work to run
+     * @param <T>    result type
+     * @return the result
+     */
+    // req: ADR-007, FR-PAR-004 (the bot reads as the linked parent)
+    public static <T> T without(Supplier<T> action) {
+        boolean previous = ACTIVE.get();
+        ACTIVE.set(Boolean.FALSE);
+        try {
+            return action.get();
+        } finally {
+            ACTIVE.set(previous);
+        }
+    }
+
+    /**
      * 현재 시스템 범위인지.
      * Tells whether system scope is active on this thread.
      *

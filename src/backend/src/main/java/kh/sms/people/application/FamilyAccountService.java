@@ -7,6 +7,7 @@ import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.auth.application.TemporaryPasswords;
 import kh.sms.auth.infrastructure.AccountRepository;
+import kh.sms.communication.application.TelegramLinkService;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.security.AccessGuard;
@@ -44,6 +45,7 @@ public class FamilyAccountService {
     private final AccountRepository accounts;
     private final PasswordEncoder passwords;
     private final AuditService audit;
+    private final TelegramLinkService links;
 
     /**
      * 생성자.
@@ -56,9 +58,10 @@ public class FamilyAccountService {
      * @param accounts  users
      * @param passwords password hashing
      * @param audit     audit log
+     * @param links     Telegram link codes
      */
     public FamilyAccountService(JdbcClient jdbc, AccessGuard guard, GuardianService guardians, StudentService students,
-            AccountRepository accounts, PasswordEncoder passwords, AuditService audit) {
+            AccountRepository accounts, PasswordEncoder passwords, AuditService audit, TelegramLinkService links) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.guardians = guardians;
@@ -66,6 +69,7 @@ public class FamilyAccountService {
         this.accounts = accounts;
         this.passwords = passwords;
         this.audit = audit;
+        this.links = links;
     }
 
     /**
@@ -87,14 +91,7 @@ public class FamilyAccountService {
         if (g[2] != null) {
             throw new ApiException(ErrorCode.ACCOUNT_EXISTS);
         }
-        // S5-T13 (security review F1): the login opens every linked child's data, so the caller must manage the
-        // students of every school those children attend — a clerk of school A cannot take over a parent whose
-        // other child is at school B (404 as for anything outside the scope)
-        for (long school : jdbc.sql("""
-                        select distinct s.school_id from student_guardians sg join students s on s.id = sg.student_id
-                        where sg.guardian_id = ?""").param(guardianId).query(Long.class).list()) {
-            guard.requireSchool(StudentService.STUDENT_EDIT, school);
-        }
+        requireAllChildrensSchools(guardianId);
         String name = username == null || username.isBlank() ? "p" + guardianId : username.strip();
         Created user = newUser(name, (String) g[0], (String) g[1], "PARENT");
         // only if still without a login: two staff at once cannot leave a second working account (review M3)
@@ -144,6 +141,41 @@ public class FamilyAccountService {
         }
         record(user.userId(), name, "STUDENT", "studentId", studentId, school);
         return new NewLogin(String.valueOf(user.userId()), name, user.temporaryPassword());
+    }
+
+    /**
+     * 보호자 로그인의 텔레그램 연결 코드 (학교가 보여 주거나 인쇄).
+     * Makes a Telegram link code for a guardian's login, for the school to show or print next to the temporary
+     * password (PM 2026-12-09). Same rule as making the login: the caller manages the students of every school
+     * the guardian's children attend. Audited (who gave a code to whom).
+     *
+     * @param guardianId guardian
+     * @return the code (shown once)
+     */
+    // req: FR-PAR-001, UC-006 step 1, S6-T04
+    @Transactional
+    public TelegramLinkService.LinkCode guardianLinkCode(long guardianId) {
+        guardians.requireGuardianVisible(guardianId);
+        Long[] g = jdbc.sql("select user_id, registered_school_id from guardians where id = ?").param(guardianId)
+                .query((rs, n) -> new Long[] {(Long) rs.getObject(1, Long.class), rs.getLong(2)}).single();
+        if (g[0] == null) {
+            throw new ApiException(ErrorCode.NOT_FOUND);   // no login yet: make the login first
+        }
+        requireAllChildrensSchools(guardianId);
+        TelegramLinkService.LinkCode code = links.issue(g[0]);
+        audit.record(AuditEntry.of("TELEGRAM_LINK_CODE", "users", g[0], g[1], null, Map.of("guardianId", guardianId)));
+        return code;
+    }
+
+    // S5-T13 (security review F1): the login opens every linked child's data, so the caller must manage the
+    // students of every school those children attend — a clerk of school A cannot take over a parent whose
+    // other child is at school B (404 as for anything outside the scope)
+    private void requireAllChildrensSchools(long guardianId) {
+        for (long school : jdbc.sql("""
+                        select distinct s.school_id from student_guardians sg join students s on s.id = sg.student_id
+                        where sg.guardian_id = ?""").param(guardianId).query(Long.class).list()) {
+            guard.requireSchool(StudentService.STUDENT_EDIT, school);
+        }
     }
 
     private record Created(long userId, String temporaryPassword) {

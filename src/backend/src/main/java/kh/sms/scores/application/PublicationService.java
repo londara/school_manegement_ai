@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.communication.application.ResultsReadyJob;
 import kh.sms.scores.application.ResultService.ClassInfo;
 import kh.sms.scores.application.ResultService.PeriodInfo;
 import kh.sms.scores.application.ResultService.ResultType;
@@ -65,6 +66,7 @@ public class PublicationService {
     private final AccessGuard guard;
     private final ResultService results;
     private final AuditService audit;
+    private final ResultsReadyJob ready;
 
     /**
      * 생성자.
@@ -74,8 +76,11 @@ public class PublicationService {
      * @param guard   access guard
      * @param results result service (class, periods, locks)
      * @param audit   audit log
+     * @param ready   "results ready" messages (queued)
      */
-    public PublicationService(JdbcClient jdbc, AccessGuard guard, ResultService results, AuditService audit) {
+    public PublicationService(JdbcClient jdbc, AccessGuard guard, ResultService results, AuditService audit,
+            ResultsReadyJob ready) {
+        this.ready = ready;
         this.jdbc = jdbc;
         this.guard = guard;
         this.results = results;
@@ -168,6 +173,8 @@ public class PublicationService {
         after.put("students", done.students());
         audit.record(AuditEntry.of(before == null ? "INSERT" : "UPDATE", "result_publications", id, cls.schoolId(),
                 before, after));
+        // FR-PAR-005: families hear about it from a job (in-app + Telegram); a republish says "corrected"
+        ready.schedule(cls.schoolId(), id, done.publishCount());
         return done;
     }
 

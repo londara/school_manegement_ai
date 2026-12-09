@@ -38,3 +38,40 @@
 | Backend `mvnw verify` (H2; PostgreSQL and real-Redis tests skipped on this PC, run in CI) | **267 tests, 0 failures, 24 skipped**; coverage gates met |
 | Testdata `node --test` | 27 pass |
 | Migration rules (`check-migrations.sh`) | pass |
+| Part A CI (commit 7b1994c) | all 6 jobs green (backend incl. PostgreSQL RLS tests, migrations, testdata, frontend, e2e, helm) |
+
+## Part B — Telegram link, password reset, alerts, results ready, announcements (2026-12-09)
+
+| Task | Status | Evidence |
+|---|---|---|
+| S6-T04 Link Telegram + webhook | ✅ Done | `TelegramLinkService`: 6-digit code (SHA-256 only, 10 min, single use, a new code replaces the old one; 10 codes / hour per user); the bot finds a code by its hash, wrong tries limited per chat (5 / 15 min); one chat per user and one user per chat; unlink (API-COM-07). Code from the profile (API-COM-06) **and** from the school for a parent login (`POST /guardians/{id}/telegram-link-code`, guardian must be visible; 404 without a login). Webhook (API-COM-08): secret header compared in constant time, private text messages only, replays dropped by `update_id` (24 h), work queued as a `TELEGRAM_UPDATE` job; Khmer digits accepted; answers in Khmer unless the user chose English. All audited. `TelegramLinkIntegrationTest` (7) |
+| S6-T05 Password reset by Telegram | ✅ Done | API-AUTH-06/07 (public, CSRF): the request **only queues a job** — the same path, answer and time for every username (known, unknown, without Telegram); the job makes the code only for an active account with Telegram and queues it at priority 0; the job result is the same either way. Confirm: code + new password (password rules), 5 wrong tries (conditional counter), 10 min, single use (conditional write), then **every session ends** and the account is unlocked; Argon2 outside any transaction. Rate limits: 3 requests / 15 min per username, 10 per address; at most 3 codes / hour reach one account. Audited (`PASSWORD_RESET_CODE`, `PASSWORD_RESET`). `PasswordResetIntegrationTest` (7) |
+| S6-T06 Absence alerts | ✅ Done | Saving today's sheet with an absence inserts one `ABSENCE_ALERT` job with `run_after` = save + `absence_alert_delay_minutes` (30). The job reads the sheet **as it is then** (a correction counts), sends to each absent child's guardians with Telegram in their language (Khmer digits), one per child, guardian and day (dedupe key); a later save sends nothing twice; old dates and a job that runs after midnight send nothing. Saving never touches Telegram. `AbsenceAlertIntegrationTest` (5) |
+| S6-T07 Results ready + bot questions | ✅ Done | Publishing queues `RESULTS_READY`: in-app for every guardian with a login (and upper-secondary students), Telegram with the report book link for those linked; a republish says **"corrected"**; a stale or withdrawn publication sends nothing. Bot `/attendance` and `/results`: the chat must be linked; the data is read **as the linked parent** (`RunAs`: their permission checks and RLS, the cached family summary) so another family's child or an unpublished result can never be answered; one answer per child; teachers get "for parents". Tests in `ResultApiIntegrationTest` (2 new) |
+| S6-T08 Announcements + in-app notifications | ✅ Done | API-COM-01..05. Target class / school / district / province / country, audience ALL / STAFF / PARENTS / STUDENTS. Write only inside the scope (school or class outside → 404 as everywhere; district, province or country outside → 403); author or in-scope manager edits (version check) and removes; audited. "For me": staff by their schools / district / province, parents by their children's schools and classes, students by their own. "Also on Telegram" → one set-based fan-out job at priority 3. Bell: list (keyset), unread counts (notifications + announcements since last look, capped at 99), mark read by IDs (only own) or all. Parent summary shows the 3 latest. `AnnouncementIntegrationTest` (5) |
+
+### Found while building Part B
+
+| Finding | Fix |
+|---|---|
+| The results-ready job first queried `student_results.student_id`; that table is keyed by enrollment | Joined through `enrollments`; caught by the new test |
+| Tests sharing one database: messages left `PENDING` by earlier tests used up the bot's 25 / s and reached the fake Telegram, so counts were off in the full run only | Telegram tests start by cancelling pending messages and count only their own chat |
+| A missing `boolean` field in a JSON body is rejected by Jackson 3 (400) | Optional flags are `Boolean` in request records |
+| A text block after `" and"` lost its leading space (`nulland`) | Space added; covered by the test of the managed list |
+| API group numbers collided (Telegram used 14 like Attendance) | Telegram 18, Announcements 19, Notifications 20 |
+
+### Decisions taken while building (for PM review)
+
+| Topic | Decision | Why |
+|---|---|---|
+| Absence alert statuses | Both absent with and without permission alert; late does not | "Parents of absent students" (FR-ATT-007); the text names the kind |
+| Absence alert after midnight | A job that runs on a later day sends nothing | "The same day" (BR-027); avoids a stale alert after an outage |
+| Bot reads as the parent | `RunAs` turns system scope off and uses the parent's own roles | The strongest guard against answering another family; reuses the API's checks |
+| Announcement outside scope | School / class → 404 (project rule: no hint it exists); area → 403 | Consistent with every other endpoint |
+| Two tests depended on machine speed: with a 1 ms per-chat gap, whether a second message to the same chat waits a round is a race (`TelegramSenderIntegrationTest` ordering, reset rate-limit count) | The tests check the order and run the sender a few rounds instead of assuming the timing |
+
+### Part B results
+
+| Check | Result |
+|---|---|
+| Backend `mvnw verify` (H2; PostgreSQL and real-Redis tests skipped on this PC, run in CI) | **293 tests, 0 failures, 24 skipped**; coverage gates met |

@@ -9,6 +9,7 @@ import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import kh.sms.communication.application.AnnouncementService;
 import kh.sms.scores.application.ReportBookService;
 import kh.sms.scores.application.ReportBookService.ReportBook;
 import kh.sms.scores.application.ReportBookService.ResultSummary;
@@ -116,7 +117,7 @@ public class FamilyService {
      * @param month         this month (yyyy-MM)
      * @param absences      this month's absences
      * @param latestResult  latest published result or {@code null}
-     * @param announcements school announcements (Sprint 6: empty for now)
+     * @param announcements the latest announcements of the child's school and class (id, title, body, createdAt)
      */
     public record Summary(Child child, String month, Counts absences, Latest latestResult,
             List<Map<String, Object>> announcements) {
@@ -159,6 +160,9 @@ public class FamilyService {
     private final FastStore store;
     private final JsonMapper json;
     private final Clock clock;
+    private final AnnouncementService announcements;
+    /** Announcements on the parent home (API-PAR-02). */
+    static final int SUMMARY_ANNOUNCEMENTS = 3;
 
     /**
      * 생성자.
@@ -169,8 +173,11 @@ public class FamilyService {
      * @param store Redis (summary)
      * @param json  JSON (cache entries)
      * @param clock clock (this month in school time)
+     * @param announcements announcements of the child's school and class (summary)
      */
-    public FamilyService(JdbcClient jdbc, ReportBookService books, FastStore store, JsonMapper json, Clock clock) {
+    public FamilyService(JdbcClient jdbc, ReportBookService books, FastStore store, JsonMapper json, Clock clock,
+            AnnouncementService announcements) {
+        this.announcements = announcements;
         this.jdbc = jdbc;
         this.books = books;
         this.store = store;
@@ -230,7 +237,14 @@ public class FamilyService {
         Counts absences = counts(days(studentId, month.atDay(1), today));
         Latest latest = child.placement() == null ? null : latest(studentId,
                 Long.parseLong(child.placement().academicYearId()));
-        Summary summary = new Summary(child, month.toString(), absences, latest, List.of());
+        // S6-T08: the latest announcements of the child's school and class (and its district, province, country)
+        List<Map<String, Object>> news = child.placement() == null ? List.of()
+                : announcements.forChild(Long.parseLong(child.placement().schoolId()),
+                        Long.parseLong(child.placement().classId()), SUMMARY_ANNOUNCEMENTS).stream()
+                        .map(a -> Map.<String, Object>of("id", a.id(), "title", a.title(), "body", a.body(),
+                                "createdAt", a.createdAt()))
+                        .toList();
+        Summary summary = new Summary(child, month.toString(), absences, latest, news);
         store.put(key, json.writeValueAsString(summary), SUMMARY_TTL);
         return summary;
     }

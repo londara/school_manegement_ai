@@ -197,6 +197,21 @@ public class StudentController {
     }
 
     /**
+     * 보호자 로그인의 텔레그램 연결 코드.
+     * A Telegram link code for the guardian's login, shown or printed by the school (10 minutes, single use).
+     *
+     * @param guardianId guardian (must already have a login)
+     * @return 201 with the code (never cached)
+     */
+    // req: FR-PAR-001, UC-006 step 1, S6-T04
+    @PostMapping("/guardians/{guardianId}/telegram-link-code")
+    public ResponseEntity<kh.sms.communication.application.TelegramLinkService.LinkCode> guardianTelegramCode(
+            @PathVariable long guardianId) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(accounts.guardianLinkCode(guardianId));
+    }
+
+    /**
      * 학생 로그인 만들기 (10–12학년).
      * Creates a login for an upper-secondary student (grades 10–12, AMB-004).
      *

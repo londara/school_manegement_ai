@@ -17,6 +17,7 @@ import kh.sms.academic.application.SchoolDaysService;
 import kh.sms.academic.application.SchoolDaysService.SchoolCalendar;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.communication.application.AbsenceAlertJob;
 import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
@@ -215,6 +216,7 @@ public class AttendanceService {
     private final AuditService audit;
     private final SchoolDaysService schoolDays;
     private final Clock clock;
+    private final AbsenceAlertJob alerts;
 
     /**
      * 생성자.
@@ -225,9 +227,11 @@ public class AttendanceService {
      * @param audit      audit log
      * @param schoolDays school days (cached)
      * @param clock      clock (dates in Cambodia time)
+     * @param alerts     absence alerts to guardians (queued, sent later)
      */
     public AttendanceService(JdbcClient jdbc, AccessGuard guard, AuditService audit, SchoolDaysService schoolDays,
-            Clock clock) {
+            Clock clock, AbsenceAlertJob alerts) {
+        this.alerts = alerts;
         this.jdbc = jdbc;
         this.guard = guard;
         this.audit = audit;
@@ -339,6 +343,9 @@ public class AttendanceService {
                     .param(m.status()).param(blankToNull(m.note()))
                     .update();
         }
+        // FR-ATT-007: the alert job runs 30 minutes later and reads the sheet as it is then (only a job row here)
+        alerts.schedule(cls.schoolId(), cls.yearId(), sessionId, date,
+                byEnrollment.values().stream().anyMatch(m -> m.status().startsWith("ABSENT")));
         if (existing != null) {
             Map<Long, String> after = recordSummary(cls.yearId(), sessionId);
             if (!after.equals(before)) {
