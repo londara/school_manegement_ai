@@ -22,9 +22,11 @@ const SESSIONS: SessionItem[] = [
 ];
 
 type Routes = Parameters<typeof routeFetch>[0];
+const TELEGRAM: Routes[number] = ["GET", "/api/v1/me/telegram", () => json(200, { linked: false, linkedAt: null, botUsername: "sms_school_bot" })];
 const routes = (extra: Routes = [], sessions: () => Response = () => json(200, SESSIONS)) => routeFetch([
   ["GET", "/api/v1/me", () => json(200, ME)],
   ["GET", "/api/v1/me/sessions", sessions],
+  TELEGRAM,
   ...extra,
 ]);
 const calls = (fetch: ReturnType<typeof routeFetch>, method: string) => fetch.mock.calls.filter(([, i]) => i?.method === method);
@@ -105,6 +107,7 @@ describe("My profile page", () => {
     const fetch = routeFetch([
       ["GET", "/api/v1/me", () => json(200, ME)],
       ["GET", "/api/v1/me/sessions", () => json(200, sessions)],
+      TELEGRAM,
       ["DELETE", "/api/v1/me/sessions/s2", () => { sessions = [SESSIONS[0]]; return json(204, null); }],
     ]);
     renderWithProviders(<MePage />);

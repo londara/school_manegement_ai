@@ -5,25 +5,24 @@ import { json, renderWithProviders, routeFetch } from "@/test/render";
 import { meWith } from "../../fixtures";
 import SoonPage from "./page";
 
-let feature = "announcements";
+let feature = "reports";
 vi.mock("next/navigation", () => ({ useParams: () => ({ feature }) }));
 
 describe("Coming-soon page", () => {
   beforeEach(() => {
-    feature = "announcements";
+    feature = "reports";
   });
 
   it("names the menu item and the sprint it arrives in", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, meWith([]))]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["REPORT_VIEW_SCHOOL"]))]]);
     renderWithProviders(<SoonPage />);
-    expect(await screen.findByText("Announcements")).toBeInTheDocument();
+    expect(await screen.findByText("Reports")).toBeInTheDocument();
     expect(screen.getByText("This screen is coming")).toBeInTheDocument();
-    expect(screen.getByText("It is planned for Sprint 6. The menu already shows where it will be.")).toBeInTheDocument();
+    expect(screen.getByText("It is planned for Sprint 7. The menu already shows where it will be.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   });
 
   it("shows only the general text for a feature not in the user's menu", async () => {
-    feature = "reports";
     routeFetch([["GET", "/api/v1/me", () => json(200, meWith([]))]]);
     renderWithProviders(<SoonPage />);
     expect(screen.getByText("This screen is coming")).toBeInTheDocument();
@@ -33,8 +32,8 @@ describe("Coming-soon page", () => {
   });
 
   it("shows the sprint with Khmer digits in Khmer", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, meWith([]))]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["REPORT_VIEW_SCHOOL"]))]]);
     renderWithProviders(<SoonPage />, "km");
-    expect(await screen.findByText(/ដំណាក់កាល ៦/)).toBeInTheDocument();
+    expect(await screen.findByText(/ដំណាក់កាល ៧/)).toBeInTheDocument();
   });
 });

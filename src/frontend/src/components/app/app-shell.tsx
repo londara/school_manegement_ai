@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { MenuIcon } from "@/components/app/menu-icon";
+import { NotificationBell } from "@/components/communication/notification-bell";
 import { LanguageSwitch, ThemeSwitch } from "@/components/app/switches";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -221,6 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="bg-background/80 sticky top-0 z-10 flex h-14 shrink-0 print:hidden items-center gap-2 border-b px-4 backdrop-blur">
           <SidebarTrigger className="-ml-1" aria-label={tn("openMenu")} />
           <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
             <LanguageSwitch onChange={saveLanguage} />
             <ThemeSwitch />
           </div>

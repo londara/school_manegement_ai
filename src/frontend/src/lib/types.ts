@@ -639,12 +639,14 @@ export type LatestResult = {
   passing: boolean | null;
   publishedAt: string;
 };
+/** An announcement as shown on the parent home (API-PAR-02). */
+export type AnnouncementBrief = { id: string; title: string; body: string; createdAt: string };
 export type FamilySummary = {
   child: FamilyChild;
   month: string;
   absences: AbsenceCounts;
   latestResult: LatestResult | null;
-  announcements: unknown[];
+  announcements: AnnouncementBrief[];
 };
 export type AttendanceDay = { date: string; status: "LATE" | "ABSENT_PERMISSION" | "ABSENT_NO_PERMISSION"; note: string | null };
 export type AttendanceMonth = { month: string; days: AttendanceDay[]; totals: AbsenceCounts };
@@ -669,3 +671,38 @@ export type ResultSummary = {
   publishedAt: string | null;
 };
 export type StudentHome = { summary: FamilySummary; results: ResultSummary[] };
+
+// ---- Telegram, announcements and notifications (API-COM-01..07, API-AUTH-06/07; Sprint 6) ----
+
+export type Audience = "ALL" | "STAFF" | "PARENTS" | "STUDENTS";
+export type Announcement = {
+  id: string;
+  schoolId: string | null;
+  classId: string | null;
+  className: string | null;
+  districtId: string | null;
+  provinceId: string | null;
+  audience: Audience;
+  title: string;
+  body: string;
+  sendTelegram: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string | null;
+  version: number;
+};
+export type NotificationItem = {
+  id: string;
+  kind: string;
+  message: string;
+  relatedType: string | null;
+  relatedId: string | null;
+  createdAt: string;
+  read: boolean;
+};
+export type NotificationPage = { items: NotificationItem[]; unread: number; announcements: number };
+/** A Telegram link code: shown once, valid 10 minutes. */
+export type LinkCode = { code: string; expiresAt: string; botUsername: string | null; link: string | null };
+export type LinkStatus = { linked: boolean; linkedAt: string | null; botUsername: string | null };
+/** A login made by the school (API-STU-10); the temporary password is shown once. */
+export type NewLogin = { userId: string; username: string; temporaryPassword: string };

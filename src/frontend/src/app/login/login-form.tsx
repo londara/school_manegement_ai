@@ -1,10 +1,11 @@
-// req: FR-AUTH-001, FR-AUTH-002 (lockout message from server), FR-AUTH-003 (first-login change), API-AUTH-01
+// req: FR-AUTH-001, S6-T10 (link to reset by Telegram), FR-AUTH-002 (lockout message from server), FR-AUTH-003 (first-login change), API-AUTH-01
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -79,7 +80,9 @@ export function LoginForm() {
           {login.isPending && <LoaderCircle className="animate-spin" />}
           {login.isPending ? t("loggingIn") : t("login")}
         </Button>
-        <p className="text-muted-foreground text-center text-xs">{t("forgot")}</p>
+        <Link href="/forgot-password" className="text-primary text-center text-sm underline-offset-4 hover:underline">
+          {tc("communication.reset.forgot")}
+        </Link>
       </FieldGroup>
     </form>
   );

@@ -2,22 +2,26 @@
 // digits) — one child (or the student themself): class, this month's absences and late days, the latest published
 // result, attendance by month, and the list of published report books. Simple words; families only ever see
 // published results.
+// S6-T10: the school's latest news (announcements) and a school-year switch for the report books (RA-5-05).
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, School } from "lucide-react";
+import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, Megaphone, School } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppLocale } from "@/hooks/use-me";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { formatDate, formatNumber, type Locale } from "@/lib/khmer";
-import type { AbsenceCounts, AttendanceMonth, FamilySummary, LatestResult, ResultSummary } from "@/lib/types";
+import type {
+  AbsenceCounts, AcademicYear, AnnouncementBrief, AttendanceMonth, FamilySummary, LatestResult, ResultSummary,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Translate = ReturnType<typeof useTranslations>;
@@ -89,8 +93,9 @@ export function ChildHome({ studentId }: { studentId: string }) {
       </section>
 
       <LatestCard latest={s.latestResult} studentId={studentId} yearId={placement?.academicYearId} />
+      <NewsCard items={s.announcements ?? []} />
       <MonthCard studentId={studentId} />
-      {placement && <ReportBookList studentId={studentId} yearId={placement.academicYearId} />}
+      {placement && <ReportBookList studentId={studentId} currentYearId={placement.academicYearId} />}
     </div>
   );
 }
@@ -223,10 +228,55 @@ function MonthCard({ studentId }: { studentId: string }) {
   );
 }
 
-/** Published report books of the year, newest kinds last (tests, semesters, the year). */
-function ReportBookList({ studentId, yearId }: { studentId: string; yearId: string }) {
+/** The school's three latest announcements for this child (class, school, offices), with a link to all. */
+function NewsCard({ items }: { items: AnnouncementBrief[] }) {
   const t = useTranslations();
   const locale = useAppLocale();
+  return (
+    <Card className="gap-3 p-4" data-testid="school-news">
+      <div className="flex items-center gap-2">
+        <Megaphone className="text-muted-foreground size-5" aria-hidden />
+        <h2 className="flex-1 font-medium">{t("communication.family.news")}</h2>
+        {items.length > 0 && (
+          <Link href="/announcements" className="text-primary text-sm underline-offset-4 hover:underline">
+            {t("communication.bell.allAnnouncements")}
+          </Link>
+        )}
+      </div>
+      {items.length === 0
+        ? <p className="text-muted-foreground text-sm">{t("communication.family.noNews")}</p>
+        : (
+          <ul className="divide-y">
+            {items.map((a) => (
+              <li key={a.id} className="space-y-0.5 py-2">
+                <div className="font-medium break-words">{a.title}</div>
+                <p className="text-muted-foreground line-clamp-3 text-sm whitespace-pre-line break-words">{a.body}</p>
+                <div className="text-muted-foreground text-xs">{formatDate(a.createdAt, locale)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+    </Card>
+  );
+}
+
+/**
+ * Published report books of one school year, newest kinds last (tests, semesters, the year). The year starts at the
+ * child's current year; earlier years can be chosen (years that have not started yet are not offered).
+ */
+function ReportBookList({ studentId, currentYearId }: { studentId: string; currentYearId: string }) {
+  const t = useTranslations();
+  const locale = useAppLocale();
+  const [yearId, setYearId] = useState(currentYearId);
+  const years = useQuery({
+    queryKey: ["academic-years"],
+    queryFn: () => api<{ items: AcademicYear[] }>("/api/v1/academic-years"),
+    staleTime: 10 * 60_000,
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const choices = (years.data?.items ?? [])
+    .filter((y) => y.startDate <= today || y.id === currentYearId)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
   const results = useQuery({
     queryKey: ["family-results", studentId, yearId],
     queryFn: () => api<ResultSummary[]>(`/api/v1/me/children/${studentId}/results`, { query: { academicYearId: yearId } }),
@@ -234,7 +284,19 @@ function ReportBookList({ studentId, yearId }: { studentId: string; yearId: stri
   });
   return (
     <section className="space-y-2" aria-labelledby="report-books">
-      <h2 id="report-books" className="text-muted-foreground text-sm font-medium">{t("family.reportBooks")}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="report-books" className="text-muted-foreground text-sm font-medium">{t("family.reportBooks")}</h2>
+        {choices.length > 1 && (
+          <Select value={yearId} onValueChange={setYearId}>
+            <SelectTrigger className="h-10 w-auto min-w-36" aria-label={t("communication.family.year")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((y) => <SelectItem key={y.id} value={y.id}>{formatNumber(y.name, locale)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
       {results.isPending && <Skeleton className="h-16 w-full rounded-xl" />}
       {results.isError && <p className="text-destructive text-sm">{errorText(results.error, t)}</p>}
       {results.data && results.data.length === 0 && (

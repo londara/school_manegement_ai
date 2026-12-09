@@ -27,7 +27,11 @@ const has = (me: Me, any?: string[], roles?: string[], all?: string[]) =>
 const GROUPS: { key: string; rules: Rule[] }[] = [
   {
     key: "main",
-    rules: [{ item: { key: "home", href: "/", icon: "home" } }],
+    rules: [
+      { item: { key: "home", href: "/", icon: "home" } },
+      // S6-T09: everyone reads the announcements meant for them; ANNOUNCEMENT_MANAGE also writes
+      { item: { key: "announcements", href: "/announcements", icon: "megaphone" } },
+    ],
   },
   {
     // Teacher menu first and short: phone-first (Proposal §5.1)
@@ -67,9 +71,7 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
       { item: { key: "schools", href: "/schools", icon: "school" },
         any: ["SCHOOL_MANAGE", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
       { item: { key: "reports", href: "/soon/reports", icon: "chart", sprint: 7 },
-        any: ["REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
-      { item: { key: "announcements", href: "/soon/announcements", icon: "megaphone", sprint: 6 } },
-    ],
+        any: ["REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },    ],
   },
   {
     key: "admin",

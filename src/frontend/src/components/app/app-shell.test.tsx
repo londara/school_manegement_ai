@@ -13,9 +13,13 @@ vi.mock("next/navigation", () => ({
 
 const ME = {
   id: "1", username: "director1", displayName: "Sok Dara", phone: null, email: null, preferredLanguage: "en",
-  mustChangePassword: false, permissions: ["USER_MANAGE", "STUDENT_EDIT"],
+  mustChangePassword: false, permissions: ["USER_MANAGE", "STUDENT_EDIT", "REPORT_VIEW_SCHOOL"],
   roles: [{ code: "DIRECTOR", nameKh: "នាយក", nameEn: "Director", scopeType: "SCHOOL", scopeId: "3" }],
 };
+
+// the bell in the top bar asks for my notifications (S6-T09)
+const BELL: Parameters<typeof routeFetch>[0][number] =
+  ["GET", "/api/v1/me/notifications", () => json(200, { items: [], unread: 0, announcements: 0 })];
 
 describe("AppShell", () => {
   beforeEach(() => {
@@ -24,32 +28,32 @@ describe("AppShell", () => {
   });
 
   it("shows the menu the user's permissions allow, with the current page active", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, ME)]]);
+    routeFetch([BELL, ["GET", "/api/v1/me", () => json(200, ME)]]);
     renderWithProviders(<AppShell><p>page body</p></AppShell>);
     expect(await screen.findByText("page body")).toBeInTheDocument();
     const users = screen.getByRole("link", { name: "Users" });
     expect(users).toHaveAttribute("href", "/users");
     expect(users).toHaveAttribute("data-active", "true");
     expect(screen.getByRole("link", { name: "Students" })).toHaveAttribute("href", "/students");
-    expect(screen.getByText("Sprint 6")).toBeInTheDocument();
+    expect(screen.getByText("Sprint 7")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roles & permissions" })).not.toBeInTheDocument();
   });
 
   it("shows sprint numbers in Khmer digits on Khmer screens", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, ME)]]);
+    routeFetch([BELL, ["GET", "/api/v1/me", () => json(200, ME)]]);
     renderWithProviders(<AppShell><p>body</p></AppShell>, "km");
-    expect(await screen.findByText("ដំណាក់កាល ៦")).toBeInTheDocument();
+    expect(await screen.findByText("ដំណាក់កាល ៧")).toBeInTheDocument();
   });
 
   it("sends a first-login user to change the password before showing anything", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, { ...ME, mustChangePassword: true })]]);
+    routeFetch([BELL, ["GET", "/api/v1/me", () => json(200, { ...ME, mustChangePassword: true })]]);
     renderWithProviders(<AppShell><p>secret page</p></AppShell>);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/change-password"));
     expect(screen.queryByText("secret page")).not.toBeInTheDocument();
   });
 
   it("shows a server error with a retry button", async () => {
-    const fetch = routeFetch([["GET", "/api/v1/me", () => json(503, { code: "SERVICE_UNAVAILABLE", detail: "Try later" })]]);
+    const fetch = routeFetch([BELL, ["GET", "/api/v1/me", () => json(503, { code: "SERVICE_UNAVAILABLE", detail: "Try later" })]]);
     renderWithProviders(<AppShell><p>body</p></AppShell>);
     expect(await screen.findByText("Try later")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
@@ -57,7 +61,7 @@ describe("AppShell", () => {
   });
 
   it("logs out from the user menu and goes to the login page", async () => {
-    const fetch = routeFetch([
+    const fetch = routeFetch([BELL, 
       ["GET", "/api/v1/me", () => json(200, ME)],
       ["POST", "/api/v1/auth/logout", () => new Response(null, { status: 204 })],
     ]);
@@ -70,7 +74,7 @@ describe("AppShell", () => {
   });
 
   it("saves a language change to the profile", async () => {
-    const fetch = routeFetch([
+    const fetch = routeFetch([BELL, 
       ["GET", "/api/v1/me", () => json(200, ME)],
       ["PATCH", "/api/v1/me", (body) => json(200, { ...ME, ...(body as object) })],
     ]);

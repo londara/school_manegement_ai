@@ -1,16 +1,18 @@
 // req: FR-STU-004 (guardians, main contact, siblings share a guardian), BR-005 (one main contact),
-//      API-STU-06 (list), API-STU-07 (link new / existing), API-STU-08 (unlink), API-STU-09 (edit with version)
+//      API-STU-06 (list), API-STU-07 (link new / existing), API-STU-08 (unlink), API-STU-09 (edit with version),
+//      API-STU-10 (parent login), S6-T09 (Telegram link code slip)
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, Pencil, Phone, Plus, Star, Unlink } from "lucide-react";
+import { KeyRound, LoaderCircle, Pencil, Phone, Plus, Send, Star, Unlink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import { ConfirmButton } from "@/components/app/dialogs";
+import { ConfirmButton, TempPasswordDialog } from "@/components/app/dialogs";
+import { TelegramSlipDialog } from "@/components/communication/telegram-slip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +34,7 @@ import { applyServerErrors, errorText, toastError } from "@/lib/errors";
 import { clean } from "@/lib/form-values";
 import { formatNumber, toWesternDigits } from "@/lib/khmer";
 import { PHONE_PATTERN } from "@/lib/rules";
-import type { Guardian } from "@/lib/types";
+import type { Guardian, LinkCode, NewLogin } from "@/lib/types";
 import { CodeSelect, RELATIONSHIPS, TextField, textPatch } from "./fields";
 
 const FIELDS = ["guardianId", "nameKh", "nameLatin", "gender", "phone", "occupation", "relationship"] as const;
@@ -262,6 +264,8 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
   const client = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Guardian | null>(null);
+  const [login, setLogin] = useState<{ name: string; password: string } | null>(null);
+  const [slip, setSlip] = useState<{ name: string; code: LinkCode } | null>(null);
   const list = useQuery({
     queryKey: guardiansKey(studentId),
     queryFn: () => api<Guardian[]>(`/api/v1/students/${studentId}/guardians`),
@@ -272,6 +276,21 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
   const unlink = useMutation({
     mutationFn: (g: Guardian) => api<void>(`/api/v1/students/${studentId}/guardians/${g.id}`, { method: "DELETE" }),
     onSuccess: () => client.invalidateQueries({ queryKey: guardiansKey(studentId) }),
+    onError: (e) => toastError(e, t),
+  });
+  // S6-T09: a parent login (temporary password shown once), then a Telegram link code slip for it
+  const createLogin = useMutation({
+    mutationFn: (g: Guardian) => api<NewLogin>(`/api/v1/guardians/${g.id}/account`, { method: "POST" }),
+    onSuccess: (made, g) => {
+      client.invalidateQueries({ queryKey: guardiansKey(studentId) });
+      toast.success(t("communication.slip.loginCreated", { username: made.username }));
+      setLogin({ name: g.nameKh, password: made.temporaryPassword });
+    },
+    onError: (e) => toastError(e, t),
+  });
+  const linkCode = useMutation({
+    mutationFn: (g: Guardian) => api<LinkCode>(`/api/v1/guardians/${g.id}/telegram-link-code`, { method: "POST" }),
+    onSuccess: (code, g) => setSlip({ name: g.nameKh, code }),
     onError: (e) => toastError(e, t),
   });
   // No "set main contact" endpoint yet: re-link the same guardian as main contact (restored on failure).
@@ -337,6 +356,15 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
               </div>
               {canEdit && (
                 <div className="flex flex-wrap gap-1">
+                  {g.hasLogin ? (
+                    <Button variant="outline" size="sm" disabled={linkCode.isPending} onClick={() => linkCode.mutate(g)}>
+                      <Send />{t("communication.slip.button")}
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="sm" disabled={createLogin.isPending} onClick={() => createLogin.mutate(g)}>
+                      <KeyRound />{t("communication.slip.createLogin")}
+                    </Button>
+                  )}
                   {!hasPrimary && (
                     <Button variant="outline" size="sm" disabled={makePrimary.isPending}
                       onClick={() => makePrimary.mutate(g)}>
@@ -366,6 +394,8 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
       </CardContent>
       {canEdit && <AddGuardianDialog studentId={studentId} open={adding} onOpenChange={setAdding} />}
       {editing && <EditGuardianDialog studentId={studentId} guardian={editing} onClose={() => setEditing(null)} />}
+      <TempPasswordDialog name={login?.name ?? ""} password={login?.password ?? null} onClose={() => setLogin(null)} />
+      <TelegramSlipDialog name={slip?.name ?? ""} code={slip?.code ?? null} onClose={() => setSlip(null)} />
     </Card>
   );
 }

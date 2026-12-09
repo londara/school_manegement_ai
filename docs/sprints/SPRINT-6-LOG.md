@@ -75,3 +75,26 @@
 | Check | Result |
 |---|---|
 | Backend `mvnw verify` (H2; PostgreSQL and real-Redis tests skipped on this PC, run in CI) | **293 tests, 0 failures, 24 skipped**; coverage gates met |
+| Part B CI (commit 8197995) | all 6 jobs green (backend incl. PostgreSQL RLS tests, migrations, testdata, frontend, e2e, helm) |
+
+## Part C — Staff and family screens (2026-12-09)
+
+| Task | Status | Evidence |
+|---|---|---|
+| S6-T09 Staff screens | ✅ Done | `/announcements` (menu "main", everyone): "For me" list, and for `ANNOUNCEMENT_MANAGE` an "I manage" tab with edit (who / title / message, with the version; place and Telegram stay as posted, an edit is not resent) and remove (asks first). Write dialog: where (own school; district / province / country only for office roles), class or whole school, who should read it, title, message, "Also send on Telegram". Older items load by id (`before`). Guardians panel: "Create parent login" (temporary password shown once) and "Telegram code" slip (code, valid-until time, the bot, two steps, open the bot, print). Bell in the top bar: unread count (notifications + new announcements, 99+), latest 10, mark one / all read, every 5 min and on focus. Tests: `announcements/page.test.tsx` (6), `guardians-telegram.test.tsx` (5), `notification-bell.test.tsx` (5) |
+| S6-T10 Everyone and families | ✅ Done | Profile: Telegram card (status, "Link Telegram" → code + "Open the bot" with the code filled in, checks every 5 s while the code is shown, "I have sent it", new code, unlink with confirm). Login: "Forgot password? Get a code on Telegram" → public `/forgot-password` (username → code typed in Western or Khmer digits + new password twice; a wrong code shows above the form; "Send a new code"). Child home: "School news" (the 3 latest, link to all) and a school-year switch for the report books (RA-5-05; years not started are not offered). Phone-first; Khmer digits for dates, times, counts and years. Tests: `telegram-link-card.test.tsx` (4), `forgot-password/page.test.tsx` (5), `family-news.test.tsx` (4) |
+
+### Changed with Part C
+
+| Change | Why |
+|---|---|
+| Menu: "Announcements" moved from the "coming soon" office group to the main group for everyone | It is a real screen now; menu, home and coming-soon tests now use Reports (Sprint 7) as the "later sprint" example |
+| Login text "Ask your school admin for a new one" replaced by the link to the reset page | The reset page itself says to ask the school admin when no Telegram is linked |
+| The link code on the slip stays in Western digits; the time is in Khmer digits on Khmer screens | The code is what the parent types to the bot (the bot accepts both) |
+
+### Part C results
+
+| Check | Result |
+|---|---|
+| Frontend `vitest run` | **91 files, 428 tests, 0 failures** |
+| `tsc --noEmit`, `eslint` | clean |

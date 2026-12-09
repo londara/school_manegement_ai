@@ -32,14 +32,14 @@ describe("Home page", () => {
     expect(screen.getByText("· Own data")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Quick links" })).toBeInTheDocument();
     expect(quickLinks()).toEqual([
+      [expect.stringContaining("Announcements"), "/announcements"],
       [expect.stringContaining("My classes"), "/teaching"],
       [expect.stringContaining("Today"), "/attendance/today"],
       [expect.stringContaining("Scores"), "/scores"],
       [expect.stringContaining("My children"), "/my-children"],
-      [expect.stringContaining("Announcements"), "/soon/announcements"],
     ]);
-    // "home" itself is not a quick link; screens of later sprints say when they come
-    expect(screen.getByRole("link", { name: /Announcements/ })).toHaveTextContent("Coming soon · Sprint 6");
+    // "home" itself is not a quick link; screens of later sprints say when they come (see the Khmer test)
+    expect(screen.getByRole("link", { name: /Announcements/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /My children/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /Scores/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /Today/ })).not.toHaveTextContent("Coming soon");
@@ -61,14 +61,14 @@ describe("Home page", () => {
     renderWithProviders(<HomePage />);
     expect(await screen.findByText("You have no role yet. Please ask your school admin.")).toBeInTheDocument();
     // only "Announcements" (open to all) remains
-    expect(quickLinks()).toEqual([[expect.stringContaining("Announcements"), "/soon/announcements"]]);
+    expect(quickLinks()).toEqual([[expect.stringContaining("Announcements"), "/announcements"]]);
   });
 
   it("uses Khmer role names and Khmer digits in Khmer", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, TEACHER)]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, { ...TEACHER, permissions: [...TEACHER.permissions, "REPORT_VIEW_SCHOOL"] })]]);
     renderWithProviders(<HomePage />, "km");
     expect(await screen.findByText("គ្រូ")).toBeInTheDocument();
     expect(screen.getByText("· សាលា ១៥")).toBeInTheDocument();
-    expect(screen.getAllByText(/ដំណាក់កាល ៦/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ដំណាក់កាល ៧/).length).toBeGreaterThan(0);
   });
 });

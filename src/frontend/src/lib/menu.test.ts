@@ -16,7 +16,7 @@ const keys = (me: Me) => menuFor(me).flatMap((g) => g.items.map((i) => i.key));
 describe("menuFor", () => {
   it("gives a teacher the short teaching menu first", () => {
     const groups = menuFor(user(["ATTENDANCE_TAKE", "ATTENDANCE_VIEW", "SCORE_ENTER"], ["TEACHER"]));
-    expect(groups.map((g) => g.key)).toEqual(["main", "teaching", "offices"]);
+    expect(groups.map((g) => g.key)).toEqual(["main", "teaching"]);
     expect(groups[1].items.map((i) => i.key)).toEqual(["myClasses", "today", "scores"]);
     expect(groups[1].items[1]).toEqual({ key: "today", href: "/attendance/today", icon: "calendarCheck" });
   });
@@ -42,10 +42,16 @@ describe("menuFor", () => {
     expect(keys(user([], ["STUDENT"]))).not.toContain("myChildren");
   });
 
-  it("drops empty groups and marks later screens with their sprint", () => {
+  it("drops empty groups; everyone gets announcements (S6-T09)", () => {
     const groups = menuFor(user([]));
-    expect(groups.map((g) => g.key)).toEqual(["main", "offices"]);
-    expect(groups[1].items[0]).toMatchObject({ key: "announcements", sprint: 6 });
+    expect(groups.map((g) => g.key)).toEqual(["main"]);
+    expect(groups[0].items.map((i) => i.key)).toEqual(["home", "announcements"]);
+    expect(groups[0].items[1]).toEqual({ key: "announcements", href: "/announcements", icon: "megaphone" });
+  });
+
+  it("marks later screens with their sprint", () => {
+    const groups = menuFor(user(["REPORT_VIEW_SCHOOL"]));
+    expect(groups.find((g) => g.key === "offices")?.items[0]).toMatchObject({ key: "reports", sprint: 7 });
   });
 
   it("can() is false without a user", () => {

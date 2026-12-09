@@ -1,4 +1,4 @@
-// req: S1-T15, FR-AUTH-005 (see and end own sessions), API-AUTH-08/09 (/me, /me/sessions)
+// req: S1-T15, S6-T10 (link Telegram), FR-AUTH-005 (see and end own sessions), API-AUTH-08/09 (/me, /me/sessions)
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmButton } from "@/components/app/dialogs";
 import { PageHeader } from "@/components/app/page-header";
+import { TelegramLinkCard } from "@/components/communication/telegram-link-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -178,7 +179,10 @@ export default function MePage() {
       <PageHeader title={t("title")} />
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <ProfileForm key={JSON.stringify(me)} me={me} />
-        <Devices />
+        <div className="space-y-6">
+          <TelegramLinkCard />
+          <Devices />
+        </div>
       </div>
     </>
   );

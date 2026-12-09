@@ -1,0 +1,99 @@
+{
+  "communication": {
+    "bell": {
+      "label": "Notifications",
+      "unread": "{n} unread",
+      "none": "No notifications yet",
+      "markAll": "Mark all as read",
+      "newAnnouncements": "{n} new announcements",
+      "allAnnouncements": "Announcements"
+    },
+    "announcements": {
+      "title": "Announcements",
+      "description": "News from your school and the education offices.",
+      "forMe": "For me",
+      "managed": "I manage",
+      "new": "New announcement",
+      "editTitle": "Edit announcement",
+      "edit": "Edit {title}",
+      "remove": "Remove {title}",
+      "confirmRemove": "Remove the announcement \"{title}\"? Nobody will see it any more.",
+      "none": "No announcements yet",
+      "audience": "Who should read it",
+      "audiences": {
+        "ALL": "Everyone",
+        "STAFF": "Staff",
+        "PARENTS": "Parents",
+        "STUDENTS": "Students"
+      },
+      "target": "Where",
+      "targets": {
+        "SCHOOL": "A school",
+        "DISTRICT": "My district",
+        "PROVINCE": "My province",
+        "NATIONAL": "The whole country"
+      },
+      "school": "School",
+      "class": "Class",
+      "chooseClass": "Choose a class",
+      "allClasses": "Whole school",
+      "titleField": "Title",
+      "body": "Message",
+      "sendTelegram": "Also send on Telegram",
+      "sendTelegramHint": "Everyone in the audience with Telegram linked gets it as a message. Absence alerts and results go first.",
+      "viaTelegram": "Telegram",
+      "edited": "edited",
+      "byOn": "{name} · {date}",
+      "posted": "Announcement posted",
+      "post": "Post"
+    },
+    "slip": {
+      "button": "Telegram code",
+      "title": "Telegram link code",
+      "body": "Give this code to {name}. It works once, for 10 minutes; a new code replaces this one.",
+      "validUntil": "Valid until {time}",
+      "step1": "Open Telegram and find the bot {bot}.",
+      "step2": "Send this code to the bot. The bot answers when the account is linked.",
+      "openBot": "Open the bot",
+      "print": "Print",
+      "createLogin": "Create parent login",
+      "loginCreated": "Parent login {username} created"
+    },
+    "telegram": {
+      "title": "Telegram",
+      "linked": "Linked",
+      "linkedSince": "Linked since {date}. You get absence alerts, results and password reset codes on Telegram.",
+      "notLinked": "Not linked. Link Telegram to get absence alerts, results and password reset codes.",
+      "getCode": "Link Telegram",
+      "newCode": "New code",
+      "codeHint": "Send this code to {bot} within 10 minutes, or press \"Open the bot\".",
+      "openBot": "Open the bot",
+      "check": "I have sent it",
+      "unlink": "Unlink",
+      "confirmUnlink": "Unlink Telegram? You will no longer get school messages there.",
+      "unlinked": "Telegram unlinked"
+    },
+    "reset": {
+      "forgot": "Forgot password? Get a code on Telegram",
+      "title": "Reset password",
+      "description": "We send a 6-digit code to the Telegram linked to your account.",
+      "username": "Username",
+      "send": "Send code",
+      "code": "Code from Telegram",
+      "newPassword": "New password",
+      "repeat": "Repeat the new password",
+      "mismatch": "The two passwords are not the same",
+      "tooShort": "At least {min} characters",
+      "submit": "Set new password",
+      "resend": "Send a new code",
+      "done": "Your password was changed. Please log in with the new password.",
+      "noTelegram": "No Telegram linked? Ask your school admin for a new password.",
+      "back": "Back to login"
+    },
+    "family": {
+      "news": "School news",
+      "noNews": "No news from the school yet",
+      "year": "School year"
+    }
+  }
+}
