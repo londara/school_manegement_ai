@@ -74,6 +74,13 @@ class PostgresMigrationTest {
         }
     }
 
+    static String text(Statement s, String sql) throws SQLException {
+        try (ResultSet rs = s.executeQuery(sql)) {
+            rs.next();
+            return rs.getString(1);
+        }
+    }
+
     @Test
     void seedDataIsLoaded() throws SQLException {
         try (Connection c = connect(); Statement s = c.createStatement()) {
@@ -543,6 +550,139 @@ class PostgresMigrationTest {
             s.execute("select ensure_year_partitions(" + year + ")");
             assertThatThrownBy(() -> s.execute("create table scores_x (id int)"))
                     .isInstanceOf(SQLException.class).hasMessageContaining("permission denied");
+        }
+    }
+
+    // req: S5-T01, BR-039, BR-051, AMB-004 — a parent sees only their own children, results and scores only once
+    // published; a student sees only themselves; staff sessions are not affected
+    @Test
+    void familiesSeeOnlyTheirOwnChildrenAndOnlyPublishedResults() throws SQLException {
+        long school;
+        long year;
+        long december;
+        long january;
+        long classId;
+        long child;
+        long stranger;
+        long parent;
+        long studentUser;
+        long staffUser;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (4, '9933', 'D', 'D')");
+            long district = scalar(s, "select id from districts where code = '9933'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('fam-school', " + district + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('fam-other', " + district + ")");
+            school = scalar(s, "select id from schools where name_kh = 'fam-school'");
+            s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('2097-2098', '2097-11-01', "
+                    + "'2098-08-31')");
+            year = scalar(s, "select id from academic_years where name = '2097-2098'");
+            s.executeUpdate("insert into semesters (academic_year_id, number, start_date, end_date) values (" + year
+                    + ", 1, '2097-11-01', '2098-03-31')");
+            for (int month : new int[] {12, 1}) {
+                s.executeUpdate("insert into assessment_periods (academic_year_id, semester_id, period_type, period_month, "
+                        + "name_kh, name_en) select " + year + ", id, 'MONTHLY_TEST', " + month + ", 'm" + month + "', 'm"
+                        + month + "' from semesters where academic_year_id = " + year);
+            }
+            december = scalar(s, "select id from assessment_periods where academic_year_id = " + year + " and period_month = 12");
+            january = scalar(s, "select id from assessment_periods where academic_year_id = " + year + " and period_month = 1");
+            s.execute("select ensure_year_partitions(" + year + ")");
+            s.executeUpdate("insert into subjects (code, name_kh, name_en) values ('FAM-TEST', 'គណិត', 'Maths')");
+            long subject = scalar(s, "select id from subjects where code = 'FAM-TEST'");
+            for (String u : new String[] {"fam.parent", "fam.student", "fam.staff"}) {
+                s.executeUpdate("insert into users (username, password_hash, display_name) values ('" + u + "', 'x', 'u')");
+            }
+            parent = scalar(s, "select id from users where username = 'fam.parent'");
+            studentUser = scalar(s, "select id from users where username = 'fam.student'");
+            staffUser = scalar(s, "select id from users where username = 'fam.staff'");
+            s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values (" + school + ", "
+                    + year + ", 10, 'fam-10A')");
+            classId = scalar(s, "select id from classes where name = 'fam-10A'");
+            for (String code : new String[] {"FAM-CHILD", "FAM-STRANGER"}) {
+                s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values ('"
+                        + code + "', " + school + ", 'n', 'F', '2082-01-01')");
+                s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select id, " + classId
+                        + ", " + school + ", '2097-11-01' from students where student_code = '" + code + "'");
+            }
+            child = scalar(s, "select id from students where student_code = 'FAM-CHILD'");
+            stranger = scalar(s, "select id from students where student_code = 'FAM-STRANGER'");
+            // the parent is the child's guardian; the stranger (grade 10) has their own student login
+            s.executeUpdate("insert into guardians (name_kh, registered_school_id, user_id) values ('fam-g', " + school
+                    + ", " + parent + ")");
+            s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship, is_primary) select "
+                    + child + ", id, 'MOTHER', true from guardians where name_kh = 'fam-g'");
+            s.executeUpdate("update students set user_id = " + studentUser + " where id = " + stranger);
+            // both students: scores in December and January, a December result, one absence
+            for (long period : new long[] {december, january}) {
+                s.executeUpdate("insert into score_sheets (academic_year_id, class_id, school_id, assessment_period_id, "
+                        + "subject_id, entered_by) values (" + year + ", " + classId + ", " + school + ", " + period + ", "
+                        + subject + ", " + staffUser + ")");
+                s.executeUpdate("insert into scores (academic_year_id, score_sheet_id, school_id, class_id, enrollment_id, "
+                        + "assessment_period_id, subject_id, score) select " + year + ", sh.id, sh.school_id, sh.class_id, "
+                        + "e.id, sh.assessment_period_id, sh.subject_id, 40 from score_sheets sh join enrollments e on "
+                        + "e.class_id = sh.class_id where sh.class_id = " + classId + " and sh.assessment_period_id = " + period);
+            }
+            s.executeUpdate("insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type, "
+                    + "assessment_period_id, total_score, average, average_percent, class_rank, class_size) select " + year
+                    + ", school_id, class_id, id, 'PERIOD', " + december + ", 40, 40, 80, 1, 2 from enrollments where "
+                    + "class_id = " + classId);
+            s.executeUpdate("insert into attendance_sessions (academic_year_id, class_id, school_id, attendance_date, "
+                    + "taken_by) values (" + year + ", " + classId + ", " + school + ", '2097-11-05', " + staffUser + ")");
+            s.executeUpdate("insert into attendance_records (academic_year_id, attendance_session_id, enrollment_id, "
+                    + "school_id, attendance_date, status) select " + year + ", a.id, e.id, " + school + ", '2097-11-05', "
+                    + "'ABSENT_PERMISSION' from attendance_sessions a, enrollments e where a.class_id = " + classId
+                    + " and e.class_id = " + classId);
+        }
+        String familyCounts = "select (select count(*) from students where id in (" + child + ", " + stranger + ")) || ',' || "
+                + "(select count(*) from enrollments where class_id = " + classId + ") || ',' || "
+                + "(select count(*) from classes where id = " + classId + ") || ',' || "
+                + "(select count(*) from schools where name_kh like 'fam-%') || ',' || "
+                + "(select count(*) from attendance_records where academic_year_id = " + year + ") || ',' || "
+                + "(select count(*) from student_results where academic_year_id = " + year + ") || ',' || "
+                + "(select count(*) from scores where academic_year_id = " + year + ") || ',' || "
+                + "(select count(*) from result_publications where class_id = " + classId + ")";
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            // a parent: the child, its enrollment, class, school and absence; no result or score before publishing
+            s.execute("select set_config('app.user_id', '" + parent + "', false), set_config('app.family', '1', false)");
+            assertThat(text(s, familyCounts)).isEqualTo("1,1,1,1,1,0,0,0");
+            // without the family flag (e.g. a staff session of the same user) the family rules give nothing
+            s.execute("select set_config('app.family', '', false)");
+            assertThat(text(s, familyCounts)).isEqualTo("0,0,0,0,0,0,0,0");
+            // a student login sees only themselves
+            s.execute("select set_config('app.user_id', '" + studentUser + "', false), set_config('app.family', '1', false)");
+            assertThat(scalar(s, "select count(*) from students where id = " + child)).isZero();
+            assertThat(scalar(s, "select count(*) from students where id = " + stranger)).isEqualTo(1);
+        }
+        // the director publishes December for the class
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into result_publications (academic_year_id, school_id, class_id, result_type, "
+                    + "assessment_period_id, published_by) values (" + year + ", " + school + ", " + classId + ", 'PERIOD', "
+                    + december + ", " + staffUser + ")");
+            s.executeUpdate("update student_results set published_at = now() where class_id = " + classId);
+            // one publication per class and result
+            assertThatThrownBy(() -> s.executeUpdate("insert into result_publications (academic_year_id, school_id, "
+                    + "class_id, result_type, assessment_period_id, published_by) values (" + year + ", " + school + ", "
+                    + classId + ", 'PERIOD', " + december + ", " + staffUser + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("uq_result_publications");
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            s.execute("select set_config('app.user_id', '" + parent + "', false), set_config('app.family', '1', false)");
+            // now the child's December result and December score, never January's score, never the stranger's rows
+            assertThat(text(s, familyCounts)).isEqualTo("1,1,1,1,1,1,1,1");
+            assertThat(scalar(s, "select count(*) from scores where assessment_period_id = " + january)).isZero();
+            // a family reads, never writes
+            assertThat(s.executeUpdate("update students set name_kh = 'x' where id = " + child)).isZero();
+            assertThat(s.executeUpdate("update student_results set teacher_comment = 'x' where class_id = " + classId))
+                    .isZero();
+            assertThatThrownBy(() -> s.executeUpdate("insert into result_publications (academic_year_id, school_id, class_id, "
+                    + "result_type, assessment_period_id, published_by) values (" + year + ", " + school + ", " + classId
+                    + ", 'PERIOD', " + january + ", " + parent + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // staff of the school still see the whole class (the family rules add nothing for them)
+            s.execute("select set_config('app.user_id', '" + staffUser + "', false), set_config('app.family', '', false), "
+                    + "set_config('app.school_ids', '" + school + "', false)");
+            assertThat(text(s, familyCounts)).isEqualTo("2,2,1,1,2,2,4,1");
         }
     }
 

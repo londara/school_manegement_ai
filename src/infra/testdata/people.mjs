@@ -1,7 +1,7 @@
 // req: S2-T14, TEST-PLAN §8 — synthetic classes, staff records, students, guardians and enrollments.
 // Generated school by school from a per-school seed so 10,000 schools × hundreds of students stream to the
 // SQL file without holding millions of rows in memory. Pure functions (tested in people.test.mjs).
-import { lit, rng } from "./lib.mjs";
+import { lit, rng, ROLE } from "./lib.mjs";
 
 const pick = (rand, list) => list[Math.floor(rand() * list.length)];
 const pad = (n, w) => String(n).padStart(w, "0");
@@ -70,6 +70,8 @@ export function schoolPeople(school, i, users, opt) {
     if (!sibling) {
       guardians.push({
         key: `SYN-G-${pad(i, 6)}-${pad(guardians.length + 1, 4)}`,
+        // S5-T02: a parent login per guardian (syn.s00001.p0001), only with --parents
+        username: opt.parents ? `${s}.p${pad(guardians.length + 1, 4)}` : null,
         name: `${family} ${pick(rand, rand() < 0.5 ? BOYS : GIRLS)}`,
         gender: rand() < 0.5 ? "M" : "F",
         phone: `000 ${pad(Math.floor(rand() * 1_000_000), 6)}`,
@@ -110,8 +112,9 @@ const num = (v) => (v === null || v === undefined ? "null::int" : String(Number(
  * SQL for a batch of schools' people. Every statement is safe to run twice (unique keys / not exists).
  * @param batch [{ school, people }] where people = schoolPeople(...)
  * @param year  academic year name
+ * @param hash  SQL literal of the shared password hash (parent logins, --parents)
  */
-export function* peopleSql(batch, year) {
+export function* peopleSql(batch, year, hash = null) {
   const { start } = yearDates(year);
   const yearId = `(select id from academic_years where name = ${lit(year)})`;
   const staff = batch.flatMap(({ school, people }) => people.staff.map((x) => ({ ...x, emis: school.emis })));
@@ -146,6 +149,23 @@ ${guardians.map((g) => `(${lit(g.emis)}, ${lit(g.key)}, ${lit(g.name)}, ${lit(g.
 ) v(emis, gkey, kh, g, phone)
 join schools s on s.emis_code = v.emis
 where not exists (select 1 from guardians x where x.name_latin = v.gkey);`;
+    const parents = guardians.filter((g) => g.username);
+    if (parents.length) {
+      if (!hash) throw new Error("parent logins need the password hash");
+      // S5-T02: parent logins (role PARENT, scope SELF) linked to their guardian record
+      yield `insert into users (username, password_hash, display_name, phone, preferred_language, must_change_password, password_changed_at)
+values
+${parents.map((g) => `(${lit(g.username)}, ${hash}, ${lit(g.name)}, ${lit(g.phone)}, 'km', false, now())`).join(",\n")}
+on conflict (username) do nothing;`;
+      yield `insert into user_roles (user_id, role_id, scope_type)
+select u.id, ${ROLE.PARENT}, 'SELF' from users u
+where u.username in (${parents.map((g) => lit(g.username)).join(", ")})
+  and not exists (select 1 from user_roles x where x.user_id = u.id and x.role_id = ${ROLE.PARENT});`;
+      yield `update guardians g set user_id = u.id from (values
+${parents.map((g) => `(${lit(g.key)}, ${lit(g.username)})`).join(",\n")}
+) v(gkey, username) join users u on u.username = v.username
+where g.name_latin = v.gkey and g.user_id is null;`;
+    }
   }
   const students = batch.flatMap(({ school, people }) => people.students.map((x) => ({ ...x, emis: school.emis })));
   if (students.length) {

@@ -2,7 +2,7 @@
 
 > **Sprint**: 4 (weeks 11–12) · **Plan**: [sprint-4-tasks.md](../design/sprint-4-tasks.md) (AGREED by PM 2026-12-08)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 4 Parts A–D
-> **Status**: IN PROGRESS — Part A ✅ (CI green on `85135b6`); Part B ✅ (CI green on `c81d73a`); Part C ✅ (pushed to `dev` as `6c71977`); Part D ✅ except S4-T10 (blocked, carried over) — CI pending
+> **Status**: DONE — gate approved by PM 2026-12-09 (score 91); CI green on `dev` (`0eb51d4`). S4-T10 carried over to Sprint 5 (S5-T12). History: Part A ✅ (CI green on `85135b6`); Part B ✅ (CI green on `c81d73a`); Part C ✅ (pushed to `dev` as `6c71977`); Part D ✅ except S4-T10 (blocked, carried over) — CI pending
 
 ---
 

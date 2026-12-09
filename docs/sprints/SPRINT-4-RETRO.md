@@ -1,7 +1,7 @@
 # Sprint Retrospective — Sprint 4
 
 > **Sprint**: 4 (weeks 11–12) · **Log**: [SPRINT-4-LOG.md](SPRINT-4-LOG.md) · **Plan**: [sprint-4-tasks.md](../design/sprint-4-tasks.md)
-> **Written**: 2026-12-08 by team-leader (Claude) · **Status**: waiting for PM gate approval
+> **Written**: 2026-12-08 by team-leader (Claude) · **Status**: gate approved by PM 2026-12-09 (score 91)
 
 ---
 
@@ -44,7 +44,7 @@
 | RA-4-03 | Audit `created_at` comes from the app clock. Clock skew between API pods could reorder a school's chain. Decide: database time inside the chain lock, or a sequence per chain | architect | Sprint 5 | ADR-006 |
 | RA-4-04 | Run the k6 script of each new hot path as soon as its API exists (Part B), not only in the QA part | qa-engineer | Sprint 5 | sprint plan template |
 | RA-4-05 | One helper for "now as the database stores it" (truncated to microseconds), used by the jobs, audit and any new time column | backend-developer | Sprint 5 | `kh.sms.shared` |
-| RA-4-06 | PM decision on YEAR results with a semester without tests (recommendation: refuse until every semester has a locked test) | PM | Before Sprint 5 | SPRINT-4-LOG "Open point" |
+| RA-4-06 | ~~PM decision on YEAR results with a semester without tests~~ **Decided 2026-12-09: refuse until every semester has a locked test** (built in S5-T08) | PM | Before Sprint 5 | SPRINT-4-LOG "Open point" |
 | RA-4-07 (carried) | S4-T10: one official filled score sheet (anonymized), EXT-001 curriculum values, EXT-002 mention bands | PM | Sprint 5 | sprint-4-tasks.md |
 | RA-3-03 (carried) | Deploy ClamAV in the data center | PM + operations | Before pilot (S7) | RISK-022 |
 | RA-3-04 (carried) | Staging load test (60 min normal, 10 min 2×), now also score entry and calculation with the official curriculum | qa-engineer | Sprint 5 | `src/infra/load/` |
@@ -74,4 +74,4 @@ Weighted: 0.20×85 + 0.15×95 + 0.20×90 + 0.10×95 + 0.15×90 + 0.10×90 + 0.10
 - [x] code-reviewer verdict — **APPROVE** (no blocker or major); findings 1, 3 and 4 fixed, 2 and 7 recorded as RA-4-02 / RA-4-03
 - [x] security: lock in the database, RLS on PostgreSQL, audited unlock with a reason, no secrets in source
 - [x] Retro written with owners and dates
-- [ ] PM gate approval
+- [x] PM gate approval — approved 2026-12-09 at 91

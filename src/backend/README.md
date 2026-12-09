@@ -332,7 +332,15 @@ Settings come from environment variables (secrets never in files, ADR-004):
    (`TransactionTemplate`; see `LoginService`, `FileService.upload`) (RA-3-02).
 9. Security counters (lockout, rate limits, attempts) change in **one SQL statement**, never read-then-write
    (see `AccountRepository.recordFailure`). Load scripts must fail when they did no work (RA-3-07).
-10. `./mvnw verify` green; update the sprint log.
+10. **Every new query on a large table has its index** (scores, attendance, audit, results, enrollments): name
+    the query next to the index in the migration (`-- the class ranking list`), or write why none is needed.
+    For a new hot path, check `EXPLAIN` on PostgreSQL with realistic data (S4-T09 found two missing ones)
+    (RA-4-01). Indexes on big partitioned tables after go-live: `ON ONLY` + `CONCURRENTLY` per partition +
+    `ATTACH` (RA-4-02).
+11. Times the code writes and later compares come from `DbTime` (microseconds, what the database stores)
+    (RA-4-05). Parent / student data: the family RLS rules (V73) only allow reads of their own rows — still
+    check the guardian link in the service, and answer `404` for anything not theirs or not published.
+12. `./mvnw verify` green; update the sprint log.
 
 ---
 

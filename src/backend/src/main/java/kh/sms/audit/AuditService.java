@@ -4,10 +4,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import kh.sms.shared.db.DatabaseKind;
+import kh.sms.shared.db.DbTime;
 import kh.sms.shared.security.CurrentUsers;
 import kh.sms.shared.web.RequestIds;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -70,12 +71,18 @@ public class AuditService {
         Objects.requireNonNull(entry.action(), "action");
         Objects.requireNonNull(entry.tableName(), "tableName");
         long chainKey = entry.schoolId() == null ? 0L : entry.schoolId();
+        Instant createdAt;
         if (db.postgres()) {
-            jdbc.sql("select pg_advisory_xact_lock(?, ?)")
+            // RA-4-03: the time comes from the database, read after the chain lock is held (left to right in one
+            // statement, no extra round trip). The chain's order then follows the lock order even when the clocks
+            // of several API pods differ; an app clock running behind could otherwise put a link before its
+            // predecessor and the nightly check would report the chain as broken.
+            createdAt = jdbc.sql("select pg_advisory_xact_lock(?, ?), clock_timestamp()")
                     .param(LOCK_CLASS).param((int) (chainKey % Integer.MAX_VALUE))
-                    .query((rs, n) -> 1).list();
+                    .query((rs, n) -> rs.getTimestamp(2).toInstant()).single();
+        } else {
+            createdAt = DbTime.now(Clock.systemUTC());
         }
-        Instant createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         String prevHash = previousHash(chainKey, createdAt);
         Long userId = CurrentUsers.find().map(u -> u.userId()).orElse(null);
         String requestId = RequestIds.current();

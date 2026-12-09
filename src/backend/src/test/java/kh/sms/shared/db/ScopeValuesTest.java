@@ -31,7 +31,7 @@ class ScopeValuesTest {
 
     @Test
     void anonymousSeesNothing() {
-        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("", "", "", "", "");
+        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("", "", "", "", "", "");
     }
 
     @Test
@@ -45,12 +45,23 @@ class ScopeValuesTest {
     void scopedUser() {
         login(new RoleGrant("TEACHER", "SCHOOL", 9L), new RoleGrant("TEACHER", "SCHOOL", 3L),
                 new RoleGrant("DISTRICT_OFFICER", "DISTRICT", 5L), new RoleGrant("PROVINCE_OFFICER", "PROVINCE", 12L));
-        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "", "3,9", "5", "12");
+        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "", "3,9", "5", "12", "");
+    }
+
+    @Test
+    void parentsAndStudentsGetTheFamilyFlag() {
+        login(new RoleGrant("PARENT", "SELF", null));
+        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "", "", "", "", "1");
+        login(new RoleGrant("STUDENT", "SELF", null));
+        assertThat(ScopedJpaTransactionManager.scopeValues()[5]).isEqualTo("1");
+        // a teacher who is also a parent keeps the school scope and gets the family rows as well
+        login(new RoleGrant("TEACHER", "SCHOOL", 3L), new RoleGrant("PARENT", "SELF", null));
+        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "", "3", "", "", "1");
     }
 
     @Test
     void nationwideUser() {
         login(new RoleGrant("MINISTRY_OFFICER", "NATIONAL", null));
-        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "ALL", "", "", "");
+        assertThat(ScopedJpaTransactionManager.scopeValues()).containsExactly("42", "ALL", "", "", "", "");
     }
 }

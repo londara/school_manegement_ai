@@ -248,7 +248,7 @@ jobs:
           if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
           echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --parents --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
@@ -278,8 +278,14 @@ jobs:
             select 'absent=' || case when avg(case when is_absent then 1 else 0 end) between 0.02 and 0.08
                 then 'ok' else 'bad ' || avg(case when is_absent then 1 else 0 end) end
               from scores sc join schools s on s.id = sc.school_id where s.emis_code like 'SYN-%';
-            select 'locks=' || count(*) from assessment_period_locks;" | tee counts.txt
-          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0; do
+            select 'locks=' || count(*) from assessment_period_locks;
+            -- S5-T02: one parent login per synthetic guardian (230 for this seed), each linked and with the PARENT role
+            select 'parents=' || case when count(*) > 0 and count(*) = count(g.id) and count(*) = count(ur.user_id)
+                then 'ok' else 'bad ' || count(*) || '/' || count(g.id) || '/' || count(ur.user_id) end
+              from users u left join guardians g on g.user_id = u.id
+              left join user_roles ur on ur.user_id = u.id and ur.role_id = 8
+              where u.username like 'syn.s%.p%';" | tee counts.txt
+          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0 parents=ok; do
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
           grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }

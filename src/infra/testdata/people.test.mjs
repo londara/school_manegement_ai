@@ -72,6 +72,28 @@ test("SQL adds the year, people and enrollments inside the transaction, safe to 
   assert.match(sql, /null::int/);      // classes below grade 10 have no track
 });
 
+// req: S5-T02 — synthetic parent logins for the parent screens and the "results day" load test
+test("parent logins only with --parents: one per guardian, role PARENT, linked, safe to re-run", () => {
+  assert.equal(people().p.guardians.some((g) => g.username), false);
+  const { p } = people(3, { parents: true });
+  assert.deepEqual(p.guardians.slice(0, 2).map((g) => g.username), ["syn.s00003.p0001", "syn.s00003.p0002"]);
+  assert.equal(new Set(p.guardians.map((g) => g.username)).size, p.guardians.length);
+  // siblings share a guardian, so some parents have two children (the parent screen's child switcher)
+  const children = new Map();
+  for (const s of p.students) children.set(s.guardian, (children.get(s.guardian) ?? 0) + 1);
+  assert.ok([...children.values()].some((n) => n >= 2));
+
+  const sql = buildSql(plan({ schools: 2, teachers: 1, seed: 4, students: 8, parents: true }), { passwordHash: HASH });
+  assert.match(sql, /'syn\.s00001\.p0001', '\$argon2id\$/);
+  assert.match(sql, /select u\.id, 8, 'SELF' from users u/);
+  assert.match(sql, /update guardians g set user_id = u\.id/);
+  assert.match(sql, /and g\.user_id is null;/);        // never re-links a guardian
+  assert.ok(sql.indexOf("update guardians g") < sql.lastIndexOf("commit;"));
+  assert.doesNotMatch(buildSql(plan({ schools: 1, teachers: 1, seed: 4, students: 4 }), { passwordHash: HASH }),
+    /\.p0001/);
+  assert.throws(() => plan({ schools: 1, teachers: 1, seed: 1, students: 4, parents: "yes" }));
+});
+
 test("10,000 schools stream without building one huge string", () => {
   const data = plan({ schools: 10_000, teachers: 2, seed: 5, students: 1 });
   let parts = 0;

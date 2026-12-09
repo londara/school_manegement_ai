@@ -21,7 +21,8 @@ import org.springframework.transaction.TransactionDefinition;
  *
  * <p>{@code SET LOCAL} ends with the transaction, which is safe with PgBouncer transaction pooling (ADR-003).
  * Settings: {@code app.user_id}, {@code app.scope} ({@code ALL} or empty),
- * {@code app.school_ids}, {@code app.district_ids}, {@code app.province_ids} (comma lists).
+ * {@code app.school_ids}, {@code app.district_ids}, {@code app.province_ids} (comma lists), {@code app.family}
+ * ({@code 1} for a parent or student: their own family's rows, V73).
  */
 // req: NFR-SEC-ACCESS (layer 3), ADR-004 §2.2 #1, ADR-003 #5
 public class ScopedJpaTransactionManager extends JpaTransactionManager {
@@ -31,7 +32,7 @@ public class ScopedJpaTransactionManager extends JpaTransactionManager {
     private static final String SET_SCOPE = """
             select set_config('app.user_id', ?, true), set_config('app.scope', ?, true),
                    set_config('app.school_ids', ?, true), set_config('app.district_ids', ?, true),
-                   set_config('app.province_ids', ?, true)""";
+                   set_config('app.province_ids', ?, true), set_config('app.family', ?, true)""";
 
     private final transient DatabaseKind databaseKind;
 
@@ -69,15 +70,15 @@ public class ScopedJpaTransactionManager extends JpaTransactionManager {
      * 현재 사용자(또는 시스템)의 범위 값.
      * Scope values of the current user (or system scope).
      *
-     * @return user ID, scope flag, school IDs, district IDs, province IDs
+     * @return user ID, scope flag, school IDs, district IDs, province IDs, family flag
      */
     static String[] scopeValues() {
         if (SystemScope.active()) {
-            return new String[] {"", "ALL", "", "", ""};
+            return new String[] {"", "ALL", "", "", "", ""};
         }
         CurrentUser user = CurrentUsers.find().orElse(null);
         if (user == null) {
-            return new String[] {"", "", "", "", ""};
+            return new String[] {"", "", "", "", "", ""};
         }
         AccessScope scope = AccessScope.of(user.roles());
         return new String[] {
@@ -85,7 +86,9 @@ public class ScopedJpaTransactionManager extends JpaTransactionManager {
             scope.all() ? "ALL" : "",
             join(scope.schoolIds()),
             join(scope.districtIds()),
-            join(scope.provinceIds())
+            join(scope.provinceIds()),
+            // S5-T01: parents and students see their own family's rows (V73 family policies)
+            user.hasRole("PARENT") || user.hasRole("STUDENT") ? "1" : ""
         };
     }
 

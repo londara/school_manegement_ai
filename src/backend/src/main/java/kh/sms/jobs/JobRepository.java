@@ -3,11 +3,11 @@ package kh.sms.jobs;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import kh.sms.shared.db.DatabaseKind;
+import kh.sms.shared.db.DbTime;
 import kh.sms.shared.db.SystemScope;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -90,11 +90,9 @@ public class JobRepository {
         this.clock = clock;
     }
 
-    // Truncated to microseconds, what the database stores: a stored time must never be later than the moment it
-    // was taken. Otherwise the database rounds 12:00:00.0602375 up to .060238, and a claim a few hundred
-    // nanoseconds later (now = .0602377) does not see the job as due yet (S4-T11: jobs left QUEUED in tests).
+    // Truncated to microseconds, what the database stores (DbTime: S4-T11, jobs left QUEUED in tests).
     private Timestamp now() {
-        return Timestamp.from(clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return DbTime.timestamp(clock);
     }
 
     /**

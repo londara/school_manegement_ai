@@ -23,6 +23,7 @@ const { values } = parseArgs({
     year: { type: "string", default: "2025-2026" },
     "attendance-weeks": { type: "string", default: "0" },
     scores: { type: "boolean", default: false },
+    parents: { type: "boolean", default: false },
     seed: { type: "string", default: "42" },
     out: { type: "string" },
   },
@@ -57,6 +58,7 @@ const data = plan({
   year: values.year,
   attendanceWeeks: Number(values["attendance-weeks"]),
   scores: values.scores,
+  parents: values.parents,
   seed: Number(values.seed),
 });
 
