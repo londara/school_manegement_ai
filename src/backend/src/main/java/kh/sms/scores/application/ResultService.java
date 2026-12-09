@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import kh.sms.audit.AuditEntry;
+import kh.sms.audit.AuditService;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobFailure;
 import kh.sms.jobs.JobHandler;
@@ -108,10 +110,13 @@ public class ResultService implements JobHandler {
      * @param mentionEn    mention (English) or {@code null}
      * @param letterGrade  letter or {@code null}
      * @param passing      the mention is a pass ({@code null} without mention)
+     * @param resultId     the stored result (the teacher comment's address, API-RES-07)
+     * @param teacherComment homeroom teacher's comment or {@code null}
      */
     public record RankRow(int rank, int classSize, String enrollmentId, String studentId, String studentCode,
             String nameKh, String nameLatin, String gender, BigDecimal total, BigDecimal average, BigDecimal percent,
-            String mentionKh, String mentionEn, String letterGrade, Boolean passing) {
+            String mentionKh, String mentionEn, String letterGrade, Boolean passing, String resultId,
+            String teacherComment) {
     }
 
     /**
@@ -124,17 +129,18 @@ public class ResultService implements JobHandler {
      * @param periodId     period (PERIOD)
      * @param semesterId   semester (SEMESTER)
      * @param calculatedAt when calculated, {@code null} when not yet
+     * @param publishedAt  when published, {@code null} when not published (or withdrawn by a new calculation)
      * @param rows         by rank, then name
      */
     public record RankingList(String classId, String className, ResultType resultType, String periodId,
-            String semesterId, String calculatedAt, List<RankRow> rows) {
+            String semesterId, String calculatedAt, String publishedAt, List<RankRow> rows) {
     }
 
-    private record ClassInfo(long id, long schoolId, long yearId, int gradeId, Integer trackId, int levelId,
+    record ClassInfo(long id, long schoolId, long yearId, int gradeId, Integer trackId, int levelId,
             String name) {
     }
 
-    private record PeriodInfo(long id, long semesterId, String type, LocalDate end, String nameKh, String nameEn) {
+    record PeriodInfo(long id, long semesterId, String type, LocalDate end, String nameKh, String nameEn) {
     }
 
     private record SemesterInfo(long id, int number, LocalDate start, LocalDate end) {
@@ -164,6 +170,7 @@ public class ResultService implements JobHandler {
     private final PeriodLockService locks;
     private final TransactionTemplate transaction;
     private final TransactionTemplate readOnly;
+    private final AuditService audit;
 
     /**
      * 생성자.
@@ -175,14 +182,16 @@ public class ResultService implements JobHandler {
      * @param store        Redis (one calculation per school)
      * @param locks        per-school period locks
      * @param transactions transaction manager (short transactions per class)
+     * @param audit        audit log (confirmed recalculation of published results)
      */
     public ResultService(JdbcClient jdbc, AccessGuard guard, JobQueue jobs, FastStore store, PeriodLockService locks,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, AuditService audit) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.jobs = jobs;
         this.store = store;
         this.locks = locks;
+        this.audit = audit;
         this.transaction = new TransactionTemplate(transactions);
         this.readOnly = new TransactionTemplate(transactions);
         this.readOnly.setReadOnly(true);
@@ -205,31 +214,34 @@ public class ResultService implements JobHandler {
      * @param type       result type
      * @param periodId   period (PERIOD)
      * @param semesterId semester (SEMESTER)
+     * @param confirmRepublish the director confirmed calculating a published result again (it is withdrawn)
      * @return the job
      */
-    // req: API-RES-01
+    // req: API-RES-01, FR-RES-002
     @Transactional
-    public Queued startClass(long classId, ResultType type, Long periodId, Long semesterId) {
+    public Queued startClass(long classId, ResultType type, Long periodId, Long semesterId, boolean confirmRepublish) {
         ClassInfo cls = classInfo(classId);
         guard.require(APPROVE);
         guard.requireSchool(APPROVE, cls.schoolId());
-        return start(cls.schoolId(), cls.yearId(), classId, type, periodId, semesterId);
+        return start(cls.schoolId(), cls.yearId(), classId, type, periodId, semesterId, confirmRepublish);
     }
 
     /**
      * 학교 전체 성적 계산 시작.
      * Starts the calculation for every class of the school in the period's (or semester's) year.
      *
-     * @param schoolId   school
-     * @param type       result type
-     * @param periodId   period (PERIOD)
-     * @param semesterId semester (SEMESTER)
-     * @param yearId     year (YEAR)
+     * @param schoolId         school
+     * @param type             result type
+     * @param periodId         period (PERIOD)
+     * @param semesterId       semester (SEMESTER)
+     * @param yearId           year (YEAR)
+     * @param confirmRepublish the director confirmed calculating published results again (they are withdrawn)
      * @return the job
      */
-    // req: API-RES-02
+    // req: API-RES-02, FR-RES-002
     @Transactional
-    public Queued startSchool(long schoolId, ResultType type, Long periodId, Long semesterId, Long yearId) {
+    public Queued startSchool(long schoolId, ResultType type, Long periodId, Long semesterId, Long yearId,
+            boolean confirmRepublish) {
         guard.require(APPROVE);
         guard.requireSchool(APPROVE, schoolId);
         long year = switch (type) {
@@ -237,11 +249,57 @@ public class ResultService implements JobHandler {
             case SEMESTER -> yearOfSemester(required(semesterId, "semesterId"));
             case YEAR -> required(yearId, "academicYearId");
         };
-        return start(schoolId, year, null, type, periodId, semesterId);
+        return start(schoolId, year, null, type, periodId, semesterId, confirmRepublish);
     }
 
-    private Queued start(long schoolId, long yearId, Long classId, ResultType type, Long periodId, Long semesterId) {
-        List<PeriodInfo> needed = switch (type) {
+    private Queued start(long schoolId, long yearId, Long classId, ResultType type, Long periodId, Long semesterId,
+            boolean confirmRepublish) {
+        List<PeriodInfo> needed = neededPeriods(yearId, type, periodId, semesterId);
+        requireLocked(schoolId, needed);
+        if (needed.isEmpty() || type != ResultType.PERIOD && needed.stream()
+                .noneMatch(p -> "SEMESTER_EXAM".equals(p.type()))) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                    List.of(FieldViolation.of(type == ResultType.SEMESTER ? "semesterId" : "academicYearId",
+                            FieldErrorCode.INVALID_VALUE)), Map.of());
+        }
+        Long period = type == ResultType.PERIOD ? periodId : null;
+        Long semester = type == ResultType.SEMESTER ? semesterId : null;
+        // a published result changes only when the director confirms; the job then withdraws it (FR-RES-002)
+        List<Long> published = publishedClasses(schoolId, yearId, classId, type, period, semester);
+        if (!published.isEmpty()) {
+            if (!confirmRepublish) {
+                throw new ApiException(ErrorCode.RESULTS_ALREADY_PUBLISHED);
+            }
+            Map<String, Object> what = new LinkedHashMap<>();
+            what.put("classIds", published);
+            what.put("resultType", type.name());
+            what.put("assessmentPeriodId", period);
+            what.put("semesterId", semester);
+            audit.record(new AuditEntry("UPDATE", "result_publications", null, schoolId, null, what,
+                    "recalculate published results"));
+        }
+        // one calculation per school at a time (API-RES-02)
+        String key = lockKey(schoolId);
+        if (!store.putIfAbsent(key, "queued", LOCK_TTL)) {
+            throw new ApiException(ErrorCode.CALCULATION_IN_PROGRESS);
+        }
+        long jobId = jobs.enqueue(TYPE, schoolId, new Payload(classId, type, period, semester, yearId));
+        store.put(key, String.valueOf(jobId), LOCK_TTL);
+        return new Queued(String.valueOf(jobId));
+    }
+
+    /**
+     * 결과에 쓰이는 시험 기간 (학년도 확인).
+     * The periods a result uses; the period or semester must belong to the year.
+     *
+     * @param yearId     year
+     * @param type       result type
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @return the periods
+     */
+    List<PeriodInfo> neededPeriods(long yearId, ResultType type, Long periodId, Long semesterId) {
+        return switch (type) {
             case PERIOD -> {
                 PeriodInfo p = period(required(periodId, "assessmentPeriodId"));
                 if (yearOfPeriod(p.id()) != yearId) {
@@ -258,27 +316,35 @@ public class ResultService implements JobHandler {
             }
             case YEAR -> periodsOfYear(yearId);
         };
+    }
+
+    /**
+     * 모든 기간이 학교에서 잠겼는지 확인.
+     * Refuses unless every period is locked for the school.
+     *
+     * @param schoolId school
+     * @param periods  periods
+     */
+    void requireLocked(long schoolId, List<PeriodInfo> periods) {
         boolean khmer = "km".equals(LocaleContextHolder.getLocale().getLanguage());
-        for (PeriodInfo p : needed) {
+        for (PeriodInfo p : periods) {
             if (!locks.isLocked(schoolId, p.id())) {
                 throw new ApiException(ErrorCode.PERIOD_NOT_LOCKED, Map.of("period", khmer ? p.nameKh() : p.nameEn()));
             }
         }
-        if (needed.isEmpty() || type != ResultType.PERIOD && needed.stream()
-                .noneMatch(p -> "SEMESTER_EXAM".equals(p.type()))) {
-            throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
-                    List.of(FieldViolation.of(type == ResultType.SEMESTER ? "semesterId" : "academicYearId",
-                            FieldErrorCode.INVALID_VALUE)), Map.of());
-        }
-        // one calculation per school at a time (API-RES-02)
-        String key = lockKey(schoolId);
-        if (!store.putIfAbsent(key, "queued", LOCK_TTL)) {
-            throw new ApiException(ErrorCode.CALCULATION_IN_PROGRESS);
-        }
-        long jobId = jobs.enqueue(TYPE, schoolId, new Payload(classId, type,
-                type == ResultType.PERIOD ? periodId : null, type == ResultType.SEMESTER ? semesterId : null, yearId));
-        store.put(key, String.valueOf(jobId), LOCK_TTL);
-        return new Queued(String.valueOf(jobId));
+    }
+
+    /** Classes (one, or all of the school) whose result is published and not withdrawn. */
+    private List<Long> publishedClasses(long schoolId, long yearId, Long classId, ResultType type, Long periodId,
+            Long semesterId) {
+        // ix_result_publications_school (school, year); the unique key for one class
+        return jdbc.sql("""
+                        select class_id from result_publications
+                        where school_id = ? and academic_year_id = ? and result_type = ?
+                          and assessment_period_id is not distinct from ? and semester_id is not distinct from ?
+                          and withdrawn_at is null""")
+                .param(schoolId).param(yearId).param(type.name()).param(periodId).param(semesterId)
+                .query(Long.class).list().stream().filter(id -> classId == null || id.equals(classId)).toList();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -478,6 +544,35 @@ public class ResultService implements JobHandler {
     private void write(ClassInfo cls, Payload p, List<Ranked> ranked) {
         Long periodId = p.resultType() == ResultType.PERIOD ? p.periodId() : null;
         Long semesterId = p.resultType() == ResultType.SEMESTER ? p.semesterId() : null;
+        // the homeroom teacher's comments stay with the student (API-RES-07)
+        Map<Long, String> comments = new HashMap<>();
+        jdbc.sql("""
+                        select enrollment_id, teacher_comment from student_results
+                        where academic_year_id = ? and class_id = ? and result_type = ?
+                          and assessment_period_id is not distinct from ? and semester_id is not distinct from ?
+                          and teacher_comment is not null""")
+                .param(cls.yearId()).param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId)
+                .query((rs, n) -> comments.put(rs.getLong(1), rs.getString(2))).list();
+        // a published result calculated again (confirmed at the start) is withdrawn until published again, and its
+        // report book PDFs are removed: the retention job deletes the expired files (FR-RES-002)
+        jdbc.sql("""
+                        update result_publications set withdrawn_at = current_timestamp
+                        where class_id = ? and result_type = ? and assessment_period_id is not distinct from ?
+                          and semester_id is not distinct from ? and withdrawn_at is null""")
+                .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).update();
+        // uq_report_book_files starts with enrollment_id; ix_files_expires finds the files to delete
+        jdbc.sql("""
+                        update files set expires_at = current_timestamp
+                        where id in (select b.file_id from report_book_files b join enrollments e on e.id = b.enrollment_id
+                                     where e.class_id = ? and b.result_type = ?
+                                       and b.assessment_period_id is not distinct from ?
+                                       and b.semester_id is not distinct from ?)""")
+                .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).update();
+        jdbc.sql("""
+                        delete from report_book_files
+                        where enrollment_id in (select id from enrollments where class_id = ?) and result_type = ?
+                          and assessment_period_id is not distinct from ? and semester_id is not distinct from ?""")
+                .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).update();
         jdbc.sql("""
                         delete from student_results
                         where academic_year_id = ? and class_id = ? and result_type = ?
@@ -488,12 +583,14 @@ public class ResultService implements JobHandler {
             jdbc.sql("""
                             insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type,
                                                          assessment_period_id, semester_id, total_score, average,
-                                                         average_percent, class_rank, class_size, mention_rule_id)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                                         average_percent, class_rank, class_size, mention_rule_id,
+                                                         teacher_comment)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                     .param(cls.yearId()).param(cls.schoolId()).param(cls.id()).param(r.enrollmentId())
                     .param(p.resultType().name()).param(periodId).param(semesterId).param(r.total()).param(r.average())
                     .param(r.percent()).param(r.rank()).param(r.classSize())
                     .param(r.mention() == null ? null : r.mention().id())
+                    .param(comments.get(r.enrollmentId()))
                     .update();
         }
     }
@@ -535,7 +632,7 @@ public class ResultService implements JobHandler {
         List<RankRow> rows = jdbc.sql("""
                         select r.class_rank, r.class_size, r.enrollment_id, s.id, s.student_code, s.name_kh, s.name_latin,
                                s.gender, r.total_score, r.average, r.average_percent, m.mention_kh, m.mention_en,
-                               m.letter_grade, m.is_passing, r.calculated_at
+                               m.letter_grade, m.is_passing, r.calculated_at, r.id, r.teacher_comment
                         from student_results r
                         join enrollments e on e.id = r.enrollment_id
                         join students s on s.id = e.student_id
@@ -549,11 +646,18 @@ public class ResultService implements JobHandler {
                     return new RankRow(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5),
                             rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9),
                             rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getString(12), rs.getString(13),
-                            rs.getString(14), (Boolean) rs.getObject(15, Boolean.class));
+                            rs.getString(14), (Boolean) rs.getObject(15, Boolean.class), rs.getString(17),
+                            rs.getString(18));
                 })
                 .list();
+        String publishedAt = jdbc.sql("""
+                        select published_at from result_publications
+                        where class_id = ? and result_type = ? and assessment_period_id is not distinct from ?
+                          and semester_id is not distinct from ? and withdrawn_at is null""")
+                .param(cls.id()).param(type.name()).param(period).param(semester)
+                .query((rs, n) -> rs.getTimestamp(1).toInstant().toString()).optional().orElse(null);
         return new RankingList(String.valueOf(cls.id()), cls.name(), type, period == null ? null : String.valueOf(period),
-                semester == null ? null : String.valueOf(semester), calculatedAt[0], rows);
+                semester == null ? null : String.valueOf(semester), calculatedAt[0], publishedAt, rows);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -576,7 +680,7 @@ public class ResultService implements JobHandler {
         return Locale.forLanguageTag(language);
     }
 
-    private ClassInfo classInfo(long classId) {
+    ClassInfo classInfo(long classId) {
         return jdbc.sql("""
                         select c.id, c.school_id, c.academic_year_id, c.grade_id, c.track_id, g.level_id, c.name
                         from classes c join grades g on g.id = c.grade_id where c.id = ?""")

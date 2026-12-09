@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -48,7 +49,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * Year            (S1 + S2) ÷ 2: s1 16.00, s2 18.50, s3 16.75, s4 12.25 → s2, s3, s1, s4
  * </pre>
  */
-// req: FR-RES-001, FR-RES-003, BR-034..037, API-RES-01..03, S4-T05
+// req: FR-RES-001..005, FR-PAR-002, BR-034..040, BR-051, API-RES-01..07, S4-T05, S5-T04, S5-T05
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -83,6 +84,7 @@ class ResultApiIntegrationTest {
     private long directorId;
     private Cookie teacher;
     private Cookie otherDirector;
+    private Cookie homeroom;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -102,8 +104,8 @@ class ResultApiIntegrationTest {
         exam2 = period(semester2, "SEMESTER_EXAM", null, "Semester 2 exam");
         subjectA = subject("Subject A");
         subjectB = subject("Subject B");
-        jdbc.sql("insert into curriculum_subjects (academic_year_id, grade_id, subject_id, max_score, coefficient) "
-                + "values (?, 7, ?, 20, 2), (?, 7, ?, 20, 1)").param(year).param(subjectA).param(year).param(subjectB)
+        jdbc.sql("insert into curriculum_subjects (academic_year_id, grade_id, subject_id, max_score, coefficient, "
+                + "sort_order) values (?, 7, ?, 20, 2, 1), (?, 7, ?, 20, 1, 2)").param(year).param(subjectA).param(year).param(subjectB)
                 .update();
         // lower secondary (grade 7 = level 2): below 50 % fails
         jdbc.sql("""
@@ -127,6 +129,17 @@ class ResultApiIntegrationTest {
         String od = TestAccounts.unique("rodir");
         data.user(od, false, "SCHOOL_DIRECTOR", "SCHOOL", otherSchool);
         otherDirector = TestAccounts.cookies(mvc, od)[0];
+        // the homeroom teacher of 7A (S5-T04 comments)
+        String h = TestAccounts.unique("rhome");
+        long homeroomUser = data.user(h, false, "TEACHER", "SCHOOL", school);
+        String staffCode = TestAccounts.unique("RST");
+        jdbc.sql("insert into staff (registered_school_id, staff_code, name_kh, user_id) values (?, ?, 'គ្រូ', ?)")
+                .param(school).param(staffCode).param(homeroomUser).update();
+        long staffId = jdbc.sql("select id from staff where staff_code = ?").param(staffCode).query(Long.class).single();
+        jdbc.sql("insert into school_staff (school_id, staff_id, position, start_date) values (?, ?, 'TEACHER', ?)")
+                .param(school).param(staffId).param(START.minusYears(1)).update();
+        jdbc.sql("update classes set homeroom_staff_id = ? where id = ?").param(staffId).param(classA).update();
+        homeroom = TestAccounts.cookies(mvc, h)[0];
 
         scores(dec, new String[][] {{"16", "10"}, {"15", "12"}, {"18", "15"}, {null, "9"}});
         scores(exam1, new String[][] {{"10", "10"}, {"20", "20"}, {"12", "6"}, {"6", "6"}});
@@ -319,5 +332,244 @@ class ResultApiIntegrationTest {
         mvc.perform(get("/api/v1/classes/" + classA + "/results").param("resultType", "YEAR").cookie(director))
                 .andExpect(jsonPath("$.rows[*].average", contains(18.5, 16.75, 16.0, 12.25)))
                 .andExpect(jsonPath("$.rows[*].rank", contains(1, 2, 3, 4)));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // S5-T04: publish (API-RES-04), republish after a confirmed recalculation, teacher comment (API-RES-07)
+    // ---------------------------------------------------------------------------------------------
+
+    private static final String DEC_BODY_TYPE = "\"resultType\":\"PERIOD\",\"assessmentPeriodId\":";
+
+    private ResultActions publish(Cookie who) throws Exception {
+        return post(who, "/api/v1/classes/" + classA + "/results/publish", "{" + DEC_BODY_TYPE + dec + "}");
+    }
+
+    private ResultActions comment(Cookie who, String resultId, String text) throws Exception {
+        return mvc.perform(patch("/api/v1/student-results/" + resultId + "/comment").with(csrf()).cookie(who)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en").contentType(MediaType.APPLICATION_JSON)
+                .content(text == null ? "{}" : "{\"teacherComment\":\"" + text + "\"}"));
+    }
+
+    private String resultIdOf(long enrollment) {
+        return String.valueOf(jdbc.sql("select id from student_results where enrollment_id = ? and result_type = "
+                + "'PERIOD' and assessment_period_id = ?").param(enrollment).param(dec).query(Long.class).single());
+    }
+
+    private long publishedRows() {
+        return jdbc.sql("select count(*) from student_results where class_id = ? and published_at is not null")
+                .param(classA).query(Long.class).single();
+    }
+
+    @Test
+    void publishOnlyCurrentResults() throws Exception {
+        String classUrl = "/api/v1/classes/" + classA + "/results/calculate";
+        publish(director).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PERIOD_NOT_LOCKED"));
+        lock(dec);
+        publish(director).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULTS_NOT_CALCULATED"))
+                .andExpect(jsonPath("$.detail").value("Please calculate results before publishing."));
+        calculate(classUrl, "{" + DEC_BODY_TYPE + dec + "}");
+        // a score sheet saved after the calculation (unlocked, corrected, locked again): calculate first
+        jdbc.sql("update score_sheets set updated_at = dateadd('HOUR', 1, current_timestamp) where class_id = ? and "
+                + "assessment_period_id = ? and subject_id = ?").param(classA).param(dec).param(subjectB).update();
+        publish(director).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULTS_NOT_CALCULATED"));
+        jdbc.sql("update score_sheets set updated_at = null where class_id = ?").param(classA).update();
+
+        // only the school's director publishes
+        publish(teacher).andExpect(status().isForbidden());
+        publish(otherDirector).andExpect(status().isNotFound());
+        assertThat(publishedRows()).isZero();
+        publish(director).andExpect(status().isOk())
+                .andExpect(jsonPath("$.publishCount").value(1))
+                .andExpect(jsonPath("$.students").value(4))
+                .andExpect(jsonPath("$.publishedAt").exists());
+        assertThat(publishedRows()).isEqualTo(4);
+        ranking(director, "PERIOD", "assessmentPeriodId", dec).andExpect(jsonPath("$.publishedAt").exists());
+        // publishing again changes nothing and is not audited twice
+        publish(director).andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(1));
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'result_publications' and school_id = ?")
+                .param(school).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void recalculatingAPublishedResultNeedsConfirmationAndWithdrawsIt() throws Exception {
+        String classUrl = "/api/v1/classes/" + classA + "/results/calculate";
+        String body = "{" + DEC_BODY_TYPE + dec + "}";
+        lock(dec);
+        calculate(classUrl, body);
+        String first = resultIdOf(students.get(0));
+        comment(homeroom, first, "Works hard").andExpect(status().isOk());
+        publish(director).andExpect(status().isOk());
+        // a report book PDF made from the published result
+        String key = TestAccounts.unique("rb/");
+        jdbc.sql("insert into files (storage_key, file_name, content_type, size_bytes, sha256, purpose, school_id) "
+                + "values (?, 'rb.pdf', 'application/pdf', 1, ?, 'REPORT_BOOK', ?)")
+                .param(key).param("0".repeat(64)).param(school).update();
+        long file = jdbc.sql("select id from files where storage_key = ?").param(key).query(Long.class).single();
+        jdbc.sql("insert into report_book_files (academic_year_id, school_id, enrollment_id, result_type, "
+                + "assessment_period_id, file_id) values (?, ?, ?, 'PERIOD', ?, ?)")
+                .param(year).param(school).param(students.get(0)).param(dec).param(file).update();
+
+        post(director, classUrl, body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULTS_ALREADY_PUBLISHED"));
+        post(director, "/api/v1/schools/" + school + "/results/calculate", body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULTS_ALREADY_PUBLISHED"));
+        String job = calculate(classUrl, "{" + DEC_BODY_TYPE + dec + ",\"confirmRepublish\":true}");
+        assertThat((String) JsonPath.read(job, "$.status")).isEqualTo("SUCCEEDED");
+
+        // withdrawn: families see nothing until it is published again; the comment stays; the old PDF goes
+        assertThat(publishedRows()).isZero();
+        ranking(director, "PERIOD", "assessmentPeriodId", dec)
+                .andExpect(jsonPath("$.publishedAt").doesNotExist())
+                .andExpect(jsonPath("$.rows[?(@.enrollmentId == '" + students.get(0) + "')].teacherComment")
+                        .value("Works hard"));
+        assertThat(jdbc.sql("select count(*) from report_book_files where file_id = ?").param(file).query(Long.class)
+                .single()).isZero();
+        assertThat(jdbc.sql("select expires_at is not null from files where id = ?").param(file)
+                .query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'result_publications' and school_id = ? "
+                + "and reason is not null").param(school).query(Long.class).single()).isEqualTo(1);
+        // the homeroom teacher may change the comment again before the new publication
+        comment(homeroom, resultIdOf(students.get(0)), "Works very hard").andExpect(status().isOk());
+        publish(director).andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(2));
+        assertThat(publishedRows()).isEqualTo(4);
+    }
+
+    @Test
+    void onlyTheHomeroomTeacherCommentsAndOnlyBeforePublishing() throws Exception {
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+        String id = resultIdOf(students.get(1));
+        comment(teacher, id, "x").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_ASSIGNED_TO_CLASS"));
+        comment(director, id, "x").andExpect(status().isForbidden());
+        comment(otherDirector, id, "x").andExpect(status().isNotFound());
+        comment(homeroom, "999999999", "x").andExpect(status().isNotFound());
+        comment(homeroom, id, "x".repeat(1001)).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].code").value("TOO_LONG"));
+        comment(homeroom, id, "  Good progress  ").andExpect(status().isOk())
+                .andExpect(jsonPath("$.teacherComment").value("Good progress"));
+        comment(homeroom, id, " ").andExpect(status().isOk()).andExpect(jsonPath("$.teacherComment").doesNotExist());
+        comment(homeroom, id, "Good progress").andExpect(status().isOk());
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'student_results' and record_id = ?")
+                .param(Long.parseLong(id)).query(Long.class).single()).isEqualTo(3);
+        publish(director).andExpect(status().isOk());
+        comment(homeroom, id, "Changed").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COMMENT_LOCKED"));
+        assertThat(jdbc.sql("select teacher_comment from student_results where id = ?").param(Long.parseLong(id))
+                .query(String.class).single()).isEqualTo("Good progress");
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // S5-T05: a student's results (API-RES-05) and report book data (API-RES-06), cached once published
+    // ---------------------------------------------------------------------------------------------
+
+    /** A parent login linked as guardian to the student of the enrollment. */
+    private Cookie parentOf(long enrollment) throws Exception {
+        String p = TestAccounts.unique("rpar");
+        long user = data.user(p, false, "PARENT", "SELF", null);
+        String name = TestAccounts.unique("g");
+        jdbc.sql("insert into guardians (name_kh, registered_school_id, user_id) values (?, ?, ?)").param(name)
+                .param(school).param(user).update();
+        jdbc.sql("insert into student_guardians (student_id, guardian_id, relationship, is_primary) select e.student_id, "
+                + "g.id, 'MOTHER', true from enrollments e, guardians g where e.id = ? and g.name_kh = ?")
+                .param(enrollment).param(name).update();
+        return TestAccounts.cookies(mvc, p)[0];
+    }
+
+    private long studentOf(long enrollment) {
+        return jdbc.sql("select student_id from enrollments where id = ?").param(enrollment).query(Long.class).single();
+    }
+
+    private ResultActions book(Cookie who, long student) throws Exception {
+        return mvc.perform(get("/api/v1/students/" + student + "/report-book").param("academicYearId", String.valueOf(year))
+                .param("resultType", "PERIOD").param("assessmentPeriodId", String.valueOf(dec))
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "en").cookie(who));
+    }
+
+    private void absent(long enrollment, LocalDate day, String status) {
+        jdbc.sql("insert into attendance_sessions (academic_year_id, class_id, school_id, attendance_date, taken_by) "
+                + "values (?, ?, ?, ?, ?)").param(year).param(classA).param(school).param(day).param(directorId).update();
+        jdbc.sql("insert into attendance_records (academic_year_id, attendance_session_id, enrollment_id, school_id, "
+                + "attendance_date, status) select ?, id, ?, ?, ?, ? from attendance_sessions where class_id = ? and "
+                + "attendance_date = ?").param(year).param(enrollment).param(school).param(day).param(status)
+                .param(classA).param(day).update();
+    }
+
+    @Test
+    void reportBookForStaffAndOnlyPublishedForTheFamily() throws Exception {
+        long first = studentOf(students.get(0));
+        Cookie parent = parentOf(students.get(0));
+        Cookie otherParent = parentOf(students.get(1));
+        absent(students.get(0), LocalDate.of(2093, 12, 5), "ABSENT_PERMISSION");
+        absent(students.get(0), LocalDate.of(2093, 12, 8), "LATE");
+        absent(students.get(0), LocalDate.of(2093, 11, 20), "ABSENT_NO_PERMISSION");   // November: not December's
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+        comment(homeroom, resultIdOf(students.get(0)), "Works hard").andExpect(status().isOk());
+
+        // staff see the unpublished book: s1 December A 16, B 10 → 42 → 14.00, rank 2 of 4 (tie)
+        book(director, first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.columns[*].nameEn", contains("December test")))
+                .andExpect(jsonPath("$.subjects[*].nameEn", contains("Subject A", "Subject B")))
+                .andExpect(jsonPath("$.subjects[0].marks[0].score").value(16.0))
+                .andExpect(jsonPath("$.subjects[0].coefficient").value(2.0))
+                .andExpect(jsonPath("$.subjects[1].marks[0].score").value(10.0))
+                .andExpect(jsonPath("$.total").value(42.0))
+                .andExpect(jsonPath("$.average").value(14.0))
+                .andExpect(jsonPath("$.rank").value(2))
+                .andExpect(jsonPath("$.classSize").value(4))
+                .andExpect(jsonPath("$.mentionEn").value("Pass"))
+                .andExpect(jsonPath("$.absences.from").value("2093-12-01"))
+                .andExpect(jsonPath("$.absences.to").value("2093-12-31"))
+                .andExpect(jsonPath("$.absences.permission").value(1))
+                .andExpect(jsonPath("$.absences.noPermission").value(0))
+                .andExpect(jsonPath("$.absences.late").value(1))
+                .andExpect(jsonPath("$.teacherComment").value("Works hard"))
+                .andExpect(jsonPath("$.className").value("7A"))
+                .andExpect(jsonPath("$.homeroomTeacher").value("គ្រូ"))
+                .andExpect(jsonPath("$.publishedAt").doesNotExist());
+        book(otherDirector, first).andExpect(status().isNotFound());
+        // the absent student: A absent, B 9
+        book(director, studentOf(students.get(3)))
+                .andExpect(jsonPath("$.subjects[0].marks[0].absent").value(true))
+                .andExpect(jsonPath("$.subjects[0].marks[0].score").doesNotExist());
+
+        // families: nothing before publishing (404, not 403); never another family's child
+        book(parent, first).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
+        book(otherParent, first).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/v1/students/" + first + "/results").param("academicYearId", String.valueOf(year))
+                .cookie(parent)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get("/api/v1/students/" + first + "/results").param("academicYearId", String.valueOf(year))
+                .cookie(director)).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].publishedAt").doesNotExist());
+
+        publish(director).andExpect(status().isOk());
+        book(parent, first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.average").value(14.0))
+                .andExpect(jsonPath("$.teacherComment").value("Works hard"))
+                .andExpect(jsonPath("$.publishedAt").doesNotExist());
+        book(otherParent, first).andExpect(status().isNotFound());
+        book(otherParent, studentOf(students.get(1))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/students/" + first + "/results").param("academicYearId", String.valueOf(year))
+                .cookie(parent)).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].resultType").value("PERIOD"))
+                .andExpect(jsonPath("$[0].rank").value(2));
+        mvc.perform(get("/api/v1/students/" + first + "/results").param("academicYearId", String.valueOf(year))
+                .cookie(otherParent)).andExpect(status().isNotFound());
+
+        // cached once published: a change in the database does not show ...
+        jdbc.sql("update classes set name = '7A-renamed' where id = ?").param(classA).update();
+        book(parent, first).andExpect(jsonPath("$.className").value("7A"));
+        book(director, first).andExpect(jsonPath("$.className").value("7A"))
+                .andExpect(jsonPath("$.publishedAt").exists());
+        // ... until the result is calculated and published again
+        calculate("/api/v1/classes/" + classA + "/results/calculate",
+                "{" + DEC_BODY_TYPE + dec + ",\"confirmRepublish\":true}");
+        book(parent, first).andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
+        publish(director).andExpect(status().isOk());
+        book(parent, first).andExpect(status().isOk()).andExpect(jsonPath("$.className").value("7A-renamed"));
     }
 }

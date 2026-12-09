@@ -265,6 +265,57 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .andExpect(jsonPath("$.rows[0].average").value(47.25));
         mvc.perform(get("/api/v1/classes/" + classId + "/results").param("resultType", "PERIOD")
                 .param("assessmentPeriodId", p).cookie(directorB)).andExpect(status().isNotFound());
+
+        // S5-T04: comment, publish and a confirmed recalculation through the app role (and the worker's scope)
+        String resultId = String.valueOf(owner.sql("select id from student_results_y" + yr).query(Long.class).single());
+        String commentUrl = "/api/v1/student-results/" + resultId + "/comment";
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(commentUrl), directorB,
+                "{\"teacherComment\":\"x\"}")).andExpect(status().isNotFound());
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(commentUrl), teacher,
+                "{\"teacherComment\":\"ល្អ\"}")).andExpect(status().isOk());
+        String publish = "{\"resultType\":\"PERIOD\",\"assessmentPeriodId\":" + period + "}";
+        mvc.perform(json(post("/api/v1/classes/" + classId + "/results/publish"), directorB, publish))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(post("/api/v1/classes/" + classId + "/results/publish"), directorA, publish))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(1));
+        mvc.perform(json(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(commentUrl), teacher,
+                "{\"teacherComment\":\"x\"}")).andExpect(jsonPath("$.code").value("COMMENT_LOCKED"));
+        mvc.perform(json(post("/api/v1/classes/" + classId + "/results/calculate"), directorA, publish))
+                .andExpect(jsonPath("$.code").value("RESULTS_ALREADY_PUBLISHED"));
+        mvc.perform(json(post("/api/v1/classes/" + classId + "/results/calculate"), directorA,
+                "{\"resultType\":\"PERIOD\",\"assessmentPeriodId\":" + period + ",\"confirmRepublish\":true}"))
+                .andExpect(status().isAccepted());
+        worker.runPending();
+        assertThat(owner.sql("select count(*) from result_publications where class_id = ? and withdrawn_at is not null")
+                .param(classId).query(Long.class).single()).isEqualTo(1);
+        assertThat(owner.sql("select teacher_comment from student_results_y" + yr).query(String.class).single())
+                .isEqualTo("ល្អ");
+        mvc.perform(json(post("/api/v1/classes/" + classId + "/results/publish"), directorA, publish))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.publishCount").value(2));
+
+        // S5-T05: the parent reads the published report book under the family rules; another parent gets 404
+        String parentName = TestAccounts.unique("pgpar");
+        long parentUser = data.user(parentName, false, "PARENT", "SELF", null);
+        owner.sql("insert into guardians (name_kh, registered_school_id, user_id) values ('pg-g', ?, ?)").param(schoolA)
+                .param(parentUser).update();
+        owner.sql("insert into student_guardians (student_id, guardian_id, relationship) select ?, id, 'FATHER' from "
+                + "guardians where user_id = ?").param(studentId).param(parentUser).update();
+        String otherName = TestAccounts.unique("pgpar");
+        data.user(otherName, false, "PARENT", "SELF", null);
+        Cookie parent = TestAccounts.cookies(mvc, parentName)[0];
+        Cookie otherParent = TestAccounts.cookies(mvc, otherName)[0];
+        String bookUrl = "/api/v1/students/" + studentId + "/report-book";
+        mvc.perform(get(bookUrl).param("academicYearId", String.valueOf(yr)).param("resultType", "PERIOD")
+                        .param("assessmentPeriodId", p).cookie(parent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subjects[0].marks[0].score").value(47.25))
+                .andExpect(jsonPath("$.teacherComment").value("ល្អ"))
+                .andExpect(jsonPath("$.homeroomTeacher").value("គ្រូ"))
+                .andExpect(jsonPath("$.className").value("7S"));
+        mvc.perform(get(bookUrl).param("academicYearId", String.valueOf(yr)).param("resultType", "PERIOD")
+                .param("assessmentPeriodId", p).cookie(otherParent)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/students/" + studentId + "/results").param("academicYearId", String.valueOf(yr))
+                .cookie(parent)).andExpect(jsonPath("$.length()").value(1));
     }
 
     // req: S3-T06/T07 — attendance through the app role: RLS on sessions / records, year partition, teacher check

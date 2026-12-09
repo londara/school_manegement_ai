@@ -96,6 +96,11 @@ public enum ErrorCode {
     SCORES_INCOMPLETE(HttpStatus.CONFLICT),
     PERIOD_NOT_LOCKED(HttpStatus.CONFLICT),
     CALCULATION_IN_PROGRESS(HttpStatus.CONFLICT),
+    // A.10 Results (Sprint 5: publishing, comments)
+    RESULTS_NOT_CALCULATED(HttpStatus.CONFLICT),
+    RESULTS_ALREADY_PUBLISHED(HttpStatus.CONFLICT),
+    RESULT_NOT_PUBLISHED(HttpStatus.NOT_FOUND),
+    COMMENT_LOCKED(HttpStatus.CONFLICT),
 
     // A.12 Files, imports and jobs (Sprint 2)
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE),

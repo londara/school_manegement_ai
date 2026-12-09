@@ -553,7 +553,7 @@ class PostgresMigrationTest {
         }
     }
 
-    // req: S5-T01, BR-039, BR-051, AMB-004 — a parent sees only their own children, results and scores only once
+    // req: S5-T01, S5-T04, BR-039, BR-051, AMB-004 — a parent sees only their own children, results and scores only once
     // published; a student sees only themselves; staff sessions are not affected
     @Test
     void familiesSeeOnlyTheirOwnChildrenAndOnlyPublishedResults() throws SQLException {
@@ -680,6 +680,19 @@ class PostgresMigrationTest {
                     + ", 'PERIOD', " + january + ", " + parent + ")"))
                     .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
             // staff of the school still see the whole class (the family rules add nothing for them)
+            s.execute("select set_config('app.user_id', '" + staffUser + "', false), set_config('app.family', '', false), "
+                    + "set_config('app.school_ids', '" + school + "', false)");
+            assertThat(text(s, familyCounts)).isEqualTo("2,2,1,1,2,2,4,1");
+        }
+        // S5-T04 (V74): a confirmed recalculation withdraws the publication. The rules alone already hide the
+        // publication and the scores (the result row itself is hidden when the calculation clears published_at).
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("update result_publications set withdrawn_at = now() where class_id = " + classId);
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            s.execute("select set_config('app.user_id', '" + parent + "', false), set_config('app.family', '1', false)");
+            assertThat(text(s, familyCounts)).isEqualTo("1,1,1,1,1,1,0,0");
             s.execute("select set_config('app.user_id', '" + staffUser + "', false), set_config('app.family', '', false), "
                     + "set_config('app.school_ids', '" + school + "', false)");
             assertThat(text(s, familyCounts)).isEqualTo("2,2,1,1,2,2,4,1");
