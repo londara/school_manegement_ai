@@ -1,0 +1,5 @@
+code,name,max,coefficient,counted
+KHM,ភាសាខ្មែរ,50,2,true
+MATH,គណិតវិទ្យា,50,2,true
+SCI,វិទ្យាសាស្ត្រ,50,1,true
+PE,អប់រំកាយ,50,1,false

@@ -2,7 +2,7 @@
 
 > **Sprint**: 5 (weeks 13–14) · **Plan**: [sprint-5-tasks.md](../design/sprint-5-tasks.md) (AGREED by PM 2026-12-09)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 5 Parts A–D
-> **Status**: READY FOR THE PM GATE — Parts A–C ✅, Part D ✅ except **S5-T12 (blocked, waiting for the PM)**; self-evaluation 90; T06–T13 not committed yet (CI pending). History: Part A ✅ (ADR-009 approved 2026-12-09, CI green on `c8aa864`); Part B T04–T05 CI green on `76627c0`
+> **Status**: READY FOR THE PM GATE — Parts A–C ✅, Part D ✅ except **S5-T12 (blocked, waiting for the PM)**; self-evaluation 90; T06–T13 committed (`aae53cf`, `f191461`), CI green. History: Part A ✅ (ADR-009 approved 2026-12-09, CI green on `c8aa864`); Part B T04–T05 CI green on `76627c0`
 
 ---
 
@@ -99,7 +99,7 @@ S5-T10 check: frontend `tsc` + ESLint clean, Vitest **397 tests, 0 failures**, 9
 | Task | Status | Notes |
 |---|---|---|
 | S5-T11 Load: results day + PDF jobs | ✅ Done | `src/infra/load/results-day.js` (k6) + README section + CI smoke (last in the `e2e` job: 30 parents of 10 schools at 5/s). setup() acts as each director (lock the first test, calculate the school, publish every class; a second run is harmless) and can time class PDFs (`PDF_CLASSES`). Each virtual user is a parent on their own phone: children → summary → report book list → report book, sending the last ETag like a browser. Thresholds: report book p95/p99 ≤ 50/150 ms (NFR-PERF-01, cached), other reads ≤ 200/500 ms, errors < 0.1 %, no failed login, ≥ 1 book read, setup must publish ≥ 1 class (a run that did no work fails). **One fix in the synthetic data found by it** (below) |
-| S5-T12 Known answers + report book layout | ⏸ Blocked — waiting for the PM | Needs one official filled score sheet (anonymized) with EXT-001 / EXT-002, and an official report book. Neither is in the repository yet |
+| S5-T12 Known answers + report book layout | ⏸ Prepared — waiting for the PM's documents | Needs one official filled score sheet (anonymized) with EXT-001 / EXT-002, and an official report book. **Ready for them (2026-12-09)**: <ul><li>`OfficialSheetTest` + `OfficialSheetComparison`: every folder under `src/test/resources/official-sheets/` (sheet, subjects = EXT-001, mention bands = EXT-002, rules) is run through the same calculator as the result job; total, average, percent, rank and mention are compared per student (Khmer digits and 45 / 45.00 read as equal) and a report `target/official-sheets/<case>.md` lists every difference. A case passes when each difference has a PM decision in `decisions.csv`. Without a case the test is skipped with "waiting for the PM". A made-up example with two deliberate differences proves it (one open, one decided), and an incomplete sheet is reported, not guessed. Format and anonymizing rules: `official-sheets/README.md`</li><li>[Report book layout checklist](../qa/report-book-layout-checklist.md): 40 items in 6 groups, with what our PDF shows today, to fill in against the official book</li><li>[What to send](../qa/S5-T12-what-to-send.md): a short request for the school (one class, one test, the subject and mention tables, one report book; names covered)</li></ul> |
 
 ### S5-T11 setup
 
@@ -191,3 +191,4 @@ Confirmed in the code: /me paths always use the family view (also for staff who 
 | PDF jobs | ≈ 95–100 class PDFs / min / worker; 10,000 schools × all classes ≈ 51 worker-hours, spread over the two results weeks |
 
 **CI (first run with the real renderer, `aae53cf`)**: everything green except the real Chromium test: Ubuntu 24.04 blocks unprivileged user namespaces with AppArmor, so Chromium's sandbox could not start (exit 133). The backend and e2e jobs now allow them on the throw-away runner (`kernel.apparmor_restrict_unprivileged_userns=0`), so CI renders **with** the sandbox. The same restriction exists on Ubuntu 23.10+ nodes: input for the PM's `--no-sandbox` decision for the worker pod (ADR-009).
+**CI green on `f191461`** (run 48241484908): migrations, testdata, backend (H2 + PostgreSQL + Redis 8 + real Chromium with the sandbox, migration check), frontend, helm, e2e (E2E 1–11 on desktop and Android, attendance + score + results-day load smokes).
