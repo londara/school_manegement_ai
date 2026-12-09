@@ -11,6 +11,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
+import kh.sms.people.application.FamilyAccountService;
+import kh.sms.people.application.FamilyAccountService.NewLogin;
 import kh.sms.people.application.GuardianService;
 import kh.sms.people.application.GuardianService.GuardianValues;
 import kh.sms.people.application.GuardianService.LinkedGuardian;
@@ -21,6 +23,7 @@ import kh.sms.people.application.StudentService.StudentDetail;
 import kh.sms.people.application.StudentService.StudentRow;
 import kh.sms.people.application.StudentService.StudentValues;
 import kh.sms.shared.web.PageResponse;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -150,8 +153,18 @@ public class StudentController {
             @Pattern(regexp = PHONE_OR_EMPTY) String phone, @Size(max = 100) String occupation) {
     }
 
+    /**
+     * 로그인 만들기 요청.
+     * A family login; without a username one is made (guardian {@code p<id>}, student: the student code).
+     *
+     * @param username username or {@code null}
+     */
+    public record AccountRequest(@Size(min = 3, max = 100) @Pattern(regexp = "^[A-Za-z0-9._-]+$") String username) {
+    }
+
     private final StudentService students;
     private final GuardianService guardians;
+    private final FamilyAccountService accounts;
 
     /**
      * 생성자.
@@ -159,10 +172,44 @@ public class StudentController {
      *
      * @param students  student service
      * @param guardians guardian service
+     * @param accounts  parent and student logins
      */
-    public StudentController(StudentService students, GuardianService guardians) {
+    public StudentController(StudentService students, GuardianService guardians, FamilyAccountService accounts) {
         this.students = students;
         this.guardians = guardians;
+        this.accounts = accounts;
+    }
+
+    /**
+     * 보호자 로그인 만들기.
+     * Creates a parent login for the guardian; the temporary password is shown once (never cached).
+     *
+     * @param guardianId guardian
+     * @param body       optional username
+     * @return 201 with the login
+     */
+    // req: API-STU-10
+    @PostMapping("/guardians/{guardianId}/account")
+    public ResponseEntity<NewLogin> guardianAccount(@PathVariable long guardianId,
+            @Valid @RequestBody(required = false) AccountRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(accounts.guardianLogin(guardianId, body == null ? null : body.username()));
+    }
+
+    /**
+     * 학생 로그인 만들기 (10–12학년).
+     * Creates a login for an upper-secondary student (grades 10–12, AMB-004).
+     *
+     * @param studentId student
+     * @param body      optional username
+     * @return 201 with the login
+     */
+    // req: FR-PAR-003, AMB-004
+    @PostMapping("/students/{studentId}/account")
+    public ResponseEntity<NewLogin> studentAccount(@PathVariable long studentId,
+            @Valid @RequestBody(required = false) AccountRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(accounts.studentLogin(studentId, body == null ? null : body.username()));
     }
 
     /**

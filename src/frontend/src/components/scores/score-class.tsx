@@ -3,7 +3,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ChevronLeft, ChevronRight, Lock } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, ListOrdered, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -17,7 +17,7 @@ import { nameOf } from "@/hooks/use-reference";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
-import type { AssessmentPeriod, ScoreOverview } from "@/lib/types";
+import type { AssessmentPeriod, ScoreOverview, TeacherHome } from "@/lib/types";
 import { useClassDetail } from "../classes/shared";
 
 /** Query key of a school's test periods of a year (with that school's locks). */
@@ -129,11 +129,28 @@ function SubjectList({ classId, period }: { classId: string; period: AssessmentP
     retry: false,
   });
   const data = overview.data;
+  // the teacher's classes (same query as the class list, cached): is this their homeroom class?
+  const teaching = useQuery({
+    queryKey: ["me-teaching"],
+    queryFn: () => api<TeacherHome>("/api/v1/me/teaching"),
+    retry: false,
+  });
+  const homeroom = teaching.data?.classes.some((c) => c.classId === classId && c.homeroom) ?? false;
   return (
     <div className="space-y-3">
-      <Button asChild variant="outline" className="h-11">
-        <Link href={`/scores/classes/${classId}`}><ChevronLeft />{t("scores.class.otherPeriod")}</Link>
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline" className="h-11">
+          <Link href={`/scores/classes/${classId}`}><ChevronLeft />{t("scores.class.otherPeriod")}</Link>
+        </Button>
+        {homeroom && (
+          // S5-T09: the homeroom teacher reads the ranking and writes each student's comment there
+          <Button asChild variant="outline" className="h-11">
+            <Link href={`/scores/classes/${classId}/ranking?type=PERIOD&period=${period.id}`}>
+              <ListOrdered />{t("scores.class.rankingComments")}
+            </Link>
+          </Button>
+        )}
+      </div>
       {period.locked && (
         <Alert><Lock /><AlertDescription>{t("scores.class.lockedBanner")}</AlertDescription></Alert>
       )}

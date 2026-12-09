@@ -93,7 +93,8 @@ where not exists (select 1 from curriculum_subjects cs where cs.academic_year_id
       yield `with sh as (
 insert into score_sheets (academic_year_id, class_id, school_id, assessment_period_id, subject_id, entered_by, entered_at)
 select y.id, c.id, c.school_id, p.id, cs.subject_id, coalesce(uh.id, ud.id),
-       (date ${lit(p.day)} + time '10:00') at time zone 'Asia/Phnom_Penh'
+       -- never in the future: a sheet "saved" after now would look changed since any calculation (S5-T11)
+       least((date ${lit(p.day)} + time '10:00') at time zone 'Asia/Phnom_Penh', now())
 from classes c
 join academic_years y on y.id = c.academic_year_id and y.name = ${y}
 join schools s on s.id = c.school_id and s.emis_code like 'SYN-%'

@@ -31,14 +31,14 @@ describe("AppShell", () => {
     expect(users).toHaveAttribute("href", "/users");
     expect(users).toHaveAttribute("data-active", "true");
     expect(screen.getByRole("link", { name: "Students" })).toHaveAttribute("href", "/students");
-    expect(screen.getByText("Sprint 5")).toBeInTheDocument();
+    expect(screen.getByText("Sprint 6")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roles & permissions" })).not.toBeInTheDocument();
   });
 
   it("shows sprint numbers in Khmer digits on Khmer screens", async () => {
     routeFetch([["GET", "/api/v1/me", () => json(200, ME)]]);
     renderWithProviders(<AppShell><p>body</p></AppShell>, "km");
-    expect(await screen.findByText("ដំណាក់កាល ៥")).toBeInTheDocument();
+    expect(await screen.findByText("ដំណាក់កាល ៦")).toBeInTheDocument();
   });
 
   it("sends a first-login user to change the password before showing anything", async () => {

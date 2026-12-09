@@ -9,7 +9,8 @@ const km = MSG.km; // the bootstrap admin's language is Khmer
 setup("super admin: first login, locations, school, two directors", async ({ page }) => {
   // 1. First login with the bootstrap password → forced password change → home
   await login(page, env("E2E_ADMIN_USERNAME"), env("E2E_ADMIN_PASSWORD"));
-  await changePassword(page, env("E2E_ADMIN_PASSWORD"), newPassword());
+  const adminPassword = newPassword();
+  await changePassword(page, env("E2E_ADMIN_PASSWORD"), adminPassword);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(km.home.welcome.replace(" {name}", ""));
 
   // 2. Import one district and one commune (the seed has provinces only)
@@ -56,5 +57,5 @@ setup("super admin: first login, locations, school, two directors", async ({ pag
     await expect(page).toHaveURL(/\/users\/\d+$/);
     directors[project] = { username, tempPassword, displayName };
   }
-  saveState({ schoolName, directors });
+  saveState({ schoolName, directors, adminPassword });
 });

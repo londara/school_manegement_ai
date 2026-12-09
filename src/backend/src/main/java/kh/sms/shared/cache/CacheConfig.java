@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair;
@@ -59,7 +60,12 @@ public class CacheConfig implements CachingConfigurer {
                 .entryTtl(Duration.ofHours(24))
                 .disableCachingNullValues()
                 .prefixCacheNameWith("sms:cache:");
-        RedisCacheManager.RedisCacheManagerBuilder builder = RedisCacheManager.builder(connectionFactory)
+        // S5-T13: immediate writes. By default (Spring Data Redis 4) an eviction is sent asynchronously with UNLINK and
+        // not waited for: a read right after the commit could still get the old entry, and on Redis < 4 (the Windows
+        // service of developer PCs) UNLINK fails silently, so changed lists stayed stale for their whole TTL. With
+        // immediate writes evict / clear are a DEL that has finished when the call returns.
+        RedisCacheManager.RedisCacheManagerBuilder builder = RedisCacheManager
+                .builder(RedisCacheWriter.create(connectionFactory, writer -> writer.immediateWrites()))
                 .cacheDefaults(base);
         for (CacheSpec spec : specs) {
             builder.withCacheConfiguration(spec.name(), base.entryTtl(spec.ttl())

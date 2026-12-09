@@ -34,6 +34,35 @@ const stub = (periods = PERIODS, overview: () => Response = () => json(200, OVER
 ]);
 
 describe("ScoreClassView", () => {
+  // S5-T09: the homeroom teacher reaches the ranking list (and the comments) from the test
+  it("links the homeroom teacher to the ranking and comments of the test", async () => {
+    const teaching = (homeroom: boolean) => ["GET", "/api/v1/me/teaching", () => json(200, {
+      academicYearId: "3",
+      classes: [{ classId: "50", className: "7A", gradeId: 7, schoolId: "9", homeroom, students: 40, subjects: [] }],
+    })] as Parameters<typeof routeFetch>[0][number];
+    routeFetch([
+      ["GET", "/api/v1/classes/50", () => json(200, CLASS)],
+      ["GET", "/api/v1/academic-years/3/assessment-periods", () => json(200, PERIODS)],
+      ["GET", "/api/v1/academic-years/3/semesters", () => json(200, [])],
+      ["GET", "/api/v1/classes/50/scores/overview", () => json(200, OVERVIEW)],
+      teaching(true),
+    ]);
+    const { unmount } = renderWithProviders(<ScoreClassView classId="50" periodId="7" />);
+    expect(await screen.findByRole("link", { name: "Ranking and comments" }))
+      .toHaveAttribute("href", "/scores/classes/50/ranking?type=PERIOD&period=7");
+    unmount();
+    routeFetch([
+      ["GET", "/api/v1/classes/50", () => json(200, CLASS)],
+      ["GET", "/api/v1/academic-years/3/assessment-periods", () => json(200, PERIODS)],
+      ["GET", "/api/v1/academic-years/3/semesters", () => json(200, [])],
+      ["GET", "/api/v1/classes/50/scores/overview", () => json(200, OVERVIEW)],
+      teaching(false),
+    ]);
+    renderWithProviders(<ScoreClassView classId="50" periodId="7" />);
+    await screen.findByRole("list", { name: "Choose the subject" });
+    expect(screen.queryByRole("link", { name: "Ranking and comments" })).not.toBeInTheDocument();
+  });
+
   it("lists the tests of the year by semester, in order, with the school's lock", async () => {
     const fetch = stub();
     renderWithProviders(<ScoreClassView classId="50" />);

@@ -8,6 +8,8 @@ import java.util.List;
 import kh.sms.scores.application.PublicationService;
 import kh.sms.scores.application.PublicationService.Comment;
 import kh.sms.scores.application.PublicationService.Publication;
+import kh.sms.scores.application.ReportBookPdfService;
+import kh.sms.scores.application.ReportBookPdfService.StudentPdf;
 import kh.sms.scores.application.ReportBookService;
 import kh.sms.scores.application.ReportBookService.ReportBook;
 import kh.sms.scores.application.ReportBookService.ResultSummary;
@@ -15,6 +17,7 @@ import kh.sms.scores.application.ResultService;
 import kh.sms.scores.application.ResultService.Queued;
 import kh.sms.scores.application.ResultService.RankingList;
 import kh.sms.scores.application.ResultService.ResultType;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,9 +32,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 성적 계산·석차 API.
  * Result calculation (background job), the class ranking list, publishing, the teacher comment, a student's results
- * and report book data (API §9.13).
+ * report book data and report book PDFs (API §9.13).
  */
-// req: FR-RES-001..005, API-RES-01..07
+// req: FR-RES-001..005, API-RES-01..09
 @Tag(name = "16 Results", description = "Calculate averages, ranks and mentions (job); class ranking list (API-RES)")
 @RestController
 @RequestMapping("/api/v1")
@@ -79,6 +82,7 @@ public class ResultController {
     private final ResultService results;
     private final PublicationService publications;
     private final ReportBookService books;
+    private final ReportBookPdfService pdfs;
 
     /**
      * 생성자.
@@ -87,11 +91,14 @@ public class ResultController {
      * @param results      result service
      * @param publications publishing and comments
      * @param books        a student's results and report books
+     * @param pdfs         report book PDFs
      */
-    public ResultController(ResultService results, PublicationService publications, ReportBookService books) {
+    public ResultController(ResultService results, PublicationService publications, ReportBookService books,
+            ReportBookPdfService pdfs) {
         this.results = results;
         this.publications = publications;
         this.books = books;
+        this.pdfs = pdfs;
     }
 
     /**
@@ -201,5 +208,43 @@ public class ResultController {
             @RequestParam ResultType resultType, @RequestParam(required = false) Long assessmentPeriodId,
             @RequestParam(required = false) Long semesterId) {
         return books.reportBook(studentId, academicYearId, resultType, assessmentPeriodId, semesterId);
+    }
+
+    /**
+     * 학생 성적표 PDF.
+     * One student's report book PDF (published results): 200 with a download link when it is stored, else 202
+     * with the job that makes it (ask again when the job has finished).
+     *
+     * @param studentId          student
+     * @param academicYearId     year
+     * @param resultType         PERIOD, SEMESTER or YEAR
+     * @param assessmentPeriodId period (PERIOD)
+     * @param semesterId         semester (SEMESTER)
+     * @return READY or PENDING
+     */
+    // req: API-RES-09
+    @GetMapping("/students/{studentId}/report-book/pdf")
+    public ResponseEntity<StudentPdf> reportBookPdf(@PathVariable long studentId, @RequestParam long academicYearId,
+            @RequestParam ResultType resultType, @RequestParam(required = false) Long assessmentPeriodId,
+            @RequestParam(required = false) Long semesterId) {
+        StudentPdf pdf = pdfs.studentPdf(studentId, academicYearId, resultType, assessmentPeriodId, semesterId);
+        return ResponseEntity.status("READY".equals(pdf.status()) ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .cacheControl(CacheControl.noStore()).body(pdf);
+    }
+
+    /**
+     * 학급 전체 성적표 PDF (작업).
+     * Report books of the whole class in one PDF, as a job; the job's file is the PDF.
+     *
+     * @param classId class
+     * @param body    which result
+     * @return 202 with the job
+     */
+    // req: API-RES-08
+    @PostMapping("/classes/{classId}/report-books/pdf")
+    public ResponseEntity<Queued> classReportBooks(@PathVariable long classId,
+            @Valid @RequestBody PublishRequest body) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(pdfs.classPdf(classId, body.resultType(),
+                body.assessmentPeriodId(), body.semesterId()));
     }
 }

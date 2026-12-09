@@ -3,17 +3,19 @@ import enBase from "./en.json";
 import enAcademic from "./en/academic.json";
 import enAttendance from "./en/attendance.json";
 import enClasses from "./en/classes.json";
+import enFamily from "./en/family.json";
 import enPeople from "./en/people.json";
 import enScores from "./en/scores.json";
 import kmBase from "./km.json";
 import kmAcademic from "./km/academic.json";
 import kmAttendance from "./km/attendance.json";
 import kmClasses from "./km/classes.json";
+import kmFamily from "./km/family.json";
 import kmPeople from "./km/people.json";
 import kmScores from "./km/scores.json";
 
-/** All messages per language: the base file plus the area files (academic, people, classes, attendance, scores). */
+/** All messages per language: the base file plus the area files (academic, people, classes, attendance, scores, family). */
 export const MESSAGES = {
-  km: { ...kmBase, ...kmAcademic, ...kmPeople, ...kmClasses, ...kmAttendance, ...kmScores },
-  en: { ...enBase, ...enAcademic, ...enPeople, ...enClasses, ...enAttendance, ...enScores },
+  km: { ...kmBase, ...kmAcademic, ...kmPeople, ...kmClasses, ...kmAttendance, ...kmScores, ...kmFamily },
+  en: { ...enBase, ...enAcademic, ...enPeople, ...enClasses, ...enAttendance, ...enScores, ...enFamily },
 };

@@ -35,11 +35,12 @@ describe("Home page", () => {
       [expect.stringContaining("My classes"), "/teaching"],
       [expect.stringContaining("Today"), "/attendance/today"],
       [expect.stringContaining("Scores"), "/scores"],
-      [expect.stringContaining("My children"), "/soon/my-children"],
+      [expect.stringContaining("My children"), "/my-children"],
       [expect.stringContaining("Announcements"), "/soon/announcements"],
     ]);
     // "home" itself is not a quick link; screens of later sprints say when they come
-    expect(screen.getByRole("link", { name: /My children/ })).toHaveTextContent("Coming soon · Sprint 5");
+    expect(screen.getByRole("link", { name: /Announcements/ })).toHaveTextContent("Coming soon · Sprint 6");
+    expect(screen.getByRole("link", { name: /My children/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /Scores/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /Today/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /My classes/ })).not.toHaveTextContent("Coming soon");
@@ -68,6 +69,6 @@ describe("Home page", () => {
     renderWithProviders(<HomePage />, "km");
     expect(await screen.findByText("គ្រូ")).toBeInTheDocument();
     expect(screen.getByText("· សាលា ១៥")).toBeInTheDocument();
-    expect(screen.getAllByText(/ដំណាក់កាល ៥/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ដំណាក់កាល ៦/).length).toBeGreaterThan(0);
   });
 });

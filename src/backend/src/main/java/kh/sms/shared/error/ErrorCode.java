@@ -54,6 +54,8 @@ public enum ErrorCode {
     // A.5 Schools, users, staff, students (codes used from Sprint 1 Part B)
     DUPLICATE_CODE(HttpStatus.CONFLICT),
     USERNAME_TAKEN(HttpStatus.CONFLICT),
+    ACCOUNT_EXISTS(HttpStatus.CONFLICT),
+    STUDENT_LOGIN_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_CONTENT),
     CANNOT_DISABLE_SELF(HttpStatus.UNPROCESSABLE_CONTENT),
     STAFF_ALREADY_ASSIGNED(HttpStatus.CONFLICT),
     SCHOOL_INACTIVE(HttpStatus.CONFLICT),
@@ -96,11 +98,16 @@ public enum ErrorCode {
     SCORES_INCOMPLETE(HttpStatus.CONFLICT),
     PERIOD_NOT_LOCKED(HttpStatus.CONFLICT),
     CALCULATION_IN_PROGRESS(HttpStatus.CONFLICT),
+    YEAR_NOT_READY(HttpStatus.CONFLICT),
+    PROMOTION_INCOMPLETE(HttpStatus.CONFLICT),
+    NEXT_YEAR_MISSING(HttpStatus.UNPROCESSABLE_CONTENT),
+    YEAR_CLOSED(HttpStatus.CONFLICT),
     // A.10 Results (Sprint 5: publishing, comments)
     RESULTS_NOT_CALCULATED(HttpStatus.CONFLICT),
     RESULTS_ALREADY_PUBLISHED(HttpStatus.CONFLICT),
     RESULT_NOT_PUBLISHED(HttpStatus.NOT_FOUND),
     COMMENT_LOCKED(HttpStatus.CONFLICT),
+    PDF_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
 
     // A.12 Files, imports and jobs (Sprint 2)
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE),

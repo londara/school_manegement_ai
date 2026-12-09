@@ -70,12 +70,48 @@ takes a full CPU core and about 19 MB of memory. The backend therefore runs at m
 once (`app.security.password.max-concurrent`). Extra logins wait their turn, and a login that cannot start within
 10 s gets "busy, try again" (`SERVICE_UNAVAILABLE`). This keeps attendance fast while everyone logs in.
 
+## Results day (`results-day.js`, S5-T11)
+
+Just after a school publishes a test's results, the parents open the app. Each virtual user is one synthetic
+parent (`syn.s00001.p0001` …, data loaded with `--scores --parents`) on their own phone: it logs in once, then
+each round opens the home screen as the app does — my children, one child's summary, the list of published
+report books and the report book (API-PAR-01..04) — sending the last ETag (`If-None-Match`) like a browser.
+
+`setup()` first makes the results exist, as the directors would, for schools 1..`SCHOOLS`: lock the first test,
+calculate the school (job), publish every class. Running it again is harmless (locked / published stay so). With
+`PDF_CLASSES` > 0 it then asks for that many class report book PDFs and prints how long they took (needs
+Chromium on the backend, `APP_PDF_CHROMIUM_PATH`).
+
+```bash
+k6 run -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD=... -e SCHOOLS=100 -e PARENTS=10 -e VUS=1000 \
+       -e RATE=50 -e RAMP=60s -e DURATION=2m -e PDF_CLASSES=100 src/infra/load/results-day.js
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCHOOLS`, `PARENTS` | 10, 10 | Schools published in setup; parents `p0001…` per school used as virtual users |
+| `VUS` | 100 | Virtual users = parents in use (at most `SCHOOLS × PARENTS`) |
+| `RATE`, `DURATION`, `RAMP` | 10, `1m`, — | Home screens per second; `RAMP` first climbs from 1/s (parents join over time) |
+| `PDF_CLASSES` | 0 | Class report book PDFs to time in setup |
+| `JOB_WAIT_S` | 600 | Longest wait for one setup job |
+
+| Threshold | Requirement |
+|---|---|
+| report book `p(95) < 50 ms`, `p(99) < 150 ms` | NFR-PERF-01 (published book: cached read) |
+| children, summary, results `p(95) < 200 ms`, `p(99) < 500 ms` | NFR-PERF-02 |
+| `http_req_failed{phase:work} < 0.1 %`, checks > 99.9 % | NFR-SCALE-01 |
+| no failed login, at least one report book read; setup must publish at least one class | a run that did no work must not pass |
+
+`304` answers (ETag unchanged) count as success and are shown; `no child / no book` counts parents whose child
+has no published book (e.g. a class whose scores were incomplete).
+
 ## CI
 
 The `e2e` job runs a 30-second smoke test after the E2E tests: 30 teachers (10 schools × 3) at 5 rounds per
 second, with the same thresholds. It proves that the script and the API still fit together and catches large
 regressions. The full-size numbers come from runs like the one above; results are recorded in
-`docs/sprints/SPRINT-3-LOG.md`.
+`docs/sprints/SPRINT-3-LOG.md`. The same job also runs `scores-month-end.js` (30 teachers) and, last,
+`results-day.js` (30 parents of 10 schools at 5 home screens/s, no PDF timing) — results in the Sprint 4 and 5 logs.
 
 ---
 

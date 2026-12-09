@@ -75,6 +75,49 @@
     "myClassesBody": "Tap a class to see its students.",
     "homeroomBadge": "Homeroom",
     "noTeachingClasses": "You have no classes in this school year yet. Ask your school director to assign you.",
-    "yearLabel": "School year {name}"
+    "yearLabel": "School year {name}",
+    "promotion": {
+      "title": "Promotion",
+      "body": "At the end of the year: each student is promoted, repeats or graduates, and gets a place in next year's class.",
+      "noNextYear": "Create the next school year (with its classes) before promoting students.",
+      "noNextClasses": "The next school year has no classes yet. Create them first.",
+      "from": "From {year}",
+      "nextYear": "Next school year",
+      "endingYear": "School year that ends",
+      "classes": "Classes to promote",
+      "include": "Promote",
+      "includeClass": "Promote {name}",
+      "promotedTo": "Promoted to",
+      "repeatTo": "Repeaters to",
+      "promotedToFor": "Next year's class for promoted students of {name}",
+      "repeatToFor": "Next year's class for repeaters of {name}",
+      "noTarget": "—",
+      "preview": "Preview",
+      "previewTitle": "Preview",
+      "passRule": "Suggested from the year result: promoted from {percent} %",
+      "missing": "{count} students have no year result. Calculate the year results or choose a result for each.",
+      "student": "Student",
+      "percent": "Year %",
+      "suggested": "Suggested",
+      "result": "Result",
+      "resultFor": "Result of {name}",
+      "results": {
+        "PROMOTED": "Promoted",
+        "REPEAT": "Repeat",
+        "GRADUATED": "Graduated"
+      },
+      "count": {
+        "PROMOTED": "{count} promoted",
+        "REPEAT": "{count} repeat",
+        "GRADUATED": "{count} graduated",
+        "missing": "{count} without result"
+      },
+      "confirm": "Promote",
+      "confirmTitle": "Promote these students?",
+      "confirmBody": "Each student's result is saved and next year's places are created. This year's records are kept and cannot be changed afterwards.",
+      "running": "Promoting…",
+      "done": "Done: {promoted} promoted, {repeat} repeat, {graduated} graduated ({already} were already done).",
+      "failed": "The promotion failed."
+    }
   }
 }

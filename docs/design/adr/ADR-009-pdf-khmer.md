@@ -72,4 +72,13 @@ The Java library cannot be used: its output is not readable Khmer, and fixing sh
 - [ ] A Khmer reader checks the sample text (RA-1-06 native-speaker review).
 - [ ] PM: an official report book (anonymized) to copy its layout and wording (S5-T12).
 - [ ] Add the Khmer rendering risk to the risk register.
-- [ ] Worker image: `chrome-headless-shell` + `fonts-khmeros` (S5-T06).
+- [x] Worker image: `chrome-headless-shell` + `fonts-khmeros` (S5-T06). Done as a second build target
+  (`--target worker` → image `school-sms-worker`); the API image (`--target api`) has no browser. Chrome for Testing
+  pinned to **159.0.8154.6** (`ARG CHROME_HEADLESS_SHELL_VERSION`, the version the tests ran with); CI's backend job
+  downloads the same version and runs the real render test.
+- [x] Sandbox (S5-T06): the worker pod runs non-root with a read-only root filesystem, no capabilities and the
+  RuntimeDefault seccomp profile; Chromium's own sandbox cannot start there, so the worker passes `--no-sandbox`
+  (`worker.pdfNoSandbox` in the Helm values). The isolation is the pod settings above plus the page itself: our
+  own HTML, every value escaped, no scripts, and a Content-Security-Policy (`default-src 'none'`) that blocks every
+  load. Revisit if the cluster later allows user namespaces.
+- [ ] First deploy: check a report book PDF from the worker pod (fonts installed, memory within the 2 GiB limit).

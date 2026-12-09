@@ -12,6 +12,8 @@ export type Lang = keyof typeof MSG;
 export type State = {
   schoolName: string;
   directors: Record<string, { username: string; tempPassword: string; displayName: string }>;
+  /** The super admin's password after the forced change (S5-T13: E2E 11 creates the next school year). */
+  adminPassword: string;
 };
 
 const STATE_FILE = join(__dirname, ".state", "state.json");

@@ -2,11 +2,13 @@ package kh.sms.scores;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import kh.sms.jobs.JobWorker;
 import kh.sms.shared.redis.InMemoryFastStore;
+import kh.sms.support.FakePdfRenderer;
 import kh.sms.support.TestAccounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +52,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * Year            (S1 + S2) ÷ 2: s1 16.00, s2 18.50, s3 16.75, s4 12.25 → s2, s3, s1, s4
  * </pre>
  */
-// req: FR-RES-001..005, FR-PAR-002, BR-034..040, BR-051, API-RES-01..07, S4-T05, S5-T04, S5-T05
+// req: FR-RES-001..005, FR-PAR-002, BR-034..040, BR-051, API-RES-01..09, S4-T05, S5-T04..T06
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -571,5 +574,251 @@ class ResultApiIntegrationTest {
         book(parent, first).andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
         publish(director).andExpect(status().isOk());
         book(parent, first).andExpect(status().isOk()).andExpect(jsonPath("$.className").value("7A-renamed"));
+    }
+
+    // S5-T08 (RA-4-06): a YEAR result needs a test in every semester
+    @Test
+    void yearResultsWaitForATestInEverySemester() throws Exception {
+        String name = TestAccounts.unique("R").substring(0, 10);
+        LocalDate start = START.plusYears(2);
+        jdbc.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)")
+                .param(name).param(start).param(start.plusMonths(10).minusDays(1)).update();
+        long other = jdbc.sql("select id from academic_years where name = ?").param(name).query(Long.class).single();
+        jdbc.sql("insert into semesters (academic_year_id, number, start_date, end_date) values (?, 1, ?, ?), "
+                + "(?, 2, ?, ?)").param(other).param(start).param(start.plusMonths(5).minusDays(1)).param(other)
+                .param(start.plusMonths(5)).param(start.plusMonths(10).minusDays(1)).update();
+        jdbc.sql("""
+                        insert into assessment_periods (academic_year_id, semester_id, period_type, name_kh, name_en)
+                        select ?, id, 'SEMESTER_EXAM', 'ប្រឡង', 'Exam' from semesters where academic_year_id = ? and number = 1""")
+                .param(other).param(other).update();
+        String body = "{\"resultType\":\"YEAR\",\"academicYearId\":" + other + "}";
+        post(director, "/api/v1/schools/" + school + "/results/calculate", body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("YEAR_NOT_READY"))
+                .andExpect(jsonPath("$.detail").value("Year results need at least one test in every semester. "
+                        + "No test yet in semester 2."));
+        // this test's year has tests in both semesters: only the lock is missing
+        post(director, "/api/v1/schools/" + school + "/results/calculate",
+                "{\"resultType\":\"YEAR\",\"academicYearId\":" + year + "}")
+                .andExpect(jsonPath("$.code").value("PERIOD_NOT_LOCKED"));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // S5-T07: parent and student self-service (API-PAR-01..05)
+    // ---------------------------------------------------------------------------------------------
+
+    private ResultActions me(Cookie who, String path) throws Exception {
+        return mvc.perform(get("/api/v1/me" + path).header(HttpHeaders.ACCEPT_LANGUAGE, "en").cookie(who));
+    }
+
+    @Test
+    void parentsSeeOnlyTheirOwnChildrenAndOnlyPublishedResults() throws Exception {
+        long first = studentOf(students.get(0));
+        long second = studentOf(students.get(1));
+        Cookie parent = parentOf(students.get(0));
+        Cookie otherParent = parentOf(students.get(1));
+        absent(students.get(0), LocalDate.of(2093, 12, 5), "ABSENT_PERMISSION");
+        absent(students.get(0), LocalDate.of(2093, 12, 8), "LATE");
+        absent(students.get(0), LocalDate.of(2093, 11, 20), "ABSENT_NO_PERMISSION");
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+
+        me(parent, "/children").andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("private")))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-cache")))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].studentId").value(String.valueOf(first)))
+                .andExpect(jsonPath("$[0].placement.className").value("7A"))
+                .andExpect(jsonPath("$[0].placement.academicYearId").value(String.valueOf(year)));
+        // staff and other families: never someone else's child (404); staff have no children list
+        me(director, "/children").andExpect(status().isForbidden());
+        me(otherParent, "/children/" + first + "/summary").andExpect(status().isNotFound());
+        me(otherParent, "/children/" + first + "/attendance").andExpect(status().isNotFound());
+        me(director, "/children/" + first + "/summary").andExpect(status().isNotFound());
+        me(parent, "/children/" + second + "/summary").andExpect(status().isNotFound());
+        me(parent, "/student").andExpect(status().isForbidden());
+
+        // nothing published yet: no latest result, no report book
+        me(parent, "/children/" + first + "/summary").andExpect(status().isOk())
+                .andExpect(jsonPath("$.child.nameKh").value("ក"))
+                .andExpect(jsonPath("$.latestResult").doesNotExist())
+                .andExpect(jsonPath("$.announcements", hasSize(0)));
+        String bookUrl = "/children/" + first + "/report-book?academicYearId=" + year
+                + "&resultType=PERIOD&assessmentPeriodId=" + dec;
+        me(parent, bookUrl).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
+        me(parent, "/children/" + first + "/results").andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+
+        // attendance by month: days with a record and totals
+        me(parent, "/children/" + first + "/attendance?month=2093-12").andExpect(status().isOk())
+                .andExpect(jsonPath("$.month").value("2093-12"))
+                .andExpect(jsonPath("$.days[*].date", contains("2093-12-05", "2093-12-08")))
+                .andExpect(jsonPath("$.totals.permission").value(1))
+                .andExpect(jsonPath("$.totals.noPermission").value(0))
+                .andExpect(jsonPath("$.totals.late").value(1));
+        me(parent, "/children/" + first + "/attendance?month=2093-11")
+                .andExpect(jsonPath("$.totals.noPermission").value(1));
+        me(parent, "/children/" + first + "/attendance?month=December").andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].field").value("month"));
+
+        publish(director).andExpect(status().isOk());
+        store.clear();   // the summary is cached for a minute
+        me(parent, "/children/" + first + "/summary")
+                .andExpect(jsonPath("$.latestResult.resultType").value("PERIOD"))
+                .andExpect(jsonPath("$.latestResult.nameEn").value("December test"))
+                .andExpect(jsonPath("$.latestResult.average").value(14.0))
+                .andExpect(jsonPath("$.latestResult.rank").value(2));
+        me(parent, bookUrl).andExpect(status().isOk()).andExpect(jsonPath("$.average").value(14.0))
+                .andExpect(jsonPath("$.publishedAt").doesNotExist());
+        me(otherParent, bookUrl).andExpect(status().isNotFound());
+        // S5-T10: the report book list (default: the year of the child's class)
+        me(parent, "/children/" + first + "/results").andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].resultType").value("PERIOD"))
+                .andExpect(jsonPath("$[0].nameEn").value("December test"));
+        me(parent, "/children/" + first + "/results?academicYearId=" + year).andExpect(jsonPath("$", hasSize(1)));
+        me(otherParent, "/children/" + first + "/results").andExpect(status().isNotFound());
+
+        // ETag: an unchanged answer is not sent again
+        String etag = me(parent, "/children").andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        assertThat(etag).isNotBlank();
+        mvc.perform(get("/api/v1/me/children").header(HttpHeaders.IF_NONE_MATCH, etag).cookie(parent))
+                .andExpect(status().isNotModified());
+
+        // S5-T13 (security review F2): a withdrawn result leaves the home screen at once, not after the 60 s cache
+        me(parent, "/children/" + first + "/summary").andExpect(jsonPath("$.latestResult.rank").value(2));
+        calculate("/api/v1/classes/" + classA + "/results/calculate",
+                "{" + DEC_BODY_TYPE + dec + ",\"confirmRepublish\":true}");
+        me(parent, "/children/" + first + "/summary").andExpect(jsonPath("$.latestResult").doesNotExist());
+    }
+
+    @Test
+    void aParentWhoIsAlsoStaffSeesOnlyPublishedResultsAsAParent() throws Exception {
+        long first = studentOf(students.get(0));
+        String u = TestAccounts.unique("rdirpar");
+        long user = data.user(u, false, "SCHOOL_DIRECTOR", "SCHOOL", school);
+        jdbc.sql("insert into user_roles (user_id, role_id, scope_type) select ?, id, 'SELF' from roles where code = "
+                + "'PARENT'").param(user).update();
+        String name = TestAccounts.unique("g");
+        jdbc.sql("insert into guardians (name_kh, registered_school_id, user_id) values (?, ?, ?)").param(name)
+                .param(school).param(user).update();
+        jdbc.sql("insert into student_guardians (student_id, guardian_id, relationship, is_primary) select ?, id, "
+                + "'FATHER', true from guardians where name_kh = ?").param(first).param(name).update();
+        Cookie both = TestAccounts.cookies(mvc, u)[0];
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+
+        // as staff the director sees the unpublished book; as a parent, not yet
+        book(both, first).andExpect(status().isOk());
+        me(both, "/children/" + first + "/report-book?academicYearId=" + year + "&resultType=PERIOD"
+                + "&assessmentPeriodId=" + dec).andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
+        me(both, "/children").andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void aStudentSeesOnlyThemselves() throws Exception {
+        long first = studentOf(students.get(0));
+        String u = TestAccounts.unique("rstu");
+        long user = data.user(u, false, "STUDENT", "SELF", null);
+        jdbc.sql("update students set user_id = ? where id = ?").param(user).param(first).update();
+        Cookie student = TestAccounts.cookies(mvc, u)[0];
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+
+        me(student, "/student").andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.child.studentId").value(String.valueOf(first)))
+                .andExpect(jsonPath("$.results", hasSize(0)));
+        me(student, "/children").andExpect(status().isForbidden());
+        me(student, "/children/" + studentOf(students.get(1)) + "/summary").andExpect(status().isNotFound());
+        // staff endpoints stay closed
+        ranking(student, "PERIOD", "assessmentPeriodId", dec).andExpect(status().isForbidden());
+        book(student, studentOf(students.get(1))).andExpect(status().isNotFound());
+
+        publish(director).andExpect(status().isOk());
+        store.clear();
+        me(student, "/student").andExpect(jsonPath("$.results", hasSize(1)))
+                .andExpect(jsonPath("$.summary.latestResult.rank").value(2));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // S5-T06: report book PDFs (API-RES-08 class job, API-RES-09 one student made once and shared)
+    // ---------------------------------------------------------------------------------------------
+
+    private ResultActions studentPdf(Cookie who, long student) throws Exception {
+        return mvc.perform(get("/api/v1/students/" + student + "/report-book/pdf")
+                .param("academicYearId", String.valueOf(year)).param("resultType", "PERIOD")
+                .param("assessmentPeriodId", String.valueOf(dec)).header(HttpHeaders.ACCEPT_LANGUAGE, "en").cookie(who));
+    }
+
+    private static String url(ResultActions done) throws Exception {
+        return JsonPath.<String>read(done.andReturn().getResponse().getContentAsString(), "$.link.downloadUrl");
+    }
+
+    @Test
+    void studentPdfIsMadeOnceAndSharedByStaffAndFamily() throws Exception {
+        long first = studentOf(students.get(0));
+        Cookie parent = parentOf(students.get(0));
+        Cookie otherParent = parentOf(students.get(1));
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", "{" + DEC_BODY_TYPE + dec + "}");
+        // only published results get a stored PDF, for staff too
+        studentPdf(director, first).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESULT_NOT_PUBLISHED"));
+        publish(director).andExpect(status().isOk());
+
+        int renders = FakePdfRenderer.RENDERS.get();
+        String job = JsonPath.read(studentPdf(parent, first).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING")).andReturn().getResponse().getContentAsString(),
+                "$.jobId");
+        // asking again while it runs gives the same job
+        studentPdf(parent, first).andExpect(status().isAccepted()).andExpect(jsonPath("$.jobId").value(job));
+        worker.runPending();
+        mvc.perform(get("/api/v1/jobs/" + job).cookie(parent)).andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(FakePdfRenderer.LAST_HTML.get())
+                .contains("Content-Security-Policy", "សៀវភៅតាមដានការសិក្សា", "ចំណាត់ថ្នាក់៖ ២ / ៤", "Subject A");
+
+        // stored once: the parent and the director download the same file; no second render
+        String parentLink = url(studentPdf(parent, first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("READY")));
+        String directorLink = url(studentPdf(director, first).andExpect(status().isOk()));
+        assertThat(FakePdfRenderer.RENDERS.get()).isEqualTo(renders + 1);
+        byte[] pdf = mvc.perform(get(parentLink).cookie(parent)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsByteArray();
+        assertThat(new String(pdf, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-fake pages=1");
+        mvc.perform(get(directorLink).cookie(director)).andExpect(status().isOk());
+        // a link is for its user only; another family neither gets a link nor uses the parent's
+        mvc.perform(get(parentLink).cookie(otherParent)).andExpect(status().isNotFound());
+        studentPdf(otherParent, first).andExpect(status().isNotFound());
+        studentPdf(otherDirector, first).andExpect(status().isNotFound());
+        assertThat(jdbc.sql("select count(*) from report_book_files where enrollment_id = ?").param(students.get(0))
+                .query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void classPdfIsOneJobForStaffOnly() throws Exception {
+        String body = "{" + DEC_BODY_TYPE + dec + "}";
+        String url = "/api/v1/classes/" + classA + "/report-books/pdf";
+        post(director, url, body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESULTS_NOT_CALCULATED"));
+        lock(dec);
+        calculate("/api/v1/classes/" + classA + "/results/calculate", body);
+        post(otherDirector, url, body).andExpect(status().isNotFound());
+        post(parentOf(students.get(0)), url, body).andExpect(status().isNotFound());
+        // before publishing too: the director prints the class to check and sign
+        String job = JsonPath.read(post(director, url, body).andExpect(status().isAccepted()).andReturn()
+                .getResponse().getContentAsString(), "$.jobId");
+        worker.runPending();
+        String view = mvc.perform(get("/api/v1/jobs/" + job).cookie(director)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.result.students").value(4))
+                .andReturn().getResponse().getContentAsString();
+        String fileId = JsonPath.read(view, "$.resultFileId");
+        String link = JsonPath.read(mvc.perform(get("/api/v1/files/" + fileId).cookie(director))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.downloadUrl");
+        assertThat(new String(mvc.perform(get(link).cookie(director)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.US_ASCII))
+                .isEqualTo("%PDF-fake pages=4");
+        // class-list order (by Khmer name): ក, ខ, គ, ឃ
+        String html = FakePdfRenderer.LAST_HTML.get();
+        assertThat(html.indexOf("ឈ្មោះសិស្ស៖ ក<")).isLessThan(html.indexOf("ឈ្មោះសិស្ស៖ ខ<"));
+        assertThat(html.indexOf("ឈ្មោះសិស្ស៖ គ<")).isLessThan(html.indexOf("ឈ្មោះសិស្ស៖ ឃ<"));
     }
 }

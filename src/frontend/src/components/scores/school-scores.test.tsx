@@ -207,6 +207,51 @@ describe("SchoolScoresView", () => {
     expect(await screen.findByText("Lock November test first.")).toBeInTheDocument();
   });
 
+  // S5-T09: calculating published results again needs the director's confirmation
+  it("asks before calculating published results again", async () => {
+    let calls = 0;
+    const fetch = stub(() => [period("7", 1, true, "December test")], [
+      ["POST", "/api/v1/schools/9/results/calculate", () => (++calls === 1
+        ? json(409, { code: "RESULTS_ALREADY_PUBLISHED", detail: "Results are already published." })
+        : json(202, { jobId: "j3" }))],
+      ["GET", "/api/v1/jobs/j3", () => json(200, {
+        id: "j3", type: "RESULT_CALCULATION", status: "SUCCEEDED", progress: 100, progressMessage: null,
+        result: { classes: 2, calculated: 2, students: 78, incomplete: [] },
+        resultFileId: null, error: null, createdAt: "2026-12-08T03:00:00Z", finishedAt: "2026-12-08T03:00:02Z",
+      })],
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<SchoolScoresView />);
+    await user.click(await screen.findByRole("button", { name: "Calculate" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "These results are already published" });
+    await user.click(within(dialog).getByRole("button", { name: "Calculate again" }));
+    expect(await screen.findByTestId("calc-summary")).toHaveTextContent("Results calculated for 2 of 2 classes");
+    expect(posts(fetch, "/api/v1/schools/9/results/calculate")).toEqual([
+      { resultType: "PERIOD", assessmentPeriodId: "7" },
+      { resultType: "PERIOD", assessmentPeriodId: "7", confirmRepublish: true },
+    ]);
+  });
+
+  it("publishes every class and lists the ones that could not be published", async () => {
+    const fetch = stub(() => [period("7", 1, true, "December test")], [
+      ["POST", "/api/v1/classes/50/results/publish", () => json(200, {
+        classId: "50", resultType: "PERIOD", periodId: "7", semesterId: null, publishedAt: "2026-12-09T03:00:00Z",
+        publishCount: 1, students: 40,
+      })],
+      ["POST", "/api/v1/classes/51/results/publish",
+        () => json(409, { code: "RESULTS_NOT_CALCULATED", detail: "Please calculate results before publishing." })],
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<SchoolScoresView />);
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Publish the results of every class?" });
+    await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+    const summary = await screen.findByTestId("publish-summary");
+    expect(summary).toHaveTextContent("Published: 1 of 2 classes.");
+    expect(summary).toHaveTextContent("7B: Please calculate results before publishing.");
+    expect(posts(fetch, "/api/v1/classes/50/results/publish")).toEqual([{ resultType: "PERIOD", assessmentPeriodId: "7" }]);
+  });
+
   it("uses Khmer digits on Khmer screens", async () => {
     stub(() => [period("7", 1, false, "December test")]);
     renderWithProviders(<SchoolScoresView />, "km");

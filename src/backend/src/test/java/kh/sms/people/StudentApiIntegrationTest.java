@@ -1,6 +1,7 @@
 package kh.sms.people;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -8,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -184,6 +186,98 @@ class StudentApiIntegrationTest {
                 .andExpect(jsonPath("$.sensitive").doesNotExist());
         assertThat(jdbc.sql("select count(*) from students where id = ? and sensitive_enc is null")
                 .param(Long.valueOf(id)).query(Integer.class).single()).isEqualTo(1);
+    }
+
+    // S5-T07: parent and student logins (API-STU-10)
+
+    /** Puts the student in a new class of the grade in a new current year. */
+    private void placeIn(String studentId, int grade) {
+        String name = TestAccounts.unique("Y").substring(0, 10);
+        jdbc.sql("insert into academic_years (name, start_date, end_date) values (?, date '2095-11-01', "
+                + "date '2096-08-31')").param(name).update();
+        long year = jdbc.sql("select id from academic_years where name = ?").param(name).query(Long.class).single();
+        jdbc.sql("update academic_years set is_current = false where is_current").update();
+        jdbc.sql("update academic_years set is_current = true where id = ?").param(year).update();
+        String cls = TestAccounts.unique("C");
+        jdbc.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, ?, ?)")
+                .param(schoolA).param(year).param(grade).param(cls).update();
+        jdbc.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) select ?, id, school_id, "
+                + "date '2095-11-01' from classes where name = ? and academic_year_id = ?")
+                .param(Long.valueOf(studentId)).param(cls).param(year).update();
+    }
+
+    @Test
+    void parentAndUpperSecondaryStudentLoginsWithATemporaryPassword() throws Exception {
+        String child = create(student(TestAccounts.unique("កូន"), ""));
+        String body = send(post("/api/v1/students/" + child + "/guardians"), directorA, "{\"nameKh\":\"ឪពុក\","
+                + "\"gender\":\"M\",\"phone\":\"012777666\",\"relationship\":\"FATHER\",\"isPrimary\":true}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String father = JsonPath.read(body, "$[0].id");
+
+        // another school's director neither sees the guardian nor makes the login
+        send(post("/api/v1/guardians/" + father + "/account"), directorB, "{}").andExpect(status().isNotFound());
+        send(post("/api/v1/guardians/" + father + "/account"), directorA, "{\"username\":\"bad name!\"}")
+                .andExpect(status().isUnprocessableContent());
+        String parentName = TestAccounts.unique("father");
+        String made = send(post("/api/v1/guardians/" + father + "/account"), directorA,
+                "{\"username\":\"" + parentName + "\"}")
+                .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.username").value(parentName))
+                .andExpect(jsonPath("$.temporaryPassword").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        send(post("/api/v1/guardians/" + father + "/account"), directorA, "{}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_EXISTS"));
+        assertThat(jdbc.sql("select count(*) from guardians where id = ? and user_id = ?").param(Long.valueOf(father))
+                .param(Long.valueOf((String) JsonPath.read(made, "$.userId"))).query(Long.class).single()).isEqualTo(1);
+        // first login: the temporary password must be changed before anything else
+        Cookie parent = TestAccounts.login(mvc, parentName, JsonPath.read(made, "$.temporaryPassword")).getResponse()
+                .getCookie(kh.sms.auth.security.SessionCookies.ACCESS);
+        mvc.perform(get("/api/v1/me/children").cookie(parent)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'users' and new_data like ?")
+                .param("%" + parentName + "%").query(Long.class).single()).isEqualTo(1);
+
+        // students: only with a class in grades 10-12 of the current year (AMB-004)
+        String pupil = create(student(TestAccounts.unique("សិស្ស"), ""));
+        send(post("/api/v1/students/" + pupil + "/account"), directorA, "{}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("STUDENT_LOGIN_NOT_ALLOWED"));
+        placeIn(pupil, 9);
+        send(post("/api/v1/students/" + pupil + "/account"), directorA, "{}")
+                .andExpect(jsonPath("$.code").value("STUDENT_LOGIN_NOT_ALLOWED"));
+        placeIn(pupil, 10);
+        send(post("/api/v1/students/" + pupil + "/account"), directorB, "{}").andExpect(status().isNotFound());
+        String code = jdbc.sql("select student_code from students where id = ?").param(Long.valueOf(pupil))
+                .query(String.class).single();
+        send(post("/api/v1/students/" + pupil + "/account"), directorA, "")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username").value(code.toLowerCase(java.util.Locale.ROOT)
+                        .replaceAll("[^a-z0-9._-]", "")));
+        send(post("/api/v1/students/" + pupil + "/account"), directorA, "{}")
+                .andExpect(jsonPath("$.code").value("ACCOUNT_EXISTS"));
+        // a username already in use
+        String other = create(student(TestAccounts.unique("ម្នាក់ទៀត"), ""));
+        String g = JsonPath.read(send(post("/api/v1/students/" + other + "/guardians"), directorA,
+                "{\"nameKh\":\"ម្តាយ\",\"gender\":\"F\",\"relationship\":\"MOTHER\"}").andReturn().getResponse().getContentAsString(),
+                "$[0].id");
+        send(post("/api/v1/guardians/" + g + "/account"), directorA, "{\"username\":\"" + parentName + "\"}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("USERNAME_TAKEN"));
+
+        // S5-T13 (security review F1): a guardian with a child at another school gets a login only from someone who
+        // manages both schools — school A's director cannot take over the account that opens school B's child
+        long childB = jdbc.sql("select id from students where school_id = ? fetch first 1 rows only").param(schoolB)
+                .query(Long.class).optional().orElseGet(() -> {
+                    String codeB = TestAccounts.unique("TMP-B");
+                    jdbc.sql("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values (?, ?, "
+                            + "'ខ', 'F', date '2014-01-01')").param(codeB).param(schoolB).update();
+                    return jdbc.sql("select id from students where student_code = ?").param(codeB).query(Long.class).single();
+                });
+        jdbc.sql("insert into student_guardians (student_id, guardian_id, relationship) values (?, ?, 'MOTHER')")
+                .param(childB).param(Long.valueOf(g)).update();
+        send(post("/api/v1/guardians/" + g + "/account"), directorA, "{}").andExpect(status().isNotFound());
+        assertThat(jdbc.sql("select user_id is null from guardians where id = ?").param(Long.valueOf(g))
+                .query(Boolean.class).single()).isTrue();
     }
 
     @Test

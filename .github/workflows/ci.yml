@@ -35,28 +35,64 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      # S5-T13: the cache manager against a real Redis (RedisCacheEvictionTest)
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
         working-directory: src/backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the migration check below compares each file with its first commit
+      # S5-T13 (RA-5-02): a migration that was committed is never edited — databases that already ran it would fail
+      # Flyway's checksum check (V73 and V74 were both edited after being pushed in Sprint 5). Add a new version.
+      - name: Committed migrations are unchanged
+        working-directory: .
+        run: |
+          bad=0
+          for f in src/backend/src/main/resources/db/migration/*.sql src/backend/src/main/resources/db/seed/*.sql; do
+            first=$(git log --diff-filter=A --format=%H -- "$f" | tail -1)
+            [ -z "$first" ] && continue
+            if ! git diff --quiet "$first" -- "$f"; then echo "::error file=$f::changed after its first commit"; bad=1; fi
+          done
+          exit $bad
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
+      - name: Headless Chromium + Khmer OS fonts for the real report book PDF test (same pinned version as the
+          worker image, ADR-009)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-khmeros
+          version=$(sed -n 's/^ARG CHROME_HEADLESS_SHELL_VERSION=//p' Dockerfile)
+          curl -fsSL -o /tmp/chs.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-headless-shell-linux64.zip"
+          unzip -q /tmp/chs.zip -d "$RUNNER_TEMP"
+          echo "APP_PDF_CHROMIUM_PATH=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
       - name: Build, unit tests (H2), PostgreSQL tests, JaCoCo gate (80 % lines / 70 % branches)
         env:
           SMS_TEST_PG_URL: jdbc:postgresql://localhost:5432/sms_test
           SMS_TEST_PG_USER: postgres
           SMS_TEST_PG_PASSWORD: ""
+          SMS_TEST_REDIS_HOST: localhost
         run: bash mvnw -B -ntp verify
-      - name: Fail if the PostgreSQL tests were skipped
+      - name: Fail if the real PDF test was skipped
         run: |
-          for name in PostgresMigrationTest PostgresApiIntegrationTest; do
-            report=target/surefire-reports/TEST-kh.sms.db.$name.xml
+          report=target/surefire-reports/TEST-kh.sms.scores.application.ReportBookHtmlTest.xml
+          if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
+            echo "::error::the Chromium report book test did not run in CI ($report)"; exit 1
+          fi
+      - name: Fail if the PostgreSQL or Redis tests were skipped
+        run: |
+          for name in db.PostgresMigrationTest db.PostgresApiIntegrationTest shared.cache.RedisCacheEvictionTest; do
+            report=target/surefire-reports/TEST-kh.sms.$name.xml
             if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
-              echo "::error::PostgreSQL tests did not run in CI (missing or skipped: $report)"; exit 1
+              echo "::error::database tests did not run in CI (missing or skipped: $report)"; exit 1
             fi
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -66,6 +102,7 @@ jobs:
           path: |
             src/backend/target/site/jacoco/
             src/backend/target/surefire-reports/
+            src/backend/target/report-book-class45.pdf
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -205,6 +242,16 @@ jobs:
           psql -h localhost -U postgres -v owner_pw="$OWNER_PW" -v app_pw="$APP_PW"
           -f src/infra/local/windows/init-db.sql
 
+      # S5-T13: E2E 10 downloads a parent's report book PDF, made by the job worker of this backend (ADR-009)
+      - name: Headless Chromium + Khmer OS fonts for report book PDFs (same pinned version as the worker image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-khmeros
+          version=$(sed -n 's/^ARG CHROME_HEADLESS_SHELL_VERSION=//p' src/backend/Dockerfile)
+          curl -fsSL -o /tmp/chs.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/${version}/linux64/chrome-headless-shell-linux64.zip"
+          unzip -q /tmp/chs.zip -d "$RUNNER_TEMP"
+          echo "APP_PDF_CHROMIUM_PATH=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
+
       - name: Start backend (api profile, throw-away signing key)
         env:
           SPRING_PROFILES_ACTIVE: api,local
@@ -327,6 +374,14 @@ jobs:
           "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
             -e SCHOOLS=10 -e TEACHERS=3 -e RATE=5 -e DURATION=30s \
             src/infra/load/scores-month-end.js
+
+      # Last: its setup locks, calculates and publishes the first test of each synthetic school (the scores smoke
+      # above needs that test still open). No Chromium in this job, so no PDF timing (PDF_CLASSES=0).
+      - name: Load smoke — results day, 30 parents at 5 home screens/s (S5-T11, NFR-PERF-01/02)
+        run: |
+          "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
+            -e SCHOOLS=10 -e PARENTS=3 -e RATE=5 -e DURATION=30s \
+            src/infra/load/results-day.js
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

@@ -247,7 +247,7 @@ public class GuardianService {
     }
 
     /** Visible: registered by a school in the caller's STUDENT_EDIT scope, or linked to such a student. */
-    private void requireGuardianVisible(long guardianId) {
+    void requireGuardianVisible(long guardianId) {
         List<Long> schools = jdbc.sql("""
                         select registered_school_id from guardians where id = ?
                         union select s.school_id from student_guardians sg join students s on s.id = sg.student_id

@@ -478,6 +478,8 @@ export type RankRow = {
   mentionEn: string | null;
   letterGrade: string | null;
   passing: boolean | null;
+  resultId: string;
+  teacherComment: string | null;
 };
 
 /** Ranking list of a class (API-RES-03). */
@@ -488,5 +490,182 @@ export type RankingList = {
   periodId: string | null;
   semesterId: string | null;
   calculatedAt: string | null;
+  publishedAt: string | null;
   rows: RankRow[];
 };
+
+// ---- Publishing, report books, promotion (S5: API-RES-04..09, API-CLS-09) ----
+
+/** A class's result made visible to families (API-RES-04). */
+export type Publication = {
+  classId: string;
+  resultType: ResultType;
+  periodId: string | null;
+  semesterId: string | null;
+  publishedAt: string;
+  publishCount: number;
+  students: number;
+};
+
+export type ReportBookColumn = { periodId: string; type: string; nameKh: string; nameEn: string };
+export type ReportBookMark = { score: number | null; absent: boolean };
+export type ReportBookSubject = {
+  subjectId: string;
+  nameKh: string;
+  nameEn: string;
+  maxScore: number;
+  coefficient: number;
+  counted: boolean;
+  marks: ReportBookMark[];
+};
+
+/** One student's report book data (API-RES-06). */
+export type ReportBook = {
+  resultId: string;
+  resultType: ResultType;
+  periodId: string | null;
+  semesterId: string | null;
+  academicYearId: string;
+  academicYear: string;
+  schoolId: string;
+  schoolNameKh: string;
+  schoolNameEn: string | null;
+  classId: string;
+  className: string;
+  gradeId: number;
+  homeroomTeacher: string | null;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: string;
+  dateOfBirth: string;
+  columns: ReportBookColumn[];
+  subjects: ReportBookSubject[];
+  total: number;
+  average: number;
+  percent: number;
+  rank: number;
+  classSize: number;
+  mentionKh: string | null;
+  mentionEn: string | null;
+  letterGrade: string | null;
+  passing: boolean | null;
+  absences: { from: string; to: string; permission: number; noPermission: number; late: number };
+  teacherComment: string | null;
+  calculatedAt: string;
+  publishedAt: string | null;
+};
+
+/** A student's report book PDF: a download link when stored, else the job making it (API-RES-09). */
+export type StudentPdf = {
+  status: "READY" | "PENDING";
+  link: { downloadUrl: string; expiresAt: string } | null;
+  jobId: string | null;
+};
+
+export type YearResult = "PROMOTED" | "REPEAT" | "GRADUATED";
+
+/** One student in the promotion preview (API-CLS-09). */
+export type PromotionStudent = {
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  average: number | null;
+  percent: number | null;
+  suggested: YearResult | null;
+  result: YearResult | null;
+  done: boolean;
+};
+
+export type PromotionClass = {
+  classId: string;
+  className: string;
+  gradeId: number;
+  promotedToClassId: string | null;
+  repeatToClassId: string | null;
+  promoted: number;
+  repeat: number;
+  graduated: number;
+  missing: number;
+  students: PromotionStudent[];
+};
+
+export type PromotionPreview = {
+  academicYearId: string;
+  nextAcademicYearId: string;
+  passPercent: number;
+  missing: number;
+  classes: PromotionClass[];
+};
+
+// ---- Parent and student self-service (API-PAR-01..05) ----
+
+export type Placement = {
+  enrollmentId: string;
+  classId: string;
+  className: string;
+  gradeId: number;
+  schoolId: string;
+  schoolNameKh: string;
+  schoolNameEn: string | null;
+  academicYearId: string;
+  status: string;
+};
+export type FamilyChild = {
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: string;
+  placement: Placement | null;
+};
+export type AbsenceCounts = { permission: number; noPermission: number; late: number };
+export type LatestResult = {
+  resultId: string;
+  resultType: ResultType;
+  periodId: string | null;
+  semesterId: string | null;
+  nameKh: string | null;
+  nameEn: string | null;
+  semester: number | null;
+  average: number;
+  percent: number;
+  rank: number;
+  classSize: number;
+  mentionKh: string | null;
+  mentionEn: string | null;
+  passing: boolean | null;
+  publishedAt: string;
+};
+export type FamilySummary = {
+  child: FamilyChild;
+  month: string;
+  absences: AbsenceCounts;
+  latestResult: LatestResult | null;
+  announcements: unknown[];
+};
+export type AttendanceDay = { date: string; status: "LATE" | "ABSENT_PERMISSION" | "ABSENT_NO_PERMISSION"; note: string | null };
+export type AttendanceMonth = { month: string; days: AttendanceDay[]; totals: AbsenceCounts };
+/** A published result in the report book list (API-RES-05 shape). */
+export type ResultSummary = {
+  resultId: string;
+  resultType: ResultType;
+  periodId: string | null;
+  semesterId: string | null;
+  nameKh: string | null;
+  nameEn: string | null;
+  semester: number | null;
+  classId: string;
+  className: string;
+  average: number;
+  percent: number;
+  rank: number;
+  classSize: number;
+  mentionKh: string | null;
+  mentionEn: string | null;
+  passing: boolean | null;
+  publishedAt: string | null;
+};
+export type StudentHome = { summary: FamilySummary; results: ResultSummary[] };

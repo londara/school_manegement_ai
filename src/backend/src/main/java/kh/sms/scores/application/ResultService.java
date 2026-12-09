@@ -30,6 +30,7 @@ import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
 import kh.sms.shared.error.FieldViolation;
+import kh.sms.shared.i18n.KhmerDigits;
 import kh.sms.shared.redis.FastStore;
 import kh.sms.shared.security.AccessGuard;
 import kh.sms.shared.security.CurrentUser;
@@ -255,6 +256,9 @@ public class ResultService implements JobHandler {
     private Queued start(long schoolId, long yearId, Long classId, ResultType type, Long periodId, Long semesterId,
             boolean confirmRepublish) {
         List<PeriodInfo> needed = neededPeriods(yearId, type, periodId, semesterId);
+        if (type == ResultType.YEAR) {
+            requireEverySemester(yearId, needed);
+        }
         requireLocked(schoolId, needed);
         if (needed.isEmpty() || type != ResultType.PERIOD && needed.stream()
                 .noneMatch(p -> "SEMESTER_EXAM".equals(p.type()))) {
@@ -331,6 +335,28 @@ public class ResultService implements JobHandler {
             if (!locks.isLocked(schoolId, p.id())) {
                 throw new ApiException(ErrorCode.PERIOD_NOT_LOCKED, Map.of("period", khmer ? p.nameKh() : p.nameEn()));
             }
+        }
+    }
+
+    /**
+     * 학년 결과는 모든 학기에 시험이 있어야 함 (RA-4-06).
+     * A YEAR result needs at least one test in every semester of the year (all of them locked, checked next);
+     * otherwise {@code YEAR_NOT_READY} with the semesters missing (a semester without tests would silently
+     * count as the other one alone).
+     *
+     * @param yearId year
+     * @param needed the year's periods
+     */
+    // req: RA-4-06, BR-038, S5-T08
+    private void requireEverySemester(long yearId, List<PeriodInfo> needed) {
+        boolean khmer = "km".equals(LocaleContextHolder.getLocale().getLanguage());
+        List<String> missing = semesters(yearId).stream()
+                .filter(s -> needed.stream().noneMatch(p -> p.semesterId() == s.id()))
+                .sorted(java.util.Comparator.comparingInt(SemesterInfo::number))
+                .map(s -> khmer ? KhmerDigits.toKhmer(String.valueOf(s.number())) : String.valueOf(s.number()))
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new ApiException(ErrorCode.YEAR_NOT_READY, Map.of("semesters", String.join(", ", missing)));
         }
     }
 
@@ -544,6 +570,16 @@ public class ResultService implements JobHandler {
     private void write(ClassInfo cls, Payload p, List<Ranked> ranked) {
         Long periodId = p.resultType() == ResultType.PERIOD ? p.periodId() : null;
         Long semesterId = p.resultType() == ResultType.SEMESTER ? p.semesterId() : null;
+        // S5-T13: lock this result's rows first. A report book PDF job locks its row before linking a stored file
+        // (ReportBookPdfService), so a job either finishes before this transaction removes the links below, or waits
+        // and then finds its result gone — a PDF with the old marks can never stay linked.
+        jdbc.sql("""
+                        select id from student_results
+                        where academic_year_id = ? and class_id = ? and result_type = ?
+                          and assessment_period_id is not distinct from ? and semester_id is not distinct from ?
+                        for update""")
+                .param(cls.yearId()).param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId)
+                .query(Long.class).list();
         // the homeroom teacher's comments stay with the student (API-RES-07)
         Map<Long, String> comments = new HashMap<>();
         jdbc.sql("""
@@ -555,11 +591,14 @@ public class ResultService implements JobHandler {
                 .query((rs, n) -> comments.put(rs.getLong(1), rs.getString(2))).list();
         // a published result calculated again (confirmed at the start) is withdrawn until published again, and its
         // report book PDFs are removed: the retention job deletes the expired files (FR-RES-002)
-        jdbc.sql("""
+        int withdrawn = jdbc.sql("""
                         update result_publications set withdrawn_at = current_timestamp
                         where class_id = ? and result_type = ? and assessment_period_id is not distinct from ?
                           and semester_id is not distinct from ? and withdrawn_at is null""")
                 .param(cls.id()).param(p.resultType().name()).param(periodId).param(semesterId).update();
+        if (withdrawn > 0) {
+            forgetFamilySummaries(cls.id());
+        }
         // uq_report_book_files starts with enrollment_id; ix_files_expires finds the files to delete
         jdbc.sql("""
                         update files set expires_at = current_timestamp
@@ -592,6 +631,27 @@ public class ResultService implements JobHandler {
                     .param(r.mention() == null ? null : r.mention().id())
                     .param(comments.get(r.enrollmentId()))
                     .update();
+        }
+    }
+
+    /**
+     * Drops the family summaries (60 s cache, FamilyService) of the class's students after the withdrawal commits:
+     * a withdrawn result must disappear from the parents' home screens at once (S5-T13 security review F2).
+     */
+    private void forgetFamilySummaries(long classId) {
+        List<Long> studentIds = jdbc.sql("select distinct student_id from enrollments where class_id = ?")
+                .param(classId).query(Long.class).list();
+        Runnable forget = () -> studentIds.forEach(id -> store.delete(ReportBookService.FAMILY_SUMMARY_KEY + id));
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            forget.run();
+                        }
+                    });
+        } else {
+            forget.run();
         }
     }
 

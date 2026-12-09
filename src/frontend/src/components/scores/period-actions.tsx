@@ -3,7 +3,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calculator, LoaderCircle, Lock, LockOpen } from "lucide-react";
+import { Calculator, LoaderCircle, Lock, LockOpen, Send } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -36,9 +36,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useJob } from "@/hooks/use-jobs";
 import { useAppLocale } from "@/hooks/use-me";
 import { api, ApiError } from "@/lib/api";
-import { toastError } from "@/lib/errors";
+import { errorText, toastError } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
-import type { AssessmentPeriod, PeriodLock, ResultType } from "@/lib/types";
+import type { AssessmentPeriod, PeriodLock, Publication, ResultType } from "@/lib/types";
 
 const REASON_MAX = 500;
 
@@ -158,20 +158,29 @@ export function CalculateControl({ schoolId, yearId, period, semesterNumber, typ
   const locale = useAppLocale();
   const client = useQueryClient();
   const [jobId, setJobId] = useState<string>();
+  const [republish, setRepublish] = useState(false);
   const job = useJob(jobId);
   const status = job.data?.status;
+  // S5-T09: published results are calculated again only after the director confirms (they are withdrawn)
   const start = useMutation({
-    mutationFn: () => api<{ jobId: string }>(`/api/v1/schools/${schoolId}/results/calculate`, {
+    mutationFn: (confirmRepublish: boolean) => api<{ jobId: string }>(`/api/v1/schools/${schoolId}/results/calculate`, {
       method: "POST",
-      body: type === "PERIOD" ? { resultType: type, assessmentPeriodId: period.id }
-        : type === "SEMESTER" ? { resultType: type, semesterId: period.semesterId }
-          : { resultType: type, academicYearId: yearId },
+      body: {
+        ...resultTarget(type, period, yearId),
+        ...(confirmRepublish ? { confirmRepublish: true } : {}),
+      },
     }),
-    onSuccess: (queued) => setJobId(queued.jobId),
-    onError: (e) => toastError(e, t),
+    onSuccess: (queued) => { setRepublish(false); setJobId(queued.jobId); },
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "RESULTS_ALREADY_PUBLISHED") setRepublish(true);
+      else toastError(e, t);
+    },
   });
   useEffect(() => {
-    if (status === "SUCCEEDED") client.invalidateQueries({ queryKey: ["ranking"] });
+    if (status === "SUCCEEDED") {
+      client.invalidateQueries({ queryKey: ["ranking"] });
+      client.invalidateQueries({ queryKey: ["publications"] });
+    }
   }, [status, client]);
 
   const busy = start.isPending || (!!jobId && status !== "SUCCEEDED" && status !== "FAILED");
@@ -195,12 +204,24 @@ export function CalculateControl({ schoolId, yearId, period, semesterNumber, typ
             {(["PERIOD", "SEMESTER", "YEAR"] as const).map((r) => <SelectItem key={r} value={r}>{label(r)}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Button onClick={() => start.mutate()} disabled={busy || needsLock}>
+        <Button onClick={() => start.mutate(false)} disabled={busy || needsLock}>
           {busy ? <LoaderCircle className="animate-spin" /> : <Calculator />}
           {busy ? t("scores.calc.running") : t("scores.calc.start")}
         </Button>
       </div>
       {needsLock && <p className="text-muted-foreground text-sm">{t("scores.calc.needsLock")}</p>}
+      <AlertDialog open={republish} onOpenChange={setRepublish}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("scores.calc.republishTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("scores.calc.republishBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => start.mutate(true)}>{t("scores.calc.republishConfirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {busy && jobId && (
         <div role="progressbar" aria-label={t("scores.calc.running")} aria-valuemin={0} aria-valuemax={100}
           aria-valuenow={progress} className="bg-muted h-2 overflow-hidden rounded-full">
@@ -225,6 +246,103 @@ export function CalculateControl({ schoolId, yearId, period, semesterNumber, typ
       {status === "FAILED" && (
         <Alert variant="destructive">
           <AlertDescription>{job.data?.error?.message ?? t("scores.calc.failed")}</AlertDescription>
+        </Alert>
+      )}
+    </Card>
+  );
+}
+
+/** The result a calculation or publication is about: the test, its semester, or the year. */
+export function resultTarget(type: ResultType, period: AssessmentPeriod, yearId: string) {
+  return type === "PERIOD" ? { resultType: type, assessmentPeriodId: period.id }
+    : type === "SEMESTER" ? { resultType: type, semesterId: period.semesterId }
+      : { resultType: type, academicYearId: yearId };
+}
+
+type PublishOutcome = { published: number; notPublished: { className: string; reason: string }[] };
+
+/**
+ * "Publish results" for every class of the school (one request per class, one after the other), then the list of
+ * classes not published with the reason (not calculated, scores changed since, test unlocked …).
+ */
+// req: S5-T09, FR-RES-004, API-RES-04, BR-039 (families see only published results)
+export function PublishControl({ classes, type, period, yearId }: {
+  classes: { classId: string; className: string }[];
+  type: ResultType;
+  period: AssessmentPeriod;
+  yearId: string;
+}) {
+  const t = useTranslations();
+  const locale = useAppLocale();
+  const client = useQueryClient();
+  const [outcome, setOutcome] = useState<PublishOutcome>();
+  const publish = useMutation({
+    mutationFn: async () => {
+      const result: PublishOutcome = { published: 0, notPublished: [] };
+      const { resultType, assessmentPeriodId, semesterId } = resultTarget(type, period, yearId) as {
+        resultType: ResultType; assessmentPeriodId?: string; semesterId?: string;
+      };
+      for (const c of classes) {
+        try {
+          await api<Publication>(`/api/v1/classes/${c.classId}/results/publish`, {
+            method: "POST", body: { resultType, assessmentPeriodId, semesterId },
+          });
+          result.published++;
+        } catch (e) {
+          result.notPublished.push({ className: c.className, reason: errorText(e, t) });
+        }
+      }
+      return result;
+    },
+    onSuccess: (r) => {
+      setOutcome(r);
+      client.invalidateQueries({ queryKey: ["ranking"] });
+      if (r.published > 0) toast.success(t("scores.publish.done", { count: formatNumber(r.published, locale) }));
+    },
+  });
+  const n = (v: number) => formatNumber(v, locale);
+
+  return (
+    <Card className="gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-medium">{t("scores.publish.title")}</h2>
+          <p className="text-muted-foreground text-sm">{t("scores.publish.body")}</p>
+        </div>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button disabled={publish.isPending || classes.length === 0}>
+              {publish.isPending ? <LoaderCircle className="animate-spin" /> : <Send />}
+              {publish.isPending ? t("scores.publish.running") : t("scores.publish.start")}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("scores.publish.confirmTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("scores.publish.confirmBody")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={() => { setOutcome(undefined); publish.mutate(); }}>
+                {t("scores.publish.start")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      {outcome && (
+        <Alert variant={outcome.notPublished.length > 0 ? "destructive" : "default"}>
+          <AlertDescription data-testid="publish-summary">
+            <p>{t("scores.publish.summary", { published: n(outcome.published), classes: n(classes.length) })}</p>
+            {outcome.notPublished.length > 0 && (
+              <>
+                <p className="mt-1 font-medium">{t("scores.publish.notPublished")}</p>
+                <ul className="list-disc pl-5">
+                  {outcome.notPublished.map((x) => <li key={x.className}>{x.className}: {x.reason}</li>)}
+                </ul>
+              </>
+            )}
+          </AlertDescription>
         </Alert>
       )}
     </Card>

@@ -24,7 +24,7 @@ import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
 import type { AssessmentPeriod, ResultType, SchoolScoreOverview } from "@/lib/types";
 import { useAcademicNames } from "../classes/shared";
-import { CalculateControl, LockControl } from "./period-actions";
+import { CalculateControl, LockControl, PublishControl } from "./period-actions";
 import { useSchoolPeriods } from "./score-class";
 
 const TYPES: ResultType[] = ["PERIOD", "SEMESTER", "YEAR"];
@@ -116,6 +116,7 @@ export function SchoolScoresView() {
           </Card>
           <CalculateControl schoolId={schoolId} yearId={yearId} period={period} semesterNumber={semesterNumber}
             type={type} onType={(v) => setParam("type", v)} />
+          {o && <PublishControl classes={o.classes} type={type} period={period} yearId={yearId} />}
         </>
       )}
 

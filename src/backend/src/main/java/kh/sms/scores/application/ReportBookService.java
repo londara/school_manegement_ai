@@ -38,6 +38,9 @@ public class ReportBookService {
 
     static final Duration CACHE_TTL = Duration.ofDays(7);
 
+    /** Redis key prefix (+ student ID) of the family home summary (FamilyService); dropped when a result is withdrawn. */
+    public static final String FAMILY_SUMMARY_KEY = "family:summary:";
+
     /**
      * 학생의 결과 1건 (목록).
      * One result of the student.
@@ -165,7 +168,28 @@ public class ReportBookService {
             Absences absences, String teacherComment, String calculatedAt, String publishedAt) {
     }
 
-    private record Found(long id, long enrollmentId, long classId, long schoolId, long yearId, Timestamp publishedAt) {
+    /**
+     * 찾은 결과 1건.
+     * A found result row.
+     *
+     * @param id           result
+     * @param enrollmentId enrollment
+     * @param classId      class
+     * @param schoolId     school
+     * @param yearId       year
+     * @param publishedAt  publication time or {@code null}
+     */
+    record Found(long id, long enrollmentId, long classId, long schoolId, long yearId, Timestamp publishedAt) {
+    }
+
+    /**
+     * 접근이 확인된 결과.
+     * A result the caller may see.
+     *
+     * @param found the result
+     * @param staff the caller sees it as staff (else as family: then it is published)
+     */
+    record Allowed(Found found, boolean staff) {
     }
 
     private final JdbcClient jdbc;
@@ -208,8 +232,27 @@ public class ReportBookService {
     // req: API-RES-05, BR-039
     @Transactional(readOnly = true)
     public List<ResultSummary> results(long studentId, long yearId) {
+        return results(studentId, yearId, false);
+    }
+
+    /**
+     * 가족 화면용 결과 목록 (공개된 것만, 직원이어도).
+     * The student's published results for the family screens ({@code /me/...}): always the family view, even when
+     * the parent is also staff of the school; 404 unless it is their own child (or themselves).
+     *
+     * @param studentId student
+     * @param yearId    year
+     * @return published results
+     */
+    // req: API-PAR-02, API-PAR-05, BR-039, BR-051
+    @Transactional(readOnly = true)
+    public List<ResultSummary> familyResults(long studentId, long yearId) {
+        return results(studentId, yearId, true);
+    }
+
+    private List<ResultSummary> results(long studentId, long yearId, boolean familyOnly) {
         CurrentUser user = CurrentUsers.require();
-        boolean staff = staffSees(user, studentSchool(studentId));
+        boolean staff = !familyOnly && staffSees(user, studentSchool(studentId));
         boolean family = !staff && familySees(user, studentId);
         if (!staff && !family) {
             throw new ApiException(ErrorCode.NOT_FOUND);
@@ -262,9 +305,89 @@ public class ReportBookService {
     // req: API-RES-06, FR-RES-004, BR-039
     @Transactional(readOnly = true)
     public ReportBook reportBook(long studentId, long yearId, ResultType type, Long periodId, Long semesterId) {
-        CurrentUser user = CurrentUsers.require();
         Long period = type == ResultType.PERIOD ? periodId : null;
         Long semester = type == ResultType.SEMESTER ? semesterId : null;
+        Allowed allowed = allowed(studentId, yearId, type, period, semester);
+        Found found = allowed.found();
+        boolean staff = allowed.staff();
+        if (found.publishedAt() == null) {
+            return withoutPublication(build(found, type, period, semester), staff);
+        }
+        return withoutPublication(published(found, type, period, semester), staff);
+    }
+
+    /**
+     * 공개된 성적표 (캐시).
+     * A published report book, from Redis or built and kept there.
+     *
+     * @param found      published result
+     * @param type       type
+     * @param period     period (PERIOD)
+     * @param semester   semester (SEMESTER)
+     * @return the book
+     */
+    ReportBook published(Found found, ResultType type, Long period, Long semester) {
+        String key = cacheKey(found);
+        ReportBook cached = store.get(key).map(v -> json.readValue(v, ReportBook.class)).orElse(null);
+        if (cached == null) {
+            cached = build(found, type, period, semester);
+            store.put(key, json.writeValueAsString(cached), CACHE_TTL);
+        }
+        return cached;
+    }
+
+    /**
+     * 학생 결과 찾기 + 접근 확인 (성적표·PDF 공용).
+     * Finds the student's result and checks the caller may see it: staff of the school, or the family when it is
+     * published ({@code RESULT_NOT_PUBLISHED}); anything else {@code NOT_FOUND}.
+     *
+     * @param studentId student
+     * @param yearId    year
+     * @param type      type
+     * @param period    period (PERIOD) or {@code null}
+     * @param semester  semester (SEMESTER) or {@code null}
+     * @return the result and how the caller sees it
+     */
+    Allowed allowed(long studentId, long yearId, ResultType type, Long period, Long semester) {
+        return allowed(studentId, yearId, type, period, semester, false);
+    }
+
+    /**
+     * 가족 화면용 성적표 (공개된 것만, 직원이어도).
+     * Report book data for the family screens ({@code /me/...}, API-PAR-04): always the family view — own child
+     * (or self) and published only — even when the parent is also staff of the school.
+     *
+     * @param studentId  student
+     * @param yearId     year
+     * @param type       result type
+     * @param periodId   period (PERIOD)
+     * @param semesterId semester (SEMESTER)
+     * @return the published report book
+     */
+    // req: API-PAR-04, BR-039, BR-051
+    @Transactional(readOnly = true)
+    public ReportBook familyReportBook(long studentId, long yearId, ResultType type, Long periodId, Long semesterId) {
+        Long period = type == ResultType.PERIOD ? periodId : null;
+        Long semester = type == ResultType.SEMESTER ? semesterId : null;
+        Found found = allowed(studentId, yearId, type, period, semester, true).found();
+        return withoutPublication(published(found, type, period, semester), false);
+    }
+
+    /**
+     * 본인 자녀(또는 본인)인지.
+     * Whether the caller is a parent of the student or the student's own login.
+     *
+     * @param studentId student
+     * @return {@code true} for the family
+     */
+    // req: BR-051
+    public boolean isFamilyOf(long studentId) {
+        return familySees(CurrentUsers.require(), studentId);
+    }
+
+    private Allowed allowed(long studentId, long yearId, ResultType type, Long period, Long semester,
+            boolean familyOnly) {
+        CurrentUser user = CurrentUsers.require();
         // the latest of the student's results of that kind (a class change during the year leaves two)
         Found found = jdbc.sql("""
                         select id, enrollment_id, class_id, school_id, academic_year_id, published_at from student_results
@@ -276,7 +399,7 @@ public class ReportBookService {
                 .query((rs, n) -> new Found(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5),
                         rs.getTimestamp(6)))
                 .list().stream().findFirst().orElse(null);
-        boolean staff = found != null && staffSees(user, found.schoolId());
+        boolean staff = !familyOnly && found != null && staffSees(user, found.schoolId());
         if (!staff) {
             if (!familySees(user, studentId)) {
                 throw new ApiException(ErrorCode.NOT_FOUND);
@@ -285,16 +408,40 @@ public class ReportBookService {
                 throw new ApiException(ErrorCode.RESULT_NOT_PUBLISHED);
             }
         }
-        if (found.publishedAt() == null) {
-            return withoutPublication(build(found, type, period, semester), staff);
-        }
-        String key = cacheKey(found);
-        ReportBook cached = store.get(key).map(v -> json.readValue(v, ReportBook.class)).orElse(null);
-        if (cached == null) {
-            cached = build(found, type, period, semester);
-            store.put(key, json.writeValueAsString(cached), CACHE_TTL);
-        }
-        return withoutPublication(cached, staff);
+        return new Allowed(found, staff);
+    }
+
+    /**
+     * 결과 ID 로 찾기 (작업용, 접근 확인 없음).
+     * A result by ID, for jobs (they run in system scope after the request was checked).
+     *
+     * @param resultId result
+     * @param yearId   year
+     * @return the result
+     */
+    Found byId(long resultId, long yearId) {
+        return jdbc.sql("""
+                        select id, enrollment_id, class_id, school_id, academic_year_id, published_at from student_results
+                        where academic_year_id = ? and id = ?""")
+                .param(yearId).param(resultId)
+                .query((rs, n) -> new Found(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5),
+                        rs.getTimestamp(6)))
+                .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * 성적표 (작업용).
+     * The report book for a job: published ones through the cache, unpublished ones (staff class PDFs) built.
+     *
+     * @param found    result
+     * @param type     type
+     * @param period   period (PERIOD)
+     * @param semester semester (SEMESTER)
+     * @return the book
+     */
+    ReportBook bookOf(Found found, ResultType type, Long period, Long semester) {
+        return found.publishedAt() == null ? build(found, type, period, semester)
+                : published(found, type, period, semester);
     }
 
     /** The key changes with every calculation (new result row) and publication (new time). */
@@ -442,7 +589,7 @@ public class ReportBookService {
     }
 
     /** RESULT_VIEW or SCORE_APPROVE with the school inside the scope. */
-    private boolean staffSees(CurrentUser user, long schoolId) {
+    boolean staffSees(CurrentUser user, long schoolId) {
         for (String permission : List.of(ResultService.VIEW, ResultService.APPROVE)) {
             if (user.has(permission)) {
                 try {

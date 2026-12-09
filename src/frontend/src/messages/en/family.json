@@ -1,0 +1,30 @@
+{
+  "family": {
+    "parentBody": "Your child's class, absences and report books.",
+    "noChildren": "No child is linked to your account yet. Please ask the school.",
+    "chooseChild": "Choose a child",
+    "class": "Class {name}",
+    "noClass": "Not in a class this year",
+    "thisMonth": "This month",
+    "counts": {
+      "noPermission": "Absent without permission",
+      "permission": "Absent with permission",
+      "late": "Late"
+    },
+    "latest": "Latest results",
+    "noResults": "No results have been published yet.",
+    "average": "Average",
+    "rank": "Rank in class",
+    "rankOf": "{rank} of {size}",
+    "openBook": "Open the report book",
+    "attendance": "Attendance",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "allPresent": "Present every school day.",
+    "days": "Days absent or late",
+    "reportBooks": "Report books",
+    "bookLine": "Average {average} · rank {rank} of {size}",
+    "semester": "Semester {n}",
+    "year": "Whole year"
+  }
+}

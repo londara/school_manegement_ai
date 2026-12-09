@@ -5,20 +5,20 @@ import { json, renderWithProviders, routeFetch } from "@/test/render";
 import { meWith } from "../../fixtures";
 import SoonPage from "./page";
 
-let feature = "report-books";
+let feature = "announcements";
 vi.mock("next/navigation", () => ({ useParams: () => ({ feature }) }));
 
 describe("Coming-soon page", () => {
   beforeEach(() => {
-    feature = "report-books";
+    feature = "announcements";
   });
 
   it("names the menu item and the sprint it arrives in", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["SCORE_APPROVE"]))]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith([]))]]);
     renderWithProviders(<SoonPage />);
-    expect(await screen.findByText("Report books")).toBeInTheDocument();
+    expect(await screen.findByText("Announcements")).toBeInTheDocument();
     expect(screen.getByText("This screen is coming")).toBeInTheDocument();
-    expect(screen.getByText("It is planned for Sprint 5. The menu already shows where it will be.")).toBeInTheDocument();
+    expect(screen.getByText("It is planned for Sprint 6. The menu already shows where it will be.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   });
 
@@ -33,8 +33,8 @@ describe("Coming-soon page", () => {
   });
 
   it("shows the sprint with Khmer digits in Khmer", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["SCORE_APPROVE"]))]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith([]))]]);
     renderWithProviders(<SoonPage />, "km");
-    expect(await screen.findByText(/ដំណាក់កាល ៥/)).toBeInTheDocument();
+    expect(await screen.findByText(/ដំណាក់កាល ៦/)).toBeInTheDocument();
   });
 });

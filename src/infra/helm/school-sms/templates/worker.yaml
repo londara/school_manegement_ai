@@ -42,6 +42,7 @@ spec:
           env:
             - { name: SPRING_PROFILES_ACTIVE, value: worker }
             - { name: JAVA_TOOL_OPTIONS, value: {{ .Values.worker.javaOptions | quote }} }
+            - { name: APP_PDF_NO_SANDBOX, value: {{ .Values.worker.pdfNoSandbox | quote }} }
             {{- include "sms.backendEnv" . | nindent 12 }}
           {{- include "sms.backendProbes" . | nindent 10 }}
           resources:
@@ -50,5 +51,5 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: tmp
-          emptyDir: { sizeLimit: 256Mi }
+          emptyDir: { sizeLimit: {{ .Values.worker.tmpSize | default "256Mi" }} }
 {{- end }}

@@ -97,10 +97,16 @@ api:
 
 worker:
   enabled: true
-  image: school-sms-backend   # same image, worker profile
+  image: school-sms-worker    # the backend build + headless Chromium and Khmer OS fonts (ADR-009), worker profile
   replicas: 1
   managementPort: 8081
-  javaOptions: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+  # Java gets half the memory: up to 2 Chromium renders (app.pdf.max-concurrent) run in the same container
+  javaOptions: "-XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
   resources:
-    requests: { cpu: 250m, memory: 512Mi }
-    limits: { memory: 1Gi }
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  # Chromium's own sandbox cannot start under this pod's settings (non-root, read-only root, no capabilities,
+  # RuntimeDefault seccomp); those settings and the page itself (our escaped HTML, no scripts, a CSP that blocks
+  # every load) are the isolation (ADR-009 #3)
+  pdfNoSandbox: true
+  tmpSize: 512Mi              # Chromium profile + page + PDF per render, deleted afterwards

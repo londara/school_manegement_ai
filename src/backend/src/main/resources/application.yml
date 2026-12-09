@@ -113,6 +113,12 @@ app:
     # APP_FILES_VIRUS_SCAN_HOST / _PORT. If clamd does not answer, the upload is refused, never stored unscanned.
     virus-scan:
       mode: CLAMD
+  # Report book PDFs (ADR-009): headless Chromium started by the worker. APP_PDF_CHROMIUM_PATH is set in the worker
+  # image; on a developer PC point it at Playwright's chrome-headless-shell. Without it PDF jobs fail with
+  # PDF_UNAVAILABLE (the screen report book still works). APP_PDF_NO_SANDBOX=true where the pod cannot sandbox it.
+  pdf:
+    timeout: 60s
+    max-concurrent: 2
   # Background jobs (ADR-007 amended: PostgreSQL queue). The worker loop runs in the worker process only.
   jobs:
     poll-interval: 1s

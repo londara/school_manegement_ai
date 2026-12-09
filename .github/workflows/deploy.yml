@@ -33,6 +33,11 @@ jobs:
         include:
           - name: school-sms-backend
             context: src/backend
+            target: api
+          # same build, plus headless Chromium and the Khmer OS fonts for report book PDFs (ADR-009 #4)
+          - name: school-sms-worker
+            context: src/backend
+            target: worker
           - name: school-sms-web
             context: src/frontend
     outputs:
@@ -55,6 +60,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           load: true
           tags: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}:${{ steps.vars.outputs.tag }}
           cache-from: type=gha,scope=${{ matrix.name }}
@@ -71,6 +77,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           push: true
           sbom: true
           provenance: mode=max

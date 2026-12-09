@@ -50,15 +50,15 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
       { item: { key: "students", href: "/students", icon: "graduation" }, any: ["STUDENT_EDIT"] },
       { item: { key: "classes", href: "/classes", icon: "book" }, any: ["CLASS_MANAGE"] },
       { item: { key: "staff", href: "/staff", icon: "staff" }, any: ["STAFF_MANAGE"] },
-      { item: { key: "reportBooks", href: "/soon/report-books", icon: "clipboard", sprint: 5 },
-        any: ["SCORE_APPROVE", "STUDENT_EDIT"] },
+      // S5-T09: report books are opened from the ranking list (Scores); promotion at year end
+      { item: { key: "promotion", href: "/classes/promotion", icon: "graduation" }, any: ["CLASS_MANAGE"] },
     ],
   },
   {
     key: "family",
     rules: [
-      { item: { key: "myChildren", href: "/soon/my-children", icon: "child", sprint: 5 }, roles: ["PARENT"] },
-      { item: { key: "myResults", href: "/soon/my-results", icon: "clipboard", sprint: 5 }, roles: ["STUDENT"] },
+      { item: { key: "myChildren", href: "/my-children", icon: "child" }, roles: ["PARENT"] },
+      { item: { key: "myResults", href: "/my-results", icon: "clipboard" }, roles: ["STUDENT"] },
     ],
   },
   {

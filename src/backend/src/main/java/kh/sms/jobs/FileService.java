@@ -75,6 +75,8 @@ public class FileService {
     }
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy/MM/dd").withZone(ZoneOffset.UTC);
+    /** Purpose of shared report book PDFs (V73). */
+    public static final String REPORT_BOOK = "REPORT_BOOK";
 
     private final JdbcClient jdbc;
     private final FileStore store;
@@ -171,19 +173,68 @@ public class FileService {
      * @return the stored file
      */
     // req: FR-OPS-002, FR-STU-003 (error report)
-    @Transactional
     public StoredFile saveGenerated(byte[] content, String fileName, String contentType, String purpose, Long schoolId,
             Long ownerUserId) {
         return save(content, safeName(fileName), contentType, purpose, schoolId, ownerUserId,
                 properties.resultRetention());
     }
 
+    /**
+     * 성적표 PDF 저장 (공유, 재공개 시까지 보관).
+     * Stores a student's report book PDF. It is shared (staff of the school and the family download it, see
+     * {@link #linkChecked}) and kept until the result is calculated again (S5-T04 expires it then).
+     *
+     * @param content     PDF bytes
+     * @param fileName    download name
+     * @param schoolId    school
+     * @param ownerUserId who asked for it
+     * @return the stored file
+     */
+    // req: FR-RES-004, ADR-009 #6, S5-T06
+    public StoredFile saveReportBook(byte[] content, String fileName, long schoolId, long ownerUserId) {
+        return save(content, safeName(fileName), "application/pdf", REPORT_BOOK, schoolId, ownerUserId, null);
+    }
+
+    /**
+     * 공유 성적표 파일 링크 (호출자가 접근 확인 완료).
+     * A short-lived link to a shared report book file for the caller. The caller has already checked that the
+     * user may see the report book; the link is signed for this user only.
+     *
+     * @param fileId report book file
+     * @return the link
+     */
+    // req: FR-RES-004, ADR-004 #8, S5-T06
+    @Transactional(readOnly = true)
+    public DownloadLink linkChecked(long fileId) {
+        CurrentUser user = CurrentUsers.require();
+        Row row = visibleRow(fileId, user.userId());
+        Instant expires = links.expiryFromNow();
+        String url = "/api/v1/files/" + fileId + "/content?expires=" + expires.getEpochSecond()
+                + "&signature=" + links.sign(fileId, user.userId(), expires);
+        return new DownloadLink(row.view(), url, expires);
+    }
+
+    /**
+     * Content to storage first, then a short transaction records it (RA-3-02: no connection held while writing to
+     * S3); if recording fails the stored object is removed again. Call it outside a transaction: inside one, the
+     * insert joins it and the write happens while that transaction is open (S5-T13 review).
+     */
     private StoredFile save(byte[] content, String fileName, String contentType, String purpose, Long schoolId,
             Long ownerUserId, Duration retention) {
         Instant now = clock.instant();
         String key = newKey(now);
         store.put(key, content, contentType);
-        return insertRow(key, now, content, fileName, contentType, purpose, schoolId, ownerUserId, retention);
+        try {
+            return tx.execute(status -> insertRow(key, now, content, fileName, contentType, purpose, schoolId,
+                    ownerUserId, retention));
+        } catch (RuntimeException e) {
+            try {
+                store.delete(key);
+            } catch (RuntimeException cleanup) {
+                LOG.warn("Could not remove stored file {} after a failed insert", key, cleanup);
+            }
+            throw e;
+        }
     }
 
     private static String newKey(Instant now) {
@@ -243,7 +294,7 @@ public class FileService {
         if (links.expired(until)) {
             throw new ApiException(ErrorCode.FILE_LINK_EXPIRED);
         }
-        Row row = ownRow(fileId, user.userId());
+        Row row = visibleRow(fileId, user.userId());
         return new Download(row.view(), store.open(row.storageKey()));
     }
 
@@ -274,6 +325,18 @@ public class FileService {
     }
 
     private Row ownRow(long fileId, long userId) {
+        return row(fileId, userId, false);
+    }
+
+    /**
+     * The caller's own file, or a shared report book: its link was issued only after the report book access check
+     * (and on PostgreSQL the files rule lets only those who see the report_book_files row read it, V74).
+     */
+    private Row visibleRow(long fileId, long userId) {
+        return row(fileId, userId, true);
+    }
+
+    private Row row(long fileId, long userId, boolean sharedReportBook) {
         Row row = jdbc.sql("""
                 select id, storage_key, file_name, content_type, size_bytes, purpose, owner_user_id, created_at,
                        expires_at
@@ -283,7 +346,8 @@ public class FileService {
                         rs.getTimestamp(8).toInstant(),
                         rs.getTimestamp(9) == null ? null : rs.getTimestamp(9).toInstant()))
                 .optional()
-                .filter(r -> r.owner() != null && r.owner() == userId)
+                .filter(r -> r.owner() != null && r.owner() == userId
+                        || sharedReportBook && REPORT_BOOK.equals(r.purpose()))
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         if (row.expiresAt() != null && !clock.instant().isBefore(row.expiresAt())) {
             throw new ApiException(ErrorCode.FILE_LINK_EXPIRED);

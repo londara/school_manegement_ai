@@ -316,6 +316,100 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .param("assessmentPeriodId", p).cookie(otherParent)).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/students/" + studentId + "/results").param("academicYearId", String.valueOf(yr))
                 .cookie(parent)).andExpect(jsonPath("$.length()").value(1));
+
+        // S5-T06: the parent's PDF job stores the shared file (worker scope); the director downloads the same file
+        // (files_report_book_read, V74); another parent cannot
+        String pdfUrl = "/api/v1/students/" + studentId + "/report-book/pdf";
+        mvc.perform(get(pdfUrl).param("academicYearId", String.valueOf(yr)).param("resultType", "PERIOD")
+                .param("assessmentPeriodId", p).cookie(parent)).andExpect(status().isAccepted());
+        worker.runPending();
+        for (Cookie who : List.of(parent, directorA)) {
+            String ready = mvc.perform(get(pdfUrl).param("academicYearId", String.valueOf(yr))
+                            .param("resultType", "PERIOD").param("assessmentPeriodId", p).cookie(who))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            mvc.perform(get(JsonPath.<String>read(ready, "$.link.downloadUrl")).cookie(who))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(get(pdfUrl).param("academicYearId", String.valueOf(yr)).param("resultType", "PERIOD")
+                .param("assessmentPeriodId", p).cookie(otherParent)).andExpect(status().isNotFound());
+        assertThat(owner.sql("select count(*) from report_book_files where enrollment_id = ?").param(enrollment)
+                .query(Long.class).single()).isEqualTo(1);
+
+        // S5-T07: the parent's own screens under the family rules (API-PAR); other families get 404
+        mvc.perform(get("/api/v1/me/children").cookie(parent)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].studentId").value(String.valueOf(studentId)))
+                .andExpect(jsonPath("$[0].placement.className").value("7S"));
+        mvc.perform(get("/api/v1/me/children").cookie(otherParent)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/v1/me/children/" + studentId + "/summary").cookie(parent)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestResult.resultType").value("PERIOD"));
+        mvc.perform(get("/api/v1/me/children/" + studentId + "/summary").cookie(otherParent))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/me/children/" + studentId + "/attendance").param("month", y + "-12").cookie(parent))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.month").value(y + "-12"));
+        mvc.perform(get("/api/v1/me/children/" + studentId + "/report-book").param("academicYearId", String.valueOf(yr))
+                        .param("resultType", "PERIOD").param("assessmentPeriodId", p).cookie(parent))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.className").value("7S"));
+
+        // S5-T07: logins made by the school (guardian visible through the student); another school gets 404
+        owner.sql("insert into guardians (name_kh, registered_school_id) values ('pg-m', ?)").param(schoolA).update();
+        long mother = owner.sql("select id from guardians where name_kh = 'pg-m' and registered_school_id = ?")
+                .param(schoolA).query(Long.class).single();
+        owner.sql("insert into student_guardians (student_id, guardian_id, relationship) values (?, ?, 'MOTHER')")
+                .param(studentId).param(mother).update();
+        mvc.perform(json(post("/api/v1/guardians/" + mother + "/account"), directorB, "{}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(post("/api/v1/guardians/" + mother + "/account"), directorA, "{}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("p" + mother));
+        assertThat(owner.sql("select user_id is not null from guardians where id = ?").param(mother)
+                .query(Boolean.class).single()).isTrue();
+        mvc.perform(json(post("/api/v1/students/" + studentId + "/account"), directorA, "{}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("STUDENT_LOGIN_NOT_ALLOWED"));
+    }
+
+    // req: S5-T08 — promotion through the app role: preview as the director, the job in worker scope
+    @Test
+    void promotionUnderRowLevelSecurity() throws Exception {
+        String name = TestAccounts.unique("N").substring(0, 10);
+        owner.sql("insert into academic_years (name, start_date, end_date) values (?, date '2041-11-01', "
+                + "date '2042-08-31')").param(name).update();
+        long next = owner.sql("select id from academic_years where name = ?").param(name).query(Long.class).single();
+        for (long y : List.of(year, next)) {
+            owner.sql("select ensure_year_partitions(cast(? as integer))").param(y).query((rs, n) -> 1).list();
+        }
+        owner.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, 9, '9P'), "
+                + "(?, ?, 9, '9P')").param(schoolA).param(year).param(schoolA).param(next).update();
+        long from = owner.sql("select id from classes where school_id = ? and academic_year_id = ? and name = '9P'")
+                .param(schoolA).param(year).query(Long.class).single();
+        long to = owner.sql("select id from classes where school_id = ? and academic_year_id = ? and name = '9P'")
+                .param(schoolA).param(next).query(Long.class).single();
+        long pass = student(schoolA, TestAccounts.unique("PGP"));
+        long fail = student(schoolA, TestAccounts.unique("PGP"));
+        for (long s : List.of(pass, fail)) {
+            owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, "
+                    + "date '2040-11-01')").param(s).param(from).param(schoolA).update();
+            owner.sql("""
+                            insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type,
+                                                         total_score, average, average_percent, class_rank, class_size)
+                            select ?, ?, ?, id, 'YEAR', 1, 1, ?, 1, 2 from enrollments where student_id = ?""")
+                    .param(year).param(schoolA).param(from).param(s == pass ? 60 : 20).param(s).update();
+        }
+        String body = "{\"academicYearId\":" + year + ",\"nextAcademicYearId\":" + next + ",\"classes\":[{\"classId\":"
+                + from + ",\"repeatToClassId\":" + to + "}]}";
+        mvc.perform(json(post("/api/v1/schools/" + schoolA + "/promotion?dryRun=true"), directorA, body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.classes[0].graduated").value(1))
+                .andExpect(jsonPath("$.classes[0].repeat").value(1));
+        mvc.perform(json(post("/api/v1/schools/" + schoolA + "/promotion?dryRun=true"), directorB, body))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(post("/api/v1/schools/" + schoolA + "/promotion"), directorA, body))
+                .andExpect(status().isAccepted());
+        worker.runPending();
+        assertThat(owner.sql("select e.student_id, e.is_repeater from enrollments e where e.class_id = ?").param(to)
+                .query((rs, n) -> rs.getLong(1) + ":" + rs.getBoolean(2)).list()).containsExactly(fail + ":true");
+        assertThat(owner.sql("select year_result from enrollments where class_id = ? and status = 'COMPLETED' "
+                + "order by year_result").param(from).query(String.class).list()).containsExactly("GRADUATED", "REPEAT");
     }
 
     // req: S3-T06/T07 — attendance through the app role: RLS on sessions / records, year partition, teacher check
