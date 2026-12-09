@@ -144,3 +144,59 @@ save). The class overview time is shown but not judged (it is opened once per cl
 (as for attendance), which is more. Results are recorded in `docs/sprints/SPRINT-4-LOG.md`.
 
 **CI** runs a 30-second smoke after the attendance one: 30 teachers at 5 sheets/s.
+
+---
+
+# Telegram fan-out and webhook burst (`telegram-fanout.js`, S6-T11)
+
+Runs against the **mock Bot API** inside the backend (`/mock-telegram`, `local` profile only: never on a server
+facing the internet). The mock records every message the bot sends with the time it arrived, so the script can
+check what the sender did. Load the synthetic data **with `--parents --telegram`** (every second parent linked to
+a fake chat).
+
+**Fan-out.** `setup()` clears the mock's record, then each school's director posts one announcement to the
+parents "also on Telegram" (lowest priority); with `RESULTS=1` the director also publishes the first test, which
+queues results-ready messages (higher priority) at the same time. `teardown()` waits until every linked parent of
+every school has the announcement (the synthetic data says exactly who: chat `800000000000 + school × 10000 +
+guardian`, guardians 1, 3, 5 …) and then checks:
+
+| Threshold | Requirement |
+|---|---|
+| at most `LIMIT` (30) messages in any calendar second | Telegram's limit per bot (ADR-010; the backend aims at 25 / s) |
+| shortest gap between two messages to one chat ≥ 900 ms | ~1 message / s per chat (Telegram) |
+| lost = 0, doubled = 0 | no announcement missing, no text sent twice to one chat (any kind of message) |
+| at least one announcement posted and delivered, no failed director login | a run that did no work must not pass |
+
+It also prints the most messages in *any* 1-second window, the 429 answers the mock gave, the delivery rate and
+how long 1,000,000 messages would take one bot at that rate.
+
+**Webhook burst** (the measured load). Each iteration posts one update to the webhook like Telegram does, from a
+chat the bot does not know (`900000000000 + n`, the bot answers "link first" once); one update in ten is a repeat
+of the previous one (Telegram resends when it got no 200 in time) and must also get 200 without doing anything
+again. Threshold: webhook p95 < 1 s, p99 < 2 s (API-COM-08), errors < 0.1 %.
+
+Start the backend for a full run with a mock that sometimes answers 429, and keeps enough messages:
+
+```bash
+APP_TELEGRAM_MOCK_TOO_MANY_EVERY=500 APP_TELEGRAM_MOCK_KEEP=200000 <start the backend with profiles api,local>
+k6 run -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD=... -e SCHOOLS=100 -e STUDENTS=300 -e RESULTS=1 \
+       -e RATE=100 -e DURATION=2m src/infra/load/telegram-fanout.js
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCHOOLS`, `FIRST_SCHOOL` | 10, 1 | Schools whose director posts (`syn.s00001.director` …) |
+| `STUDENTS` | 30 | The generator's `--students` (it tells which parents are linked) |
+| `RESULTS` | — | `1`: also publish the first test of each school (results-ready messages) |
+| `RATE`, `DURATION`, `VUS` | 20, `30s`, 20 | Webhook updates per second, how long, virtual users |
+| `WEBHOOK_SECRET`, `BOT` | the local profile's fake secret, 1 | Secret header and bot number of the webhook |
+| `LIMIT` | 30 | Most messages one bot may send in a calendar second |
+| `DRAIN_S` | 900 | Longest wait in `teardown()` for every expected message |
+
+**A morning of absence alerts.** Alerts go out 30 minutes after a sheet is saved (system setting
+`absence_alert_delay_minutes`). To load the sender with them, set the setting to `0` on the load database, run
+`attendance-morning.js`, and watch the mock (`GET /mock-telegram/messages`) — they go first (priority 1) ahead of
+announcements. Put the setting back to `30` afterwards.
+
+CI runs a smoke after results day: 10 schools × 12 linked parents (120 announcement messages, plus the
+results-ready messages that results day queued) and 10 webhook updates/s for 20 s.
