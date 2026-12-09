@@ -30,8 +30,11 @@ const RAMP = __ENV.RAMP || "";
 
 const saved = new Counter("scores_saved");             // sheets saved
 const scoresSent = new Counter("scores_sent");         // student rows in those saves
-const skipped = new Counter("scores_skipped");         // teacher without a class / test / subject, or not editable
+const skipped = new Counter("scores_skipped");         // no class / test / subject, not editable, or over MAX_ROWS
 const loginFailed = new Counter("login_failed");
+// One save takes at most 200 rows (API-SCO-02, NFR-SCALE-04). Real classes are far smaller; in CI only class 7A of the
+// schools used by E2E 6 is bigger (300 imported students), and such a sheet is skipped, not sent to fail.
+const MAX_ROWS = 200;
 
 export const options = {
   scenarios: {
@@ -162,7 +165,7 @@ export default function () {
   const sheet = http.get(url, { headers: headers(), tags: { ...tags, name: "sheet" } });
   if (!check(sheet, { "sheet 200": (r) => r.status === 200 }, tags)) return report("sheet", sheet);
   const body = sheet.json();
-  if (!body.editable || body.students.length === 0) {
+  if (!body.editable || body.students.length === 0 || body.students.length > MAX_ROWS) {
     skipped.add(1);
     return;
   }
