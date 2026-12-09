@@ -124,7 +124,7 @@
 | M2 A removed announcement or withdrawn results kept sending | After the commit, their `PENDING` Telegram rows are cancelled (new partial index, V77) | `removingAnAnnouncementStopsItsUnsentTelegramMessages`, `withdrawingResultsStopsTheirUnsentMessages` |
 | M3 Opening announcements never cleared the bell | `POST /me/notifications/read {"announcements":true}` when the "for me" list opens | `readingAnnouncementsClearsOnlyTheirCount`, `announcements/page.test.tsx` (1 new) |
 | M4 No index for `lower(username)` (reset request, also login) | `ix_users_username_lower` (V77) | migrations run in CI (PostgreSQL) |
-| Minor 4 The sender used a bot slot before the per-chat check | Per-chat check first; marks the chat after waiting | existing `TelegramSenderIntegrationTest` still passes (no new test) |
+| Minor 4 The sender used a bot slot before the per-chat check | **Not changed (accepted).** Checking the chat first was tried and reverted: the chat mark ran out while the sender waited for the bot budget, and the CI smoke saw two messages to one chat 0 ms apart. A turned-back message costing one bot slot is the lesser problem | CI load smoke (`telegram_min_chat_gap_ms`) |
 | Minor 5 The webhook could lose an update when queuing failed | The "seen" key is removed again, so Telegram's resend is handled | — (needs a database failure) |
 | Minor 10 Frontend: bell "mark one" had no error message; posting did not refresh the bell; the child home used the UTC date | `onError`; the bell is refreshed after posting; Cambodia date | existing tests |
 

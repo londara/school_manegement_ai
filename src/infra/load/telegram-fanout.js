@@ -255,11 +255,20 @@ export function teardown(data) {
   for (const c of count.values()) if (c > 1) twice += c - 1;
   doubled.add(twice);
   lost.add(missing);
+  // a failed run says which messages: the missing "chat|title" pairs and the texts sent twice (first 10 of each)
+  if (missing > 0) {
+    const seen = new Set(items.map((m) => `${m.chatId}|${m.text.split("\n")[0]}`));
+    console.warn(`missing: ${[...want.keys()].filter((k) => !seen.has(k)).slice(0, 10).join(", ")}`);
+  }
+  if (twice > 0) {
+    console.warn(`sent twice: ${[...count.entries()].filter(([, c]) => c > 1).slice(0, 10)
+      .map(([k, c]) => `${k.split("\n")[0]} ×${c}`).join(", ")}`);
+  }
   delivered.add(want.size - missing);
   rejected.add(Math.max(0, calls - items.length));
 
   // Rate: per calendar second (what the limiter counts) and in any 1 s window; per-chat gap
-  const times = items.map((m) => ({ chat: m.chatId, t: instantMs(m.at) })).sort((a, b) => a.t - b.t);
+  const times = items.map((m) => ({ chat: m.chatId, t: instantMs(m.at), text: m.text.split("\n")[0].slice(0, 60) })).sort((a, b) => a.t - b.t);
   const perSecond = new Map();
   for (const { t } of times) perSecond.set(Math.floor(t / 1000), (perSecond.get(Math.floor(t / 1000)) ?? 0) + 1);
   peak.add(Math.max(0, ...perSecond.values()));
@@ -271,10 +280,16 @@ export function teardown(data) {
   peakSliding.add(sliding);
   const lastByChat = new Map();
   let gap = Infinity;
-  for (const { chat, t } of times) {
-    if (lastByChat.has(chat)) gap = Math.min(gap, t - lastByChat.get(chat));
-    lastByChat.set(chat, t);
+  let close = "";
+  for (const { chat, t, text } of times) {
+    const last = lastByChat.get(chat);
+    if (last && t - last.t < gap) {
+      gap = t - last.t;
+      close = `chat ${chat}: "${last.text}" then "${text}"`;
+    }
+    lastByChat.set(chat, { t, text });
   }
+  if (gap < 900) console.warn(`shortest gap ${gap.toFixed(1)} ms, ${close}`);
   if (gap !== Infinity) chatGap.add(gap);
   if (times.length > 1) {
     const span = (times[times.length - 1].t - times[0].t) / 1000;

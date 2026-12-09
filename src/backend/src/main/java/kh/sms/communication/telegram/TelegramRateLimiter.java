@@ -66,16 +66,4 @@ public class TelegramRateLimiter {
     public boolean tryChat(int bot, long chatId) {
         return store.putIfAbsent("tg:chat:" + bot + ":" + chatId, "1", properties.perChatInterval());
     }
-
-    /**
-     * 대화의 간격을 지금부터 다시 센다 (전체 한도를 기다린 뒤 보낼 때).
-     * Restarts the chat's interval from now (the send waited for the bot's budget after {@link #tryChat}).
-     *
-     * @param bot    bot number
-     * @param chatId chat
-     */
-    // req: ADR-010 (~1 / s per chat)
-    public void markChat(int bot, long chatId) {
-        store.put("tg:chat:" + bot + ":" + chatId, "1", properties.perChatInterval());
-    }
 }
