@@ -127,6 +127,16 @@ app:
     nightly-enabled: true       # queue the nightly summary refresh (one job a night over all processes)
     refresh-at: "01:00"         # Cambodia time; the refresh must finish before 06:00 (S7-T12)
     today-cache-ttl: 60s        # school dashboard "today" figures (PM 2026-12-10)
+  # Nightly retention job (NFR-OPS-RET, S7-T09): queued with the report refresh, removes in small batches and
+  # records counts in the audit log.
+  retention:
+    notifications: 365d         # PM 2026-12-10
+    login-history: 365d
+    sessions: 30d               # after expiry or sign-out
+    codes: 30d                  # one-time codes, after expiry
+    files: 30d                  # import uploads and reports, exports, report book PDFs
+    guardian-contact: 365d      # after the last linked student left
+    batch-size: 1000
   # Telegram bot (ADR-010): one bot for the pilot (PM 2026-12-09). Secrets only from the secret store:
   # APP_TELEGRAM_BOTS_0_TOKEN, APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET, APP_TELEGRAM_BOTS_0_USERNAME (id 1 by default).
   # Without a token nothing is sent and messages wait in the outbox. The sender runs in the worker process.

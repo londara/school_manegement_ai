@@ -632,4 +632,41 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         assertThat(owner.sql("select count(*) from report_school_grade_summary where school_id = ? and "
                 + "academic_year_id = ?").param(schoolA).param(year).query(Long.class).single()).isEqualTo(1);
     }
+
+    // req: S7-T09, NFR-OPS-RET — the app role cannot delete login history (append-only): V81's function does it;
+    // partitions are made ahead; the audit view reads under RLS as the app role.
+    @Test
+    void retentionRemovesOldLoginHistoryAndTheAuditViewReadsAsTheAppRole() throws Exception {
+        long userId = data.user(TestAccounts.unique("pg.ret"), false, null, null, null);
+        String oldTry = TestAccounts.unique("pg.old");
+        String newTry = TestAccounts.unique("pg.new");
+        owner.sql("insert into login_history (user_id, username_tried, success, created_at) values "
+                + "(?, ?, true, now() - interval '400 days'), (?, ?, true, now() - interval '10 days')")
+                .param(userId).param(oldTry).param(userId).param(newTry).update();
+        long job = SystemScope.run(() -> jobs.enqueueAt(kh.sms.retention.RetentionJob.TYPE, null,
+                new kh.sms.retention.RetentionJob.Payload(), null));
+        worker.runPending();
+        assertThat(owner.sql("select status from jobs where id = ?").param(job).query(String.class).single())
+                .isEqualTo("SUCCEEDED");
+        assertThat(owner.sql("select count(*) from login_history where username_tried = ?").param(oldTry)
+                .query(Long.class).single()).isZero();
+        assertThat(owner.sql("select count(*) from login_history where username_tried = ?").param(newTry)
+                .query(Long.class).single()).isEqualTo(1);
+        String ahead = java.time.YearMonth.now(java.time.ZoneOffset.UTC).plusMonths(3)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMM"));
+        assertThat(owner.sql("select count(*) from pg_class where relname = ?").param("audit_logs_p" + ahead)
+                .query(Long.class).single()).isEqualTo(1);
+
+        long recordId = System.nanoTime();
+        owner.sql("insert into audit_logs (user_id, school_id, action, table_name, record_id, new_data, hash) values "
+                        + "(?, ?, 'UPDATE', 'students', ?, '{\"phone\":\"012345678\"}'::jsonb, ?), "
+                        + "(?, ?, 'UPDATE', 'students', ?, '{\"phone\":\"012345678\"}'::jsonb, ?)")
+                .param(userId).param(schoolA).param(recordId).param("0".repeat(64))
+                .param(userId).param(schoolB).param(recordId).param("0".repeat(64)).update();
+        mvc.perform(get("/api/v1/audit-logs").param("tableName", "students").param("recordId", String.valueOf(recordId))
+                        .cookie(directorA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].newData.phone").value("012 *** 678"));
+    }
 }

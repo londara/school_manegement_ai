@@ -36,6 +36,25 @@ public final class PiiMask {
     }
 
     /**
+     * 이메일을 첫 글자와 도메인만 보이게 가린다 ({@code s***@example.org}).
+     * Masks an e-mail address, keeping the first letter and the domain ({@code s***@example.org}).
+     *
+     * @param email address, may be {@code null}
+     * @return the masked address, or {@code null} for {@code null}
+     */
+    // req: API SEC-07
+    public static String maskEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        int at = email.indexOf('@');
+        if (at < 1) {
+            return STARS;
+        }
+        return email.charAt(0) + STARS + email.substring(at);
+    }
+
+    /**
      * 값을 완전히 가린다 (예: 민감 정보).
      * Hides a value completely (e.g. a sensitive field).
      *

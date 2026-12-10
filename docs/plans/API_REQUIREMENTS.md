@@ -580,8 +580,8 @@ Data is refreshed **nightly**; each response includes `dataAsOf` (timestamp of t
 
 | ID | Method | Path | Permission | Description | Phase |
 |---|---|---|---|---|---|
-| API-AUD-01 | GET | `/audit-logs?tableName=&recordId=` | `AUDIT_VIEW` | History of one record ("who changed this score?") | 1 |
-| API-AUD-02 | GET | `/audit-logs?userId=&from=&to=` | `AUDIT_VIEW` | What one user changed (date range required, max 31 days) | 1 |
+| API-AUD-01 | GET | `/audit-logs?tableName=&recordId=` | `AUDIT_VIEW` | History of one record ("who changed this score?"), newest first, cursor pages. A director sees only their own school's records; records without a school only nationwide roles. Phones and e-mail addresses in the old / new values masked, secrets and sensitive values `[hidden]` | 1 |
+| API-AUD-02 | GET | `/audit-logs?userId=&from=&to=` | `AUDIT_VIEW` | What one user changed: `from` / `to` are Cambodian dates, both required, at most 31 days (`422 VALIDATION_FAILED` on `to`; `to` before `from`: `INVALID_DATE_RANGE`). Same scope and masking as API-AUD-01 | 1 |
 
 ### 9.21 Jobs and Files (`API-JOB`)
 

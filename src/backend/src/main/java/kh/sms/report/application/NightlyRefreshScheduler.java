@@ -5,7 +5,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.Map;
 import kh.sms.jobs.JobQueue;
+import kh.sms.retention.RetentionJob;
 import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.db.DatabaseKind;
 import kh.sms.shared.db.SystemScope;
@@ -99,27 +101,34 @@ public class NightlyRefreshScheduler implements SmartLifecycle {
     }
 
     /**
-     * 오늘 밤 갱신이 아직 없으면 대기열에 넣는다.
-     * Queues tonight's refresh when its time has passed and none was queued since.
+     * 오늘 밤 작업이 아직 없으면 대기열에 넣는다 (보고서 갱신, 보존 작업).
+     * Queues tonight's jobs — the report refresh and the retention job — when their time has passed and none was
+     * queued since.
      *
      * @return {@code true} when a job was queued
      */
-    // req: FR-RPT-005
+    // req: FR-RPT-005, NFR-OPS-RET (S7-T09)
     public boolean queueIfDue() {
         Instant due = lastDue(clock.instant());
         return Boolean.TRUE.equals(SystemScope.run(() -> transaction.execute(status -> {
             if (database.postgres()) {
-                // one process at a time decides; the others see its job
-                jdbc.sql("select 1 from (select pg_advisory_xact_lock(?)) l").param(LOCK_KEY).query(Integer.class).single();
+                // one process at a time decides; the others see its jobs
+                jdbc.sql("select 1 from (select pg_advisory_xact_lock(?)) l").param(LOCK_KEY)
+                        .query(Integer.class).single();
             }
-            int queued = jdbc.sql("select count(*) from jobs where job_type = ? and created_at >= ?")
-                    .param(ReportRefreshJob.TYPE).param(Timestamp.from(due)).query(Integer.class).single();
-            if (queued > 0) {
-                return false;
+            boolean any = false;
+            for (Map.Entry<String, Object> nightly : Map.<String, Object>of(
+                    ReportRefreshJob.TYPE, new ReportRefreshJob.Payload(null),
+                    RetentionJob.TYPE, new RetentionJob.Payload()).entrySet()) {
+                int queued = jdbc.sql("select count(*) from jobs where job_type = ? and created_at >= ?")
+                        .param(nightly.getKey()).param(Timestamp.from(due)).query(Integer.class).single();
+                if (queued == 0) {
+                    jobs.enqueueAt(nightly.getKey(), null, nightly.getValue(), null);
+                    LOG.info("Nightly job {} queued", nightly.getKey());
+                    any = true;
+                }
             }
-            jobs.enqueueAt(ReportRefreshJob.TYPE, null, new ReportRefreshJob.Payload(null), null);
-            LOG.info("Nightly report refresh queued");
-            return true;
+            return any;
         })));
     }
 
