@@ -5,6 +5,7 @@
 import { attendanceSql } from "./attendance.mjs";
 import { scoresSql } from "./scores.mjs";
 import { peopleSql, schoolPeople, yearSql } from "./people.mjs";
+import { summarySql } from "./summary.mjs";
 
 /** Deterministic random numbers (mulberry32) so the same seed always gives the same data. */
 export function rng(seed) {
@@ -49,7 +50,7 @@ export const lit = (v) => (v === null || v === undefined ? "null" : `'${String(v
  * Plans the data: provinces → synthetic districts → communes → schools → users.
  * Schools are spread evenly over the 25 provinces and up to 10 synthetic districts each.
  */
-export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 0, year = "2025-2026", attendanceWeeks = 0, scores = false, parents = false, telegram = false }) {
+export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 0, year = "2025-2026", attendanceWeeks = 0, scores = false, parents = false, telegram = false, summary = false }) {
   if (!Number.isInteger(schools) || schools < 1 || schools > 100_000) throw new Error("schools must be 1..100000");
   if (!Number.isInteger(teachers) || teachers < 0 || teachers > 200) throw new Error("teachers must be 0..200");
   if (!Number.isInteger(students) || students < 0 || students > 2000) throw new Error("students must be 0..2000");
@@ -63,6 +64,7 @@ export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 
   if (typeof parents !== "boolean") throw new Error("parents must be true or false");
   if (typeof telegram !== "boolean") throw new Error("telegram must be true or false");
   if (telegram && !parents) throw new Error("--telegram needs --parents");
+  if (typeof summary !== "boolean") throw new Error("summary must be true or false");
   const perGrade = students > 0 ? Math.max(1, classesPerGrade) : classesPerGrade;
   const rand = rng(seed);
   const perProvince = Math.ceil(schools / PROVINCES);
@@ -120,7 +122,7 @@ export function plan({ schools, teachers, seed, students = 0, classesPerGrade = 
     roles.push({ username, role: ROLE.PROVINCE_OFFICER, scope: "PROVINCE", province: pCode });
   }
   const people = perGrade > 0 ? { seed, teachers, students, classesPerGrade: perGrade, year, attendanceWeeks, scores, parents, telegram } : null;
-  return { districts: [...districts.values()], communes, schools: schoolRows, users, roles, people };
+  return { districts: [...districts.values()], communes, schools: schoolRows, users, roles, people, summary: summary ? { year } : null };
 }
 
 function* batches(rows, size) {
@@ -207,6 +209,11 @@ where not exists (select 1 from user_roles x where x.user_id = u.id and x.role_i
     yield* attendanceSql(data.people.year, data.people.attendanceWeeks ?? 0);
     // Sprint 4: the December test and the semester 1 exam (S4-T02c)
     yield* scoresSql(data.people.year, data.people.scores ?? false);
+  }
+  if (data.summary) {
+    // Sprint 7: report summary rows, so the dashboards can be read at 10,000 schools (S7-T12)
+    if (!data.people) yield yearSql(data.summary.year);
+    yield summarySql(data.summary.year);
   }
   yield "commit;";
 }

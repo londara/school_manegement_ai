@@ -211,3 +211,79 @@ announcements. Put the setting back to `30` afterwards.
 
 CI runs a smoke after results day: 10 schools × 12 linked parents (120 announcement messages, plus the
 results-ready messages that results day queued) and 10 webhook updates/s for 20 s.
+
+---
+
+# Report day (`reports-day.js`, S7-T12)
+
+Three things in one script:
+
+1. **The nightly refresh** (`REFRESH=1`, the default). In `setup()` the super admin queues the summary refresh
+   (`POST /api/v1/reports/refresh`) and waits for it. The job goes over every active school one by one, so its time
+   per school × 10,000 says whether the night run ends **before 06:00**: it starts at 01:00, so the limit is 5 hours.
+   Needs `ADMIN_USERNAME` / `ADMIN_PASSWORD` (a SYSTEM_ADMIN).
+2. **Officers on report day** (scenario `officers`, the measured load). Province and district officers, directors and
+   (with the admin) the ministry each open their dashboard and a page of the enrollment or dropout report (every
+   third round the next page). Every one of these reads the summary table only.
+3. **A transfer race** (scenario `transfers`, `PAIRS > 0`). For each pair, school A's director asks for `TRANSFERS`
+   transfers of A's students to school B (B = one of the last schools, A = B − 3, the same kind of school). Then B's
+   director and B's admin accept every one of them **at the same moment**. The slower of the two must get 409 each
+   time; `teardown()` checks every transfer is accepted and every student is in B's class exactly once. The students
+   stay at B afterwards, so a second run moves other students.
+
+```bash
+k6 run -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD=... -e ADMIN_USERNAME=... -e ADMIN_PASSWORD=... \
+       -e SCHOOLS=100 -e DISTRICTS=1 -e RATE=50 -e DURATION=2m src/infra/load/reports-day.js
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCHOOLS` | 10 | Synthetic schools in use: directors `syn.s00001.director` …, province officers `syn.p01.officer` … (1 to 25) |
+| `DISTRICTS` | 1 | District officers per province (`syn.d0190.officer`, `syn.d0191.officer` …); only districts with a school ≤ `SCHOOLS` |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | — | Super admin: queues the refresh and reads the national dashboard |
+| `REFRESH` | `1` | `0`: no refresh in setup (the run on 10,000 schools below) |
+| `RATE`, `DURATION`, `VUS` | 10, `1m`, 100 | Dashboard + report rounds per second, how long, virtual users (at most one per reader) |
+| `PAIRS`, `TRANSFERS` | 2, 5 | School pairs in the transfer race and transfers per pair (`PAIRS=0`: no race) |
+| `JOB_WAIT_S` | 3600 | Longest wait for the refresh |
+
+## Pass / fail
+
+| Threshold | Requirement |
+|---|---|
+| each dashboard, enrollment and dropout page `p(95) < 200 ms`, `p(99) < 500 ms` | NFR-PERF-02 |
+| accept `p(95) < 300 ms`, `p(99) < 800 ms` | NFR-PERF-03 |
+| `http_req_failed{phase:work} < 0.1 %`, checks > 99.9 % | NFR-SCALE-01 |
+| `refresh_10k_hours < 5` | the nightly refresh of 10,000 schools ends before 06:00 (DB design §8) |
+| `transfer_accepted == PAIRS × TRANSFERS`, `transfer_wrong == 0` | each transfer accepted once, never twice (BR-002) |
+| no failed login, `empty_area == 0`, every judged request has samples | a run that did no work must not pass (RA-6-04): a dashboard without rows or without "data as of" counts as empty |
+
+The refresh also prints its time per school. That time grows with the students per school, so the projection is
+only as good as the data: use the full-size data below, not CI's 30 students.
+
+## The two full-size runs
+
+**Refresh time** — on `sms_load` (100 schools × 300 students, the data of the other load tests), with the admin:
+
+```bash
+k6 run ... -e SCHOOLS=100 -e RATE=50 -e DURATION=2m src/infra/load/reports-day.js
+```
+
+While it runs, watch the database (`pg_stat_activity`, CPU, I/O): the refresh holds one short transaction per
+school, so other users must not wait on it.
+
+**Reads at 10,000 schools** — on a separate database with 10,000 synthetic schools and their summary rows (no
+students: the dashboards read only the summary). `--summary` adds one row per school and grade it teaches, for
+schools that have none yet:
+
+```bash
+SMS_SYNTH_PASSWORD=... node src/infra/testdata/generate.mjs --schools 10000 --teachers 1 --year 2026-2027 \
+  --summary --out scale.sql
+PGOPTIONS="-c sms.synthetic_ok=yes" psql -d <scale database> -v ON_ERROR_STOP=1 -f scale.sql
+k6 run ... -e REFRESH=0 -e PAIRS=0 -e SCHOOLS=10000 -e DISTRICTS=10 -e VUS=300 -e RATE=100 -e DURATION=2m \
+  src/infra/load/reports-day.js
+```
+
+Do not run a refresh on that database: a school without classes then has no rows and its dashboard is empty.
+
+CI runs a smoke last in the `e2e` job: refresh of the CI data, 10 schools' readers at 5 rounds/s for 30 s, and 2
+pairs × 3 transfers. The super admin's password there is the one the E2E set at first login (E2E state file).

@@ -25,6 +25,7 @@ const { values } = parseArgs({
     scores: { type: "boolean", default: false },
     parents: { type: "boolean", default: false },
     telegram: { type: "boolean", default: false },
+    summary: { type: "boolean", default: false },
     seed: { type: "string", default: "42" },
     out: { type: "string" },
   },
@@ -61,6 +62,7 @@ const data = plan({
   scores: values.scores,
   parents: values.parents,
   telegram: values.telegram,
+  summary: values.summary,
   seed: Number(values.seed),
 });
 

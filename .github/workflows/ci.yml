@@ -301,7 +301,7 @@ jobs:
           if [ "$M" -ge 9 ]; then SCHOOL_YEAR="$Y-$((Y + 1))"; else SCHOOL_YEAR="$((Y - 1))-$Y"; fi
           echo "school year: $SCHOOL_YEAR"
           SMS_SYNTH_PASSWORD="$SYNTH_PW" node generate.mjs --schools 10 --teachers 3 --students 30 \
-            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --parents --telegram --out "$RUNNER_TEMP/synthetic.sql"
+            --classes-per-grade 1 --seed 42 --year "$SCHOOL_YEAR" --attendance-weeks 3 --scores --parents --telegram --summary --out "$RUNNER_TEMP/synthetic.sql"
           for run in 1 2; do   # loading twice must be harmless
             PGPASSWORD="$OWNER_PW" PGOPTIONS="-c sms.synthetic_ok=yes" \
               psql -h localhost -U sms_owner -d sms -v ON_ERROR_STOP=1 -q -f "$RUNNER_TEMP/synthetic.sql"
@@ -343,8 +343,11 @@ jobs:
                 then 'ok' else 'bad ' || count(u.telegram_chat_id) || '/' || count(*) end
               from users u where u.username like 'syn.s%.p%';
             select 'announcements=' || count(*) from announcements a join schools s on s.id = a.school_id
+              where s.emis_code like 'SYN-%';
+            -- S7-T12: one summary row per synthetic school and grade it teaches (4 primary x 6, 3 x 3, 3 x 6)
+            select 'summary=' || count(*) from report_school_grade_summary r join schools s on s.id = r.school_id
               where s.emis_code like 'SYN-%';" | tee counts.txt
-          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0 parents=ok telegram=ok announcements=10; do
+          for want in schools=10 students=300 active=300 guardians=300 current=1 scores=3600 absent=ok locks=0 parents=ok telegram=ok announcements=10 summary=51; do
             grep -qx "$want" counts.txt || { echo "expected $want"; exit 1; }
           done
           grep -qE '^history=(ok|none)$' counts.txt || { echo "attendance history: unexpected share"; exit 1; }
@@ -406,6 +409,17 @@ jobs:
           "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
             -e SCHOOLS=10 -e SKIP_SCHOOLS=7 -e STUDENTS=30 -e RATE=10 -e DURATION=20s -e DRAIN_S=300 \
             src/infra/load/telegram-fanout.js
+
+      # Last: it moves students between schools. The refresh is queued by the super admin, whose password the E2E
+      # changed at first login (kept in the E2E state file); its time is only a smoke here (10 schools).
+      - name: Load smoke — report day, refresh timed, officers' dashboards at 5/s, transfer race (S7-T12, NFR-PERF-02/03)
+        run: |
+          ADMIN_NOW=$(node -p "require('./src/frontend/e2e/.state/state.json').adminPassword")
+          echo "::add-mask::$ADMIN_NOW"
+          "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
+            -e ADMIN_USERNAME=e2e.admin -e ADMIN_PASSWORD="$ADMIN_NOW" \
+            -e SCHOOLS=10 -e RATE=5 -e DURATION=30s -e PAIRS=2 -e TRANSFERS=3 \
+            src/infra/load/reports-day.js
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
