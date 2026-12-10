@@ -23,6 +23,8 @@ app:
       mode: NONE                  # VirusScanIntegrationTest turns CLAMD on against a fake clamd
   jobs:
     enabled: false              # tests run jobs with JobWorker.runPending()
+  reports:
+    nightly-enabled: false      # tests run the refresh by hand (JobWorker.runPending)
   telegram:
     sender-enabled: false       # tests send with TelegramSender.runPending() through a recording client
     bots:

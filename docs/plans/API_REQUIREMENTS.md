@@ -565,13 +565,14 @@ Idempotency-Key: 7aa2...
 
 | ID | Method | Path | Permission | Description | Phase |
 |---|---|---|---|---|---|
-| API-RPT-01 | GET | `/schools/{schoolId}/dashboard` | `REPORT_VIEW_SCHOOL` | Students by grade / gender, today's attendance rate, missing attendance, score entry progress | 1 |
-| API-RPT-02 | GET | `/districts/{districtId}/dashboard` | `REPORT_VIEW_DISTRICT` | Summary per school | 1 |
-| API-RPT-03 | GET | `/provinces/{provinceId}/dashboard` | `REPORT_VIEW_PROVINCE` | Summary per district | 1 |
-| API-RPT-04 | GET | `/national/dashboard` | `REPORT_VIEW_NATIONAL` | Summary per province | 1 |
-| API-RPT-05 | GET | `/reports/enrollment?scope=&academicYearId=` | Matching `REPORT_VIEW_*` | Total / female students, repeaters, dropouts, ID Poor, disability — per school, year, grade (DB design §6) | 1 |
+| API-RPT-01 | GET | `/schools/{schoolId}/dashboard` | `REPORT_VIEW_SCHOOL` | Nightly: students by grade / gender (all summary counts) with `dataAsOf`. **Live** (PM 2026-12-10, kept ~1 min): `today` (attendance rate of classes that took it, absent, late, classes missing attendance) and `scores` (this month's test: classes complete / all) with `todayAsOf` | 1 |
+| API-RPT-02 | GET | `/districts/{districtId}/dashboard?academicYearId=` | `REPORT_VIEW_DISTRICT` (district or its province in scope; 404 outside) | Summary per school, area totals, `dataAsOf` (nightly summary) | 1 |
+| API-RPT-03 | GET | `/provinces/{provinceId}/dashboard?academicYearId=` | `REPORT_VIEW_PROVINCE` (in scope; 404 outside) | Summary per district, `dataAsOf` | 1 |
+| API-RPT-04 | GET | `/national/dashboard?academicYearId=` | `REPORT_VIEW_NATIONAL` (nationwide) | Summary per province, `dataAsOf` | 1 |
+| API-RPT-05 | GET | `/reports/enrollment?scope=&id=&academicYearId=&cursor=&limit=` (scope: SCHOOL / DISTRICT / PROVINCE / NATIONAL) | Matching `REPORT_VIEW_*` | Total / female students, repeaters, dropouts, ID Poor, disability, transfers in / out, classes — per school and grade (DB design §6), a page of schools at a time (keyset on the school), each with `dataAsOf`. A transferred-out student is counted only at the receiving school (BR-061) | 1 |
 | API-RPT-06 | POST | `/reports/{reportCode}/export` | Matching `REPORT_VIEW_*` | Excel / PDF export (job) ⚠️ official district form | 1 |
-| API-RPT-07 | GET | `/reports/dropouts?scope=&academicYearId=` | Matching `REPORT_VIEW_*` | Where and when students leave | L |
+| API-RPT-07 | GET | `/reports/dropouts?scope=&id=&academicYearId=&cursor=&limit=` | Matching `REPORT_VIEW_*` | Where students leave: schools and grades with dropouts (total / female), same paging as API-RPT-05. "When" (by month) later | 1 (where) · L (when) |
+| API-RPT-08 | POST | `/reports/refresh` `{academicYearId?}` | `SYSTEM_ADMIN` (nationwide) | Queue the summary refresh now (202, job); the nightly one is queued at 01:00 Cambodia time, once a night over all processes | 1 |
 
 Data is refreshed **nightly**; each response includes `dataAsOf` (timestamp of the last refresh).
 

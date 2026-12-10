@@ -123,6 +123,10 @@ app:
   jobs:
     poll-interval: 1s
     concurrency: 8
+  reports:
+    nightly-enabled: true       # queue the nightly summary refresh (one job a night over all processes)
+    refresh-at: "01:00"         # Cambodia time; the refresh must finish before 06:00 (S7-T12)
+    today-cache-ttl: 60s        # school dashboard "today" figures (PM 2026-12-10)
   # Telegram bot (ADR-010): one bot for the pilot (PM 2026-12-09). Secrets only from the secret store:
   # APP_TELEGRAM_BOTS_0_TOKEN, APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET, APP_TELEGRAM_BOTS_0_USERNAME (id 1 by default).
   # Without a token nothing is sent and messages wait in the outbox. The sender runs in the worker process.

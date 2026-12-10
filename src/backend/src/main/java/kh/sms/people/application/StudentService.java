@@ -427,6 +427,21 @@ public class StudentService {
                 .param(sealed.value()).param(sealed.keyId()).param(studentId).update();
     }
 
+    /**
+     * 민감 정보 복호화 (시스템 작업용: 보고서의 ID Poor·장애 집계).
+     * Decrypts a student's class S fields already read by the caller — for system jobs that count ID Poor and
+     * disability (the nightly report refresh). Nothing is logged; the caller keeps only counts.
+     *
+     * @param studentId student (part of the authenticated data)
+     * @param value     {@code students.sensitive_enc}
+     * @param keyId     {@code students.sensitive_key_id}
+     * @return the fields, or {@code null} when none
+     */
+    // req: BR-060, ADR-004, S7-T07
+    public Sensitive decodeSensitive(long studentId, byte[] value, Integer keyId) {
+        return readSensitive(studentId, value, keyId);
+    }
+
     private Sensitive readSensitive(long studentId, byte[] value, Integer keyId) {
         if (value == null || keyId == null) {
             return null;

@@ -14,7 +14,10 @@ import jakarta.servlet.http.Cookie;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
+import kh.sms.jobs.JobQueue;
 import kh.sms.jobs.JobWorker;
+import kh.sms.report.application.ReportRefreshJob;
+import kh.sms.shared.db.SystemScope;
 import kh.sms.shared.redis.InMemoryFastStore;
 import kh.sms.support.PostgresApiTestBase;
 import kh.sms.support.TestAccounts;
@@ -52,6 +55,8 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
     private InMemoryFastStore store;
     @Autowired
     private JobWorker worker;
+    @Autowired
+    private JobQueue jobs;
 
     private JdbcClient owner;
     private TestAccounts data;
@@ -591,5 +596,40 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
         worker.runPending();
         return JsonPath.read(body, "$.jobId");
+    }
+
+    // req: S7-T07 — the nightly refresh writes with system scope; dashboards and reports read the summary under RLS
+    @Test
+    void reportsReadTheNightlySummaryUnderRowLevelSecurity() throws Exception {
+        owner.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, 7, '7R')")
+                .param(schoolA).param(year).update();
+        long classId = owner.sql("select id from classes where school_id = ? and name = '7R'").param(schoolA)
+                .query(Long.class).single();
+        long pupil = student(schoolA, TestAccounts.unique("PGR").replace(".", "").toUpperCase());
+        owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, "
+                + "date '2040-11-01')").param(pupil).param(classId).param(schoolA).update();
+        SystemScope.run(() -> jobs.enqueueAt(ReportRefreshJob.TYPE, null, new ReportRefreshJob.Payload(year), null));
+        worker.runPending();
+        assertThat(owner.sql("select status from report_refresh_runs where academic_year_id = ? order by id desc "
+                + "limit 1").param(year).query(String.class).single()).isEqualTo("SUCCEEDED");
+
+        long district = owner.sql("select district_id from schools where id = ?").param(schoolA).query(Long.class)
+                .single();
+        String officerName = TestAccounts.unique("pg.rpt.officer");
+        data.user(officerName, false, "DISTRICT_OFFICER", "DISTRICT", district);
+        Cookie officer = TestAccounts.cookies(mvc, officerName)[0];
+        mvc.perform(get("/api/v1/districts/" + district + "/dashboard").param("academicYearId", String.valueOf(year))
+                        .cookie(officer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totals.studentsTotal").value(1))
+                .andExpect(jsonPath("$.dataAsOf").exists());
+        mvc.perform(get("/api/v1/reports/enrollment").param("scope", "SCHOOL").param("id", String.valueOf(schoolA))
+                        .param("academicYearId", String.valueOf(year)).cookie(directorA))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].totals.studentsTotal").value(1));
+        mvc.perform(get("/api/v1/reports/enrollment").param("scope", "SCHOOL").param("id", String.valueOf(schoolA))
+                        .param("academicYearId", String.valueOf(year)).cookie(directorB))
+                .andExpect(status().isNotFound());
+        // one row for the school's one grade (a second refresh would replace it, not add)
+        assertThat(owner.sql("select count(*) from report_school_grade_summary where school_id = ? and "
+                + "academic_year_id = ?").param(schoolA).param(year).query(Long.class).single()).isEqualTo(1);
     }
 }
