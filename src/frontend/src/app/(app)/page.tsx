@@ -1,4 +1,4 @@
-// req: S1-T14, FR-AUTH-008 (home shows the user's roles and their menu as quick links)
+// req: S1-T14, FR-AUTH-008 (home shows the user's roles and their menu as quick links), FR-RPT-001 (school dashboard, S7-T11)
 "use client";
 
 import { ArrowRight } from "lucide-react";
@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { MenuIcon } from "@/components/app/menu-icon";
 import { PageHeader } from "@/components/app/page-header";
+import { callerSchool } from "@/components/app/role-fields";
+import { SchoolDashboard } from "@/components/reports/school-dashboard";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppLocale, useMe } from "@/hooks/use-me";
@@ -19,12 +21,16 @@ export default function HomePage() {
   if (!me) return null;
 
   const links = menuFor(me).flatMap((g) => g.items).filter((i) => i.href !== "/");
+  const homeSchool = me.permissions.includes("REPORT_VIEW_SCHOOL") ? callerSchool(me) : undefined;
   const scopeText = (type: string, id: string | null) =>
     t(`home.scope.${type}` as "home.scope.SYSTEM", { id: id ? formatNumber(id, locale) : "" });
 
   return (
     <>
       <PageHeader title={t("home.welcome", { name: me.displayName })} />
+
+      {/* S7-T11: the director (and school admin) sees the school dashboard on the home page */}
+      {homeSchool && <SchoolDashboard schoolId={homeSchool} />}
 
       <Card>
         <CardHeader>

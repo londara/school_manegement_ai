@@ -1,6 +1,7 @@
 // req: S1-T14, FR-AUTH-008 (home shows the user's roles and their menu as quick links)
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { SCHOOL_DASHBOARD } from "@/components/reports/test-data";
 import { json, renderWithProviders, routeFetch } from "@/test/render";
 import type { Me } from "@/lib/types";
 import { meWith } from "./fixtures";
@@ -38,7 +39,7 @@ describe("Home page", () => {
       [expect.stringContaining("Scores"), "/scores"],
       [expect.stringContaining("My children"), "/my-children"],
     ]);
-    // "home" itself is not a quick link; screens of later sprints say when they come (see the Khmer test)
+    // "home" itself is not a quick link; every screen in the menu is there now (none "coming soon")
     expect(screen.getByRole("link", { name: /Announcements/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /My children/ })).not.toHaveTextContent("Coming soon");
     expect(screen.getByRole("link", { name: /Scores/ })).not.toHaveTextContent("Coming soon");
@@ -65,10 +66,24 @@ describe("Home page", () => {
   });
 
   it("uses Khmer role names and Khmer digits in Khmer", async () => {
-    routeFetch([["GET", "/api/v1/me", () => json(200, { ...TEACHER, permissions: [...TEACHER.permissions, "REPORT_VIEW_SCHOOL"] })]]);
+    routeFetch([["GET", "/api/v1/me", () => json(200, TEACHER)]]);
     renderWithProviders(<HomePage />, "km");
     expect(await screen.findByText("គ្រូ")).toBeInTheDocument();
     expect(screen.getByText("· សាលា ១៥")).toBeInTheDocument();
-    expect(screen.getAllByText(/ដំណាក់កាល ៧/).length).toBeGreaterThan(0);
+  });
+
+  it("shows the director their school's dashboard first (S7-T11)", async () => {
+    const director = meWith(["REPORT_VIEW_SCHOOL", "AUDIT_VIEW"], [
+      { code: "SCHOOL_DIRECTOR", nameKh: "នាយកសាលា", nameEn: "Director", scopeType: "SCHOOL", scopeId: "1" },
+    ]);
+    routeFetch([
+      ["GET", "/api/v1/me", () => json(200, director)],
+      ["GET", "/api/v1/schools/1/dashboard", () => json(200, SCHOOL_DASHBOARD)],
+    ]);
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("93.5%")).toBeInTheDocument();
+    expect(screen.getByText(/^Data as of /)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Reports/ })).toHaveAttribute("href", "/reports");
+    expect(screen.getByRole("link", { name: /Audit log/ })).toHaveAttribute("href", "/audit");
   });
 });

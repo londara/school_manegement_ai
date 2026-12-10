@@ -1,0 +1,99 @@
+{
+  "reports": {
+    "title": "Reports",
+    "description": "Students, repeaters, dropouts, ID Poor and disability from the nightly count.",
+    "dataAsOf": "Data as of {time}",
+    "notYet": "Not counted yet. The count runs every night at 01:00.",
+    "liveAsOf": "Live, updated {time}",
+    "tabs": {
+      "dashboard": "Dashboard",
+      "enrollment": "Enrollment report",
+      "dropouts": "Dropout report"
+    },
+    "levels": {
+      "NATIONAL": "Whole country",
+      "PROVINCE": "Province",
+      "DISTRICT": "District",
+      "SCHOOL": "School"
+    },
+    "rowHeader": {
+      "NATIONAL": "Province",
+      "PROVINCE": "District",
+      "DISTRICT": "School"
+    },
+    "up": "Back to {level}",
+    "measures": {
+      "students": "Students",
+      "repeaters": "Repeaters",
+      "dropouts": "Dropouts",
+      "idPoor": "ID Poor",
+      "disability": "With a disability",
+      "transferredIn": "Transferred in",
+      "transferredOut": "Transferred out",
+      "classes": "Classes"
+    },
+    "female": "{count} female",
+    "femaleShort": "F",
+    "total": "Total",
+    "grade": "Grade",
+    "byGrade": "By grade",
+    "today": {
+      "title": "Today",
+      "noSchoolDay": "Today is not a school day.",
+      "attendanceRate": "Attendance",
+      "absent": "Absent",
+      "late": "Late",
+      "classesTaken": "Classes with attendance",
+      "missing": "Classes without attendance yet",
+      "noneMissing": "Every class has taken attendance.",
+      "scores": "Score entry: {period}",
+      "complete": "{done} of {all} classes complete",
+      "locked": "Locked"
+    },
+    "none": "Nothing to show.",
+    "school": "School",
+    "noScope": "Your role has no area to report on.",
+    "exportLater": "Excel and PDF export comes with the district office form (waiting for the samples)."
+  },
+  "audit": {
+    "title": "Audit log",
+    "description": "Who changed what. Personal data is shown masked.",
+    "byRecord": "By record",
+    "byUser": "By user",
+    "table": "What",
+    "recordId": "Record ID",
+    "userId": "User ID",
+    "from": "From",
+    "to": "To",
+    "maxDays": "At most 31 days.",
+    "search": "Search",
+    "when": "When",
+    "who": "Who",
+    "action": "Action",
+    "record": "Record",
+    "changes": "Changes",
+    "reason": "Reason",
+    "system": "System",
+    "none": "No changes found.",
+    "before": "Before",
+    "after": "After",
+    "userChanges": "Changes by this user",
+    "tables": {
+      "students": "Students",
+      "guardians": "Guardians",
+      "enrollments": "Enrollments",
+      "scores": "Scores",
+      "score_sheets": "Score sheets",
+      "classes": "Classes",
+      "staff": "Staff",
+      "users": "Users",
+      "user_roles": "User roles",
+      "student_transfers": "Transfers",
+      "prior_education_records": "Prior years",
+      "national_exam_results": "National exam results",
+      "student_certificates": "Certificates",
+      "announcements": "Announcements",
+      "result_publications": "Result publications"
+    }
+  }
+}

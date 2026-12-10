@@ -49,9 +49,11 @@ describe("menuFor", () => {
     expect(groups[0].items[1]).toEqual({ key: "announcements", href: "/announcements", icon: "megaphone" });
   });
 
-  it("marks later screens with their sprint", () => {
+  it("Reports is a real screen now, and the audit log needs AUDIT_VIEW (S7-T11)", () => {
     const groups = menuFor(user(["REPORT_VIEW_SCHOOL"]));
-    expect(groups.find((g) => g.key === "offices")?.items[0]).toMatchObject({ key: "reports", sprint: 7 });
+    expect(groups.find((g) => g.key === "offices")?.items).toEqual([{ key: "reports", href: "/reports", icon: "chart" }]);
+    const director = menuFor(user(["REPORT_VIEW_SCHOOL", "AUDIT_VIEW"]));
+    expect(director.find((g) => g.key === "offices")?.items.map((i) => i.key)).toEqual(["reports", "audit"]);
   });
 
   it("can() is false without a user", () => {

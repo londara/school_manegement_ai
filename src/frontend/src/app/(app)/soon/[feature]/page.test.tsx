@@ -5,20 +5,33 @@ import { json, renderWithProviders, routeFetch } from "@/test/render";
 import { meWith } from "../../fixtures";
 import SoonPage from "./page";
 
-let feature = "reports";
+let feature = "planning";
 vi.mock("next/navigation", () => ({ useParams: () => ({ feature }) }));
+
+// Every screen up to Sprint 7 exists, so a screen of a later sprint is added here for users with REPORT_VIEW_SCHOOL.
+vi.mock("@/lib/menu", async (importOriginal) => {
+  const menu = await importOriginal<typeof import("@/lib/menu")>();
+  return {
+    ...menu,
+    menuFor: (me: Parameters<typeof menu.menuFor>[0]) => {
+      const groups = menu.menuFor(me);
+      if (!me.permissions.includes("REPORT_VIEW_SCHOOL")) return groups;
+      return [...groups, { key: "later", items: [{ key: "schools", href: "/soon/planning", icon: "school" as const, sprint: 9 }] }];
+    },
+  };
+});
 
 describe("Coming-soon page", () => {
   beforeEach(() => {
-    feature = "reports";
+    feature = "planning";
   });
 
   it("names the menu item and the sprint it arrives in", async () => {
     routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["REPORT_VIEW_SCHOOL"]))]]);
     renderWithProviders(<SoonPage />);
-    expect(await screen.findByText("Reports")).toBeInTheDocument();
+    expect(await screen.findByText("Schools")).toBeInTheDocument();
     expect(screen.getByText("This screen is coming")).toBeInTheDocument();
-    expect(screen.getByText("It is planned for Sprint 7. The menu already shows where it will be.")).toBeInTheDocument();
+    expect(screen.getByText("It is planned for Sprint 9. The menu already shows where it will be.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   });
 
@@ -27,13 +40,13 @@ describe("Coming-soon page", () => {
     renderWithProviders(<SoonPage />);
     expect(screen.getByText("This screen is coming")).toBeInTheDocument();
     await screen.findByRole("link", { name: "Back" });
-    expect(screen.queryByText("Reports")).not.toBeInTheDocument();
+    expect(screen.queryByText("Schools")).not.toBeInTheDocument();
     expect(screen.queryByText(/planned for Sprint/)).not.toBeInTheDocument();
   });
 
   it("shows the sprint with Khmer digits in Khmer", async () => {
     routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["REPORT_VIEW_SCHOOL"]))]]);
     renderWithProviders(<SoonPage />, "km");
-    expect(await screen.findByText(/ដំណាក់កាល ៧/)).toBeInTheDocument();
+    expect(await screen.findByText(/ដំណាក់កាល ៩/)).toBeInTheDocument();
   });
 });

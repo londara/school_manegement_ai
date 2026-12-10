@@ -838,3 +838,82 @@ export type ExamResult = {
   subjectGrades: Record<string, string>;
   version: number;
 };
+
+// ---------------------------------------------------------------- S7-T11: dashboards, reports, audit
+/** Counts of the nightly summary (API-RPT): totals and female for each measure. */
+export type ReportTotals = {
+  studentsTotal: number;
+  studentsFemale: number;
+  repeatersTotal: number;
+  repeatersFemale: number;
+  dropoutsTotal: number;
+  dropoutsFemale: number;
+  idPoorTotal: number;
+  idPoorFemale: number;
+  disabilityTotal: number;
+  disabilityFemale: number;
+  transferredIn: number;
+  transferredOut: number;
+  classes: number;
+};
+export type GradeTotals = { gradeId: number; totals: ReportTotals };
+export type TodayFigures = {
+  date: string;
+  schoolDay: boolean;
+  attendanceRate: string | null;
+  absent: number;
+  late: number;
+  classesTaken: number;
+  classesMissing: { classId: string; className: string; gradeId: number }[];
+};
+export type ScoreProgress = {
+  periodId: string;
+  periodNameKh: string;
+  periodNameEn: string;
+  classes: number;
+  completeClasses: number;
+  locked: boolean;
+};
+export type SchoolDashboard = {
+  schoolId: string;
+  academicYearId: string | null;
+  dataAsOf: string | null;
+  totals: ReportTotals;
+  grades: GradeTotals[];
+  today: TodayFigures | null;
+  scores: ScoreProgress | null;
+  todayAsOf: string | null;
+};
+export type AreaLevel = "NATIONAL" | "PROVINCE" | "DISTRICT" | "SCHOOL";
+export type AreaRow = { id: string; nameKh: string; nameEn: string | null; totals: ReportTotals };
+export type AreaDashboard = {
+  level: AreaLevel;
+  areaId: string | null;
+  academicYearId: string | null;
+  dataAsOf: string | null;
+  totals: ReportTotals;
+  rows: AreaRow[];
+};
+export type SchoolReport = {
+  schoolId: string;
+  schoolNameKh: string;
+  emisCode: string | null;
+  districtId: string;
+  grades: GradeTotals[];
+  totals: ReportTotals;
+  dataAsOf: string | null;
+};
+/** One audit record (API-AUD-01/02), personal data masked by the server. */
+export type AuditLog = {
+  id: string;
+  createdAt: string;
+  userId: string | null;
+  userName: string | null;
+  schoolId: string | null;
+  action: string;
+  tableName: string;
+  recordId: string | null;
+  reason: string | null;
+  oldData: unknown;
+  newData: unknown;
+};

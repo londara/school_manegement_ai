@@ -74,8 +74,11 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
     rules: [
       { item: { key: "schools", href: "/schools", icon: "school" },
         any: ["SCHOOL_MANAGE", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
-      { item: { key: "reports", href: "/soon/reports", icon: "chart", sprint: 7 },
-        any: ["REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },    ],
+      // S7-T11: dashboards and reports of the user's area
+      { item: { key: "reports", href: "/reports", icon: "chart" },
+        any: ["REPORT_VIEW_SCHOOL", "REPORT_VIEW_DISTRICT", "REPORT_VIEW_PROVINCE", "REPORT_VIEW_NATIONAL"] },
+      { item: { key: "audit", href: "/audit", icon: "shield" }, any: ["AUDIT_VIEW"] },
+    ],
   },
   {
     key: "admin",
