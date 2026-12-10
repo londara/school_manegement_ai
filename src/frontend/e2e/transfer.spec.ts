@@ -1,4 +1,4 @@
-// req: S7-T14 / TEST-PLAN §7 — E2E 13 "transfer A → B: B finds the student by code, accepts, sees the history; the
+// req: S7-T14 / TEST-PLAN §7 — E2E 15 "transfer A → B: B finds the student by code, accepts, sees the history; the
 // parent sees school B", and the cross-feature check "transfer → attendance and scores at the new school → reports
 // count the student once" (FR-TRF-001..004, BR-002, BR-060/061, FR-RPT-001, API-TRF-01..03, API-RPT-01).
 // Uses the synthetic data loaded by CI (--parents): schools 00001 and 00010 are both primary schools and no other E2E
@@ -36,7 +36,7 @@ async function refreshedTotals(page: Page, schools: School[]): Promise<Totals[]>
     (await getJson<{ totals: Totals }>(page, `/api/v1/schools/${s.id}/dashboard`)).totals));
 }
 
-test("E2E 13: a transfer between two schools — B accepts by code, sees the history, the parent sees school B, " +
+test("E2E 15: a transfer between two schools — B accepts by code, sees the history, the parent sees school B, " +
   "reports count the student once", async ({ page, context }, info) => {
   test.setTimeout(300_000);
   test.skip(info.project.name !== "desktop", "moves a student between schools: runs once, in the desktop project");
@@ -72,7 +72,7 @@ test("E2E 13: a transfer between two schools — B accepts by code, sees the his
   const out = page.getByRole("dialog");
   await out.locator("#tr-school").fill(`SYN-0${TO}`);
   await out.getByRole("button", { name: new RegExp(to.nameKh) }).click();
-  await out.locator("#tr-reason").fill("ផ្លាស់ទីលំនៅ (E2E 13)");
+  await out.locator("#tr-reason").fill("ផ្លាស់ទីលំនៅ (E2E 15)");
   await out.getByRole("button", { name: R.transfer.out, exact: true }).click();
   await expect(page.getByText(R.transfer.requested)).toBeVisible();
   await context.clearCookies();

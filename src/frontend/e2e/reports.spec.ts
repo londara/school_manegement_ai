@@ -1,4 +1,4 @@
-// req: S7-T14 / TEST-PLAN §7 — E2E 14 "director dashboard; district officer opens the enrollment report" on the real
+// req: S7-T14 / TEST-PLAN §7 — E2E 16 "director dashboard; district officer opens the enrollment report" on the real
 // stack, phone and desktop (FR-RPT-001..005, API-RPT-01..05, NFR-USE-03). Export (S7-T08) waits for EXT-010: the
 // report shows that note instead of a button, which is checked here. Read only: runs in both projects.
 // Uses the synthetic data loaded by CI with --summary: every synthetic school has summary rows ("data as of").
@@ -15,7 +15,7 @@ async function getJson<T>(page: Page, path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-test("E2E 14: the director's home shows the school dashboard with today and \"data as of\"", async ({ page }) => {
+test("E2E 16: the director's home shows the school dashboard with today and \"data as of\"", async ({ page }) => {
   await login(page, "syn.s00002.director", env("E2E_SYNTH_PASSWORD"));
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText(R.today.title, { exact: true }).locator("visible=true")).toBeVisible();
@@ -29,7 +29,7 @@ test("E2E 14: the director's home shows the school dashboard with today and \"da
   await expect(page.getByRole("heading", { name: R.levels.SCHOOL, exact: true }).locator("visible=true")).toBeVisible();
 });
 
-test("E2E 14: a district officer opens a school of the district and its enrollment report", async ({ page }) => {
+test("E2E 16: a district officer opens a school of the district and its enrollment report", async ({ page }) => {
   await login(page, "syn.d0190.officer", env("E2E_SYNTH_PASSWORD"));
   await expect(page).toHaveURL(/\/$/);
   const me = await getJson<{ roles: { scopeType: string; scopeId: string }[] }>(page, "/api/v1/me");
@@ -47,7 +47,8 @@ test("E2E 14: a district officer opens a school of the district and its enrollme
 
   await page.getByRole("tab", { name: R.tabs.enrollment }).locator("visible=true").click();
   await expect(page.getByText(R.exportLater).locator("visible=true")).toBeVisible();
-  await page.getByText(schoolName).locator("visible=true").last().click();       // opens the school's counts by grade
+  // opens the school's counts by grade (waits for the report list, not the heading of the same name)
+  await page.locator("details > summary").filter({ hasText: schoolName }).locator("visible=true").click();
   await expect(page.getByRole("row", { name: new RegExp(`^${R.total}`) }).locator("visible=true")).toBeVisible();
 
   await page.getByRole("button", { name: before(R.up) }).locator("visible=true").click();
