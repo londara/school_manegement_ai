@@ -813,6 +813,153 @@ class PostgresMigrationTest {
         }
     }
 
+    // req: S7-T02, BR-010..014, BR-060/061, FR-RES-006 (PM 2026-12-10: summary only before accepting) — a transfer is
+    // seen by both schools; the receiving school sees no student data until it accepts; student-owned history rows
+    // follow the student; summaries are read inside the area and written only by system sessions
+    @Test
+    void transfersHistoryAndSummariesFollowTheirRules() throws SQLException {
+        long districtA;
+        long schoolA;
+        long schoolB;
+        long schoolC;
+        long year;
+        long student;
+        long parent;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (8, '9971', 'D', 'D')");
+            s.executeUpdate("insert into districts (province_id, code, name_kh, name_en) values (9, '9972', 'D', 'D')");
+            districtA = scalar(s, "select id from districts where code = '9971'");
+            long districtB = scalar(s, "select id from districts where code = '9972'");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('trf-a', " + districtA + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('trf-b', " + districtA + ")");
+            s.executeUpdate("insert into schools (name_kh, district_id) values ('trf-c', " + districtB + ")");
+            schoolA = scalar(s, "select id from schools where name_kh = 'trf-a'");
+            schoolB = scalar(s, "select id from schools where name_kh = 'trf-b'");
+            schoolC = scalar(s, "select id from schools where name_kh = 'trf-c'");
+            s.executeUpdate("insert into academic_years (name, start_date, end_date) values ('2082-2083', '2082-11-01', '2083-08-31')");
+            year = scalar(s, "select id from academic_years where name = '2082-2083'");
+            s.executeUpdate("insert into users (username, password_hash, display_name) values ('trf.parent', 'x', 'u')");
+            parent = scalar(s, "select id from users where username = 'trf.parent'");
+            for (long school : new long[] {schoolA, schoolB}) {
+                s.executeUpdate("insert into classes (school_id, academic_year_id, grade_id, name) values (" + school
+                        + ", " + year + ", 9, 'trf-" + school + "')");
+            }
+            s.executeUpdate("insert into students (student_code, school_id, name_kh, gender, date_of_birth) values "
+                    + "('TRF-1', " + schoolA + ", 'n', 'F', '2068-05-05')");
+            student = scalar(s, "select id from students where student_code = 'TRF-1'");
+            s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select " + student
+                    + ", id, " + schoolA + ", '2082-11-01' from classes where name = 'trf-" + schoolA + "'");
+            long enrollmentA = scalar(s, "select id from enrollments where student_id = " + student);
+            s.executeUpdate("insert into guardians (name_kh, registered_school_id, user_id) values ('trf-g', " + schoolA
+                    + ", " + parent + ")");
+            s.executeUpdate("insert into student_guardians (student_id, guardian_id, relationship, is_primary) select "
+                    + student + ", id, 'MOTHER', true from guardians where name_kh = 'trf-g'");
+            s.executeUpdate("insert into prior_education_records (student_id, academic_year_name, grade_id, "
+                    + "school_name_text, result, entered_by) values (" + student + ", '2074-2075', 1, 'old', 'PROMOTED', "
+                    + parent + ")");
+            s.executeUpdate("insert into national_exam_results (student_id, academic_year_id, school_id, exam_type, "
+                    + "overall_grade, passed, entered_by) values (" + student + ", " + year + ", " + schoolA
+                    + ", 'GRADE_9', 'B', true, " + parent + ")");
+            s.executeUpdate("insert into student_certificates (student_id, certificate_type, academic_year_id, school_id, "
+                    + "entered_by) values (" + student + ", 'LOWER_SECONDARY_DIPLOMA', " + year + ", " + schoolA + ", "
+                    + parent + ")");
+            String request = "insert into student_transfers (student_id, from_school_id, to_school_id, from_enrollment_id, "
+                    + "transfer_type, reason, requested_by) values (" + student + ", " + schoolA + ", " + schoolB + ", "
+                    + enrollmentA + ", 'MID_YEAR', 'moved', " + parent + ")";
+            s.executeUpdate(request);
+            // BR-013: one waiting transfer per student
+            assertThatThrownBy(() -> s.executeUpdate(request))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ux_student_transfers_waiting");
+            assertThatThrownBy(() -> s.executeUpdate("insert into student_transfers (student_id, from_school_id, "
+                    + "to_school_id, transfer_type, reason, requested_by) values (" + student + ", " + schoolA + ", "
+                    + schoolB + ", 'FROM_OUTSIDE', 'r', " + parent + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_student_transfers_schools");
+            assertThatThrownBy(() -> s.executeUpdate("insert into student_transfers (student_id, from_school_id, "
+                    + "to_school_id, transfer_type, reason, status, decided_at, requested_by) values (" + student + ", "
+                    + schoolA + ", " + schoolB + ", 'MID_YEAR', 'r', 'REJECTED', now(), " + parent + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_student_transfers_reject");
+            assertThatThrownBy(() -> s.executeUpdate("insert into prior_education_records (student_id, academic_year_name, "
+                    + "grade_id, school_name_text, result, entered_by) values (" + student + ", '2074-2076', 2, 'old', "
+                    + "'PROMOTED', " + parent + ")"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("ck_prior_education_year");
+            for (long school : new long[] {schoolA, schoolC}) {
+                s.executeUpdate("insert into report_school_grade_summary (school_id, academic_year_id, grade_id, "
+                        + "district_id, province_id, students_total, students_female) select id, " + year + ", 9, "
+                        + "district_id, (select province_id from districts d where d.id = district_id), 1, 1 "
+                        + "from schools where id = " + school);
+            }
+        }
+        String transfers = "select count(*) from student_transfers where student_id = " + student;
+        String students = "select count(*) from students where id = " + student;
+        String prior = "select count(*) from prior_education_records where student_id = " + student;
+        String exams = "select count(*) from national_exam_results where student_id = " + student;
+        String certificates = "select count(*) from student_certificates where student_id = " + student;
+        String history = "select count(*) from v_student_history where student_id = " + student;
+        String summaries = "select string_agg(s.name_kh, ',' order by s.name_kh) from report_school_grade_summary r "
+                + "join schools s on s.id = r.school_id where r.academic_year_id = " + year;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            // school C (no transfer): nothing at all
+            s.execute("select set_config('app.school_ids', '" + schoolC + "', false)");
+            assertThat(scalar(s, transfers)).isZero();
+            assertThat(scalar(s, students) + scalar(s, prior) + scalar(s, exams) + scalar(s, certificates)
+                    + scalar(s, history)).isZero();
+            // school B (receiving, not yet accepted): the transfer row only, never the student's data
+            s.execute("select set_config('app.school_ids', '" + schoolB + "', false)");
+            assertThat(scalar(s, transfers)).isEqualTo(1);
+            assertThat(scalar(s, students) + scalar(s, prior) + scalar(s, exams) + scalar(s, certificates)
+                    + scalar(s, history)).isZero();
+            assertThat(s.executeUpdate("update student_transfers set version = version + 1 where student_id = " + student))
+                    .isEqualTo(1);
+            assertThat(text(s, summaries)).isNull();
+            // school A (sending): everything, the history has the prior year and the enrollment
+            s.execute("select set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, transfers) + scalar(s, students) + scalar(s, prior) + scalar(s, exams)
+                    + scalar(s, certificates)).isEqualTo(5);
+            assertThat(text(s, "select string_agg(source, ',' order by start_year) from v_student_history "
+                    + "where student_id = " + student)).isEqualTo("PRIOR,ENROLLMENT");
+            assertThat(text(s, summaries)).isEqualTo("trf-a");
+            // only the refresh job (system scope) writes summaries
+            assertThat(s.executeUpdate("update report_school_grade_summary set students_total = 9")).isZero();
+            assertThatThrownBy(() -> s.executeUpdate("insert into report_school_grade_summary (school_id, "
+                    + "academic_year_id, grade_id, district_id, province_id) values (" + schoolA + ", " + year
+                    + ", 8, " + districtA + ", 8)"))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+            // a district officer: summaries of the district's schools only
+            s.execute("select set_config('app.school_ids', '', false), set_config('app.district_ids', '" + districtA
+                    + "', false)");
+            assertThat(text(s, summaries)).isEqualTo("trf-a");
+            // the family: its child's prior years, exam and certificate, not the transfer
+            s.execute("select set_config('app.district_ids', '', false), set_config('app.user_id', '" + parent
+                    + "', false), set_config('app.family', '1', false)");
+            assertThat(scalar(s, transfers)).isZero();
+            assertThat(scalar(s, prior) + scalar(s, exams) + scalar(s, certificates)).isEqualTo(3);
+            assertThat(text(s, summaries)).isNull();
+        }
+        // accepted: the student moves to school B (as the transfer service will do)
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.executeUpdate("update enrollments set status = 'TRANSFERRED_OUT', left_on = '2083-01-10' where student_id = "
+                    + student);
+            s.executeUpdate("update students set school_id = " + schoolB + " where id = " + student);
+            s.executeUpdate("insert into enrollments (student_id, class_id, school_id, enrolled_on) select " + student
+                    + ", id, " + schoolB + ", '2083-01-11' from classes where name = 'trf-" + schoolB + "'");
+            s.executeUpdate("update student_transfers set status = 'ACCEPTED', decided_at = now(), to_enrollment_id = "
+                    + "(select id from enrollments where student_id = " + student + " and status = 'ACTIVE') "
+                    + "where student_id = " + student);
+        }
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("set role " + APP_ROLE);
+            // school B now sees the student and the rows that follow the student; school A's own enrollment and the
+            // exam sat from school A stay readable to school A
+            s.execute("select set_config('app.school_ids', '" + schoolB + "', false)");
+            assertThat(scalar(s, students) + scalar(s, prior) + scalar(s, exams) + scalar(s, certificates)).isEqualTo(4);
+            s.execute("select set_config('app.school_ids', '" + schoolA + "', false)");
+            assertThat(scalar(s, students) + scalar(s, prior) + scalar(s, certificates)).isZero();
+            assertThat(scalar(s, exams)).isEqualTo(1);
+            assertThat(scalar(s, "select count(*) from enrollments where student_id = " + student)).isEqualTo(1);
+        }
+    }
+
     @Test
     void trigramExtensionIsInstalled() throws SQLException {
         try (Connection c = connect(); Statement s = c.createStatement()) {
