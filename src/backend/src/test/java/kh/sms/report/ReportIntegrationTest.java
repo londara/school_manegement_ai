@@ -214,6 +214,99 @@ class ReportIntegrationTest {
                 + "academic_year_id = ?").params(schoolB, yearId).query(Long.class).single()).isEqualTo(1);
     }
 
+    /** Runs an export job and downloads its file as the caller. */
+    private byte[] exported(Cookie who, String reportCode, String body) throws Exception {
+        String job = JsonPath.read(send(post("/api/v1/reports/" + reportCode + "/export"), who, body)
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString(), "$.jobId");
+        worker.runPending();
+        String view = mvc.perform(get("/api/v1/jobs/" + job).cookie(who)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"))
+                .andReturn().getResponse().getContentAsString();
+        String link = JsonPath.read(mvc.perform(get("/api/v1/files/" + JsonPath.read(view, "$.resultFileId"))
+                .cookie(who)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+                "$.downloadUrl");
+        return mvc.perform(get(link).cookie(who)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsByteArray();
+    }
+
+    // req: API-RPT-06, FR-RPT-002, S7-T08 (plain layout until EXT-010)
+    @Test
+    void aDistrictOfficerExportsTheEnrollmentReportToExcelAndPdf() throws Exception {
+        long class7A = createClass(schoolA, 7, "7A");
+        student("F", class7A, "ACTIVE", false);
+        student("M", class7A, "ACTIVE", true);
+        student("F", class7A, "DROPPED_OUT", false);
+        createClass(schoolB, 8, "8B");
+        refresh();
+        String area = "\"scope\":\"DISTRICT\",\"id\":" + district + ",\"academicYearId\":" + yearId;
+
+        byte[] xlsx = exported(officer, "enrollment", "{\"format\":\"XLSX\"," + area + "}");
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            var sheet = book.getSheetAt(0);
+            assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).contains("Enrollment report");
+            assertThat(sheet.getRow(5).getCell(3).getStringCellValue()).isEqualTo("សិស្សសរុប / Students");
+            // A grade 7, A total, B grade 8, B total, grand total
+            assertThat(sheet.getRow(6).getCell(2).getNumericCellValue()).isEqualTo(7);
+            assertThat(sheet.getRow(6).getCell(3).getNumericCellValue()).isEqualTo(2);    // students
+            assertThat(sheet.getRow(6).getCell(4).getNumericCellValue()).isEqualTo(1);    // female
+            assertThat(sheet.getRow(6).getCell(5).getNumericCellValue()).isEqualTo(1);    // repeaters
+            assertThat(sheet.getRow(6).getCell(7).getNumericCellValue()).isEqualTo(1);    // dropouts
+            assertThat(sheet.getRow(7).getCell(2).getStringCellValue()).isEqualTo("សរុប / Total");
+            int last = sheet.getLastRowNum();
+            assertThat(last).isEqualTo(10);
+            assertThat(sheet.getRow(last).getCell(0).getStringCellValue()).isEqualTo("សរុបរួម / Grand total");
+            assertThat(sheet.getRow(last).getCell(3).getNumericCellValue()).isEqualTo(2);
+            assertThat(sheet.getRow(last).getCell(15).getNumericCellValue()).isEqualTo(2);   // classes
+        }
+
+        // PDF: Khmer title, Khmer digits, both schools and the grand total
+        byte[] pdf = exported(officer, "enrollment", "{\"format\":\"PDF\"," + area + "}");
+        assertThat(new String(pdf, java.nio.charset.StandardCharsets.US_ASCII)).startsWith("%PDF");
+        String html = kh.sms.support.FakePdfRenderer.LAST_HTML.get();
+        assertThat(html).contains("របាយការណ៍ចំនួនសិស្ស").contains("សរុបរួម").contains("<td class=\"n\">២</td>")
+                .doesNotContain("<script");
+        String nameA = jdbc.sql("select name_kh from schools where id = ?").param(schoolA).query(String.class).single();
+        assertThat(html).contains(nameA);
+
+        // the dropout report lists only the school with a dropout
+        byte[] drop = exported(officer, "dropouts", "{" + area + "}");
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(drop))) {
+            var sheet = book.getSheetAt(0);
+            assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).contains("Dropout report");
+            assertThat(sheet.getLastRowNum()).isEqualTo(8);   // A grade 7, A total, grand total
+            assertThat(sheet.getRow(8).getCell(7).getNumericCellValue()).isEqualTo(1);
+        }
+        // a director exports their own school
+        exported(directorA, "enrollment", "{\"scope\":\"SCHOOL\",\"id\":" + schoolA + ",\"academicYearId\":" + yearId
+                + "}");
+    }
+
+    // req: API-RPT-06 (same rights as the report)
+    @Test
+    void anExportIsCheckedLikeTheReport() throws Exception {
+        String other = "{\"scope\":\"DISTRICT\",\"id\":" + otherDistrict + "}";
+        send(post("/api/v1/reports/enrollment/export"), officer, other).andExpect(status().isNotFound());
+        send(post("/api/v1/reports/enrollment/export"), directorA, "{\"scope\":\"DISTRICT\",\"id\":" + district + "}")
+                .andExpect(status().isForbidden());
+        send(post("/api/v1/reports/enrollment/export"), directorA, "{\"scope\":\"SCHOOL\",\"id\":" + schoolB + "}")
+                .andExpect(status().isNotFound());
+        send(post("/api/v1/reports/enrollment/export"), officer, "{\"scope\":\"NATIONAL\"}")
+                .andExpect(status().isForbidden());
+        send(post("/api/v1/reports/marks/export"), officer, "{\"scope\":\"DISTRICT\",\"id\":" + district + "}")
+                .andExpect(status().isNotFound());
+        send(post("/api/v1/reports/enrollment/export"), officer, "{\"format\":\"CSV\",\"scope\":\"DISTRICT\",\"id\":"
+                + district + "}").andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].field").value("format"));
+        send(post("/api/v1/reports/enrollment/export"), officer, "{\"scope\":\"DISTRICT\",\"id\":" + district
+                + ",\"academicYearId\":987654}").andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].field").value("academicYearId"));
+        // the job and its file are the requester's own
+        String job = JsonPath.read(send(post("/api/v1/reports/enrollment/export"), officer, "{\"scope\":\"DISTRICT\","
+                + "\"id\":" + district + ",\"academicYearId\":" + yearId + "}").andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString(), "$.jobId");
+        mvc.perform(get("/api/v1/jobs/" + job).cookie(directorA)).andExpect(status().isNotFound());
+    }
+
     @Test
     void anOfficerSeesOnlyTheirArea() throws Exception {
         String year = String.valueOf(yearId);

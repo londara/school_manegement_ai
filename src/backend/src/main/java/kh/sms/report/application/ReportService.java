@@ -460,12 +460,83 @@ public class ReportService {
             if (year == null) {
                 return Cursor.page(List.of(), size, r -> 0L);
             }
-            String filter = switch (area.level()) {
-                case "SCHOOL" -> "r.school_id = ?";
-                case "DISTRICT" -> "r.district_id = ?";
-                case "PROVINCE" -> "r.province_id = ?";
-                default -> "1 = 1";
-            };
+            return page(area, year, after, size, dropoutsOnly);
+        });
+    }
+
+    /**
+     * 내보낼 범위 (요청 시 사용자 권한으로 확인).
+     * What an export covers, checked with the caller's rights when it is requested.
+     *
+     * @param level          SCHOOL, DISTRICT, PROVINCE or NATIONAL
+     * @param areaId         the school, district or province ({@code null}: national)
+     * @param academicYearId year
+     * @param schools        schools in the report
+     */
+    public record ExportScope(String level, Long areaId, long academicYearId, int schools) {
+    }
+
+    /**
+     * 내보내기 요청 확인: 범위·권한·학년도, 학교 수.
+     * Checks an export request like the report itself (permission, area in scope, year) and counts its schools.
+     *
+     * @param scope          SCHOOL, DISTRICT, PROVINCE or NATIONAL
+     * @param id             the area ({@code null} for NATIONAL)
+     * @param academicYearId year ({@code null}: current)
+     * @param dropoutsOnly   the dropout report (schools with dropouts only)
+     * @return the checked scope
+     */
+    // req: API-RPT-06, FR-RPT-002, S7-T08
+    public ExportScope exportScope(String scope, Long id, Long academicYearId, boolean dropoutsOnly) {
+        Area area = areaOf(scope, id);
+        return readOnly.execute(s -> {
+            requireArea(area);
+            Long year = academicYearId != null ? academicYearId : currentYear();
+            if (year == null || jdbc.sql("select count(*) from academic_years where id = ?").param(year)
+                    .query(Integer.class).single() == 0) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
+                        List.of(FieldViolation.of("academicYearId", FieldErrorCode.INVALID_VALUE)), Map.of());
+            }
+            var count = jdbc.sql("select count(distinct r.school_id) from report_school_grade_summary r where "
+                    + "r.academic_year_id = ? and " + filter(area) + (dropoutsOnly ? " and r.dropouts_total > 0" : ""))
+                    .param(year);
+            if (area.id() != null) {
+                count = count.param(area.id());
+            }
+            return new ExportScope(area.level(), area.id(), year, count.query(Integer.class).single());
+        });
+    }
+
+    /**
+     * 내보내기 작업용 한 페이지 (권한 확인 없음: 요청 때 {@link #exportScope} 로 확인).
+     * One page of schools for an export job. No rights check here: the job runs with system scope and the request
+     * was checked by {@link #exportScope}.
+     *
+     * @param scope        the checked scope
+     * @param after        after this school ID (0: from the start)
+     * @param size         schools per page
+     * @param dropoutsOnly the dropout report
+     * @return a page of schools
+     */
+    // req: API-RPT-06, S7-T08
+    public PageResponse<SchoolReport> exportPage(ExportScope scope, long after, int size, boolean dropoutsOnly) {
+        return readOnly.execute(s -> page(new Area(scope.level(), scope.areaId()), scope.academicYearId(), after,
+                size, dropoutsOnly));
+    }
+
+    private static String filter(Area area) {
+        return switch (area.level()) {
+            case "SCHOOL" -> "r.school_id = ?";
+            case "DISTRICT" -> "r.district_id = ?";
+            case "PROVINCE" -> "r.province_id = ?";
+            default -> "1 = 1";
+        };
+    }
+
+    /** One page of schools (keyset on the school) with their grades; runs in the caller's transaction. */
+    private PageResponse<SchoolReport> page(Area area, long year, long after, int size, boolean dropoutsOnly) {
+        String filter = filter(area);
+        {
             // one page of schools first (keyset on the school), then their grades
             var page = jdbc.sql("select distinct r.school_id from report_school_grade_summary r where "
                     + "r.academic_year_id = ? and " + filter + (dropoutsOnly ? " and r.dropouts_total > 0" : "")
@@ -507,7 +578,7 @@ public class ReportService {
             boolean more = ids.size() > size;
             return new PageResponse<>(List.copyOf(bySchool.values()),
                     new PageResponse.Page(size, more ? Cursor.encode(last) : null, more));
-        });
+        }
     }
 
     /**

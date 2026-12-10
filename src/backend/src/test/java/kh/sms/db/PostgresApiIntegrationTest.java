@@ -632,6 +632,19 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         // one row for the school's one grade (a second refresh would replace it, not add)
         assertThat(owner.sql("select count(*) from report_school_grade_summary where school_id = ? and "
                 + "academic_year_id = ?").param(schoolA).param(year).query(Long.class).single()).isEqualTo(1);
+
+        // S7-T08 (RA-6-01): the officer's district export runs as a job and its file (no school) is the officer's
+        String job = JsonPath.read(mvc.perform(json(post("/api/v1/reports/enrollment/export"), officer,
+                        "{\"format\":\"XLSX\",\"scope\":\"DISTRICT\",\"id\":" + district + ",\"academicYearId\":" + year
+                                + "}"))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString(), "$.jobId");
+        worker.runPending();
+        String view = mvc.perform(get("/api/v1/jobs/" + job).cookie(officer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED")).andReturn().getResponse().getContentAsString();
+        String fileId = JsonPath.read(view, "$.resultFileId");
+        mvc.perform(get("/api/v1/files/" + fileId).cookie(officer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.downloadUrl").exists());
+        mvc.perform(get("/api/v1/files/" + fileId).cookie(directorA)).andExpect(status().isNotFound());
     }
 
     // req: S7-T09, NFR-OPS-RET — the app role cannot delete login history (append-only): V81's function does it;

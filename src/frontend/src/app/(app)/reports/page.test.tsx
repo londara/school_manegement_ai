@@ -1,5 +1,5 @@
 // req: FR-RPT-001..005, API-RPT-01..05, API-RPT-07 (S7-T11) — each role starts at its own area, opens the areas
-//      below it and comes back; enrollment and dropout reports of the area shown; export waits for EXT-010
+//      below it and comes back; enrollment and dropout reports of the area shown; export (S7-T08)
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -55,7 +55,7 @@ describe("Reports page", () => {
     expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
   });
 
-  it("lists the schools of the district in the enrollment and dropout reports, export noted as coming", async () => {
+  it("lists the schools of the district in the enrollment and dropout reports, with Excel and PDF export", async () => {
     const fetch = routeFetch([
       ["GET", "/api/v1/me", () => json(200, DISTRICT)],
       ["GET", "/api/v1/districts/1203/dashboard", () => json(200, areaDashboard("DISTRICT", "1203", []))],
@@ -67,8 +67,9 @@ describe("Reports page", () => {
     expect(await screen.findByText("Nothing to show.")).toBeInTheDocument();
     await ui.click(screen.getByRole("tab", { name: "Enrollment report" }));
     expect(await screen.findByText("Toul Kork")).toBeInTheDocument();
-    expect(screen.getByText(/Excel and PDF export comes/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Plain layout for now/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export to Excel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export to PDF" })).toBeInTheDocument();
     const school = screen.getByText("Wat Phnom").closest("details")!;
     expect(within(school).getByText("Students 150")).toBeInTheDocument();
     expect(within(school).getByRole("row", { name: /^Total/ })).toBeInTheDocument();

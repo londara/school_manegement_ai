@@ -16,6 +16,7 @@ import { errorText } from "@/lib/errors";
 import { formatNumber } from "@/lib/khmer";
 import type { AreaDashboard, AreaLevel, Me, SchoolReport } from "@/lib/types";
 import { CountCell, DataAsOf, GradeTable, MEASURES, MeasureTiles } from "./report-parts";
+import { ReportExport } from "./report-export";
 
 /** One step of the drill-down: an area and its name. */
 export type AreaStep = { level: AreaLevel; id: string | null; name?: string };
@@ -94,7 +95,7 @@ export function SchoolReportList({ step, kind }: { step: AreaStep; kind: "enroll
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <div className="grid gap-3">
-      <p className="text-muted-foreground text-sm">{t("reports.exportLater")}</p>
+      <ReportExport key={`${kind}-${step.level}-${step.id}`} kind={kind} level={step.level} id={step.id} />
       {list.isPending && <Skeleton className="h-32 w-full" />}
       {list.isError && <p className="text-destructive">{errorText(list.error, t)}</p>}
       {list.isSuccess && rows.length === 0 && <p className="text-muted-foreground py-8 text-center">{t("reports.none")}</p>}

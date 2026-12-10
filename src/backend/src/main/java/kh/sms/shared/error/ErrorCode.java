@@ -133,7 +133,10 @@ public enum ErrorCode {
 
     // A.13 Telegram (Sprint 6)
     TELEGRAM_ALREADY_LINKED(HttpStatus.CONFLICT),
-    TELEGRAM_NOT_LINKED(HttpStatus.CONFLICT);
+    TELEGRAM_NOT_LINKED(HttpStatus.CONFLICT),
+
+    // A.14 Reports (Sprint 7: export, S7-T08)
+    REPORT_TOO_LARGE_FOR_PDF(HttpStatus.UNPROCESSABLE_CONTENT);
 
     private final HttpStatus status;
 

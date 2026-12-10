@@ -2,6 +2,7 @@ package kh.sms.report.api;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.Map;
+import kh.sms.report.application.ReportExportJob;
 import kh.sms.report.application.ReportService;
 import kh.sms.report.application.ReportService.AreaDashboard;
 import kh.sms.report.application.ReportService.SchoolDashboard;
@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Dashboards and reports (API §9.17): read from the nightly summary with {@code dataAsOf}; the school dashboard's
  * "today" figures are live.
  */
-// req: API-RPT-01..05, API-RPT-07, FR-RPT-001..005, S7-T07
+// req: API-RPT-01..07, FR-RPT-001..005, S7-T07, S7-T08
 @Tag(name = "24 Reports", description = "School, district, province and national dashboards; enrollment and "
         + "dropout reports (API-RPT)")
 @RestController
@@ -40,15 +41,18 @@ public class ReportController {
     }
 
     private final ReportService reports;
+    private final ReportExportJob exports;
 
     /**
      * 생성자.
      * Creates the controller.
      *
      * @param reports reports
+     * @param exports report exports
      */
-    public ReportController(ReportService reports) {
+    public ReportController(ReportService reports, ReportExportJob exports) {
         this.reports = reports;
+        this.exports = exports;
     }
 
     /**
@@ -147,6 +151,35 @@ public class ReportController {
             @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(reports.dropouts(scope, id, academicYearId, cursor, limit));
+    }
+
+    /**
+     * 내보내기 요청.
+     * Export request.
+     *
+     * @param format         {@code XLSX} (default) or {@code PDF}
+     * @param scope          SCHOOL, DISTRICT, PROVINCE or NATIONAL
+     * @param id             the area (not for NATIONAL)
+     * @param academicYearId year ({@code null}: current)
+     */
+    public record ExportRequest(String format, String scope, Long id, Long academicYearId) {
+    }
+
+    /**
+     * 보고서 내보내기 (작업).
+     * Exports the enrollment or dropout report of an area to Excel or PDF as a job; follow it at
+     * {@code GET /jobs/{jobId}} and download its file. Plain layout until the district office form (EXT-010).
+     *
+     * @param reportCode {@code enrollment} or {@code dropouts}
+     * @param body       format and area
+     * @return 202 with the job ID
+     */
+    // req: API-RPT-06, FR-RPT-002, S7-T08
+    @PostMapping("/reports/{reportCode}/export")
+    public ResponseEntity<ReportExportJob.Queued> export(@PathVariable String reportCode,
+            @RequestBody ExportRequest body) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(exports.request(reportCode, body.format(),
+                body.scope(), body.id(), body.academicYearId()));
     }
 
     /**
