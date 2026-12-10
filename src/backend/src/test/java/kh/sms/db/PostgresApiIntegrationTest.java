@@ -437,6 +437,18 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .containsExactly(schoolA + ":TRANSFERRED_OUT", schoolB + ":ACTIVE");
         assertThat(owner.sql("select count(*) from audit_logs where table_name = 'student_transfers' and record_id = ?")
                 .param(Long.parseLong(id)).query(Long.class).single()).isEqualTo(2);
+
+        // S7-T05: the new school adds a prior year under RLS and reads the whole timeline, A's year included
+        mvc.perform(json(post("/api/v1/students/" + moving + "/prior-education"), directorB,
+                        "{\"academicYear\":\"2020-2021\",\"gradeId\":1,\"schoolId\":" + schoolA + ",\"result\":\"PROMOTED\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.schoolId").value(String.valueOf(schoolA)));
+        mvc.perform(get("/api/v1/students/" + moving + "/history").cookie(directorB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.years[0].source").value("PRIOR"))
+                .andExpect(jsonPath("$.years[1].schoolId").value(String.valueOf(schoolA)))
+                .andExpect(jsonPath("$.years[1].status").value("TRANSFERRED_OUT"))
+                .andExpect(jsonPath("$.years[2].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.transfers[0].status").value("ACCEPTED"));
+        mvc.perform(get("/api/v1/students/" + moving + "/history").cookie(directorA)).andExpect(status().isNotFound());
     }
 
     // req: S5-T08 — promotion through the app role: preview as the director, the job in worker scope

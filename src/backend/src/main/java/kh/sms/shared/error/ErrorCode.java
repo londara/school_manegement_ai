@@ -80,6 +80,10 @@ public enum ErrorCode {
     TRANSFER_PENDING(HttpStatus.CONFLICT),
     /** The transfer was already accepted, rejected or cancelled (by someone else just now). */
     TRANSFER_NOT_PENDING(HttpStatus.CONFLICT),
+    /** A prior year record for that year and grade exists. */
+    PRIOR_YEAR_EXISTS(HttpStatus.CONFLICT),
+    /** No student with that code at the school (imports). */
+    STUDENT_CODE_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT),
     GRADE_MISMATCH(HttpStatus.UNPROCESSABLE_CONTENT),
     LEAVE_REASON_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT),
     TEACHER_NOT_IN_SCHOOL(HttpStatus.UNPROCESSABLE_CONTENT),
