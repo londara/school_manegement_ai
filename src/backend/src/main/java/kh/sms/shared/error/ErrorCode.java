@@ -76,6 +76,10 @@ public enum ErrorCode {
     CLASS_NAME_TAKEN(HttpStatus.CONFLICT),
     ALREADY_ENROLLED(HttpStatus.CONFLICT),
     ENROLLMENT_NOT_ACTIVE(HttpStatus.CONFLICT),
+    /** BR-013: the student already has a transfer waiting for the receiving school. */
+    TRANSFER_PENDING(HttpStatus.CONFLICT),
+    /** The transfer was already accepted, rejected or cancelled (by someone else just now). */
+    TRANSFER_NOT_PENDING(HttpStatus.CONFLICT),
     GRADE_MISMATCH(HttpStatus.UNPROCESSABLE_CONTENT),
     LEAVE_REASON_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT),
     TEACHER_NOT_IN_SCHOOL(HttpStatus.UNPROCESSABLE_CONTENT),

@@ -100,6 +100,12 @@ public class TelegramSender implements SmartLifecycle {
         running = false;
         if (poller != null) {
             poller.interrupt();
+            try {
+                // wait so no claim happens after stop returns (a claim in flight may swallow the interrupt)
+                poller.join(TimeUnit.SECONDS.toMillis(15));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         if (executor != null) {
             executor.shutdown();
@@ -134,13 +140,19 @@ public class TelegramSender implements SmartLifecycle {
                     for (Claimed message : claimed) {
                         permits.acquire();
                         started++;
-                        executor.submit(() -> {
-                            try {
-                                deliver(bot, message);
-                            } finally {
-                                permits.release();
-                            }
-                        });
+                        try {
+                            executor.submit(() -> {
+                                try {
+                                    deliver(bot, message);
+                                } finally {
+                                    permits.release();
+                                }
+                            });
+                        } catch (java.util.concurrent.RejectedExecutionException e) {
+                            // stopping: the message is tried again after its lease
+                            permits.release();
+                            return;
+                        }
                     }
                 }
                 if (started == 0) {

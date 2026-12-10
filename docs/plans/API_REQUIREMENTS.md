@@ -515,10 +515,10 @@ Idempotency-Key: 7aa2...
 
 | ID | Method | Path | Permission | Description | Phase |
 |---|---|---|---|---|---|
-| API-TRF-01 | POST | `/transfers` | `TRANSFER_MANAGE` (sending school) | Request a transfer: ends the old enrollment, status `REQUESTED` | 1 |
-| API-TRF-02 | GET | `/schools/{schoolId}/transfers?direction=incoming&status=REQUESTED` | `TRANSFER_MANAGE` | Students waiting to join / leaving | 1 |
-| API-TRF-03 | POST | `/transfers/{id}/accept` | `TRANSFER_MANAGE` (receiving school) | Accept and enroll in a class (one transaction) | 1 |
-| API-TRF-04 | POST | `/transfers/{id}/reject` · `/cancel` | `TRANSFER_MANAGE` | Reject (reason required) / cancel | 1 |
+| API-TRF-01 | POST | `/transfers` · `GET /transfers/schools?q=` | `TRANSFER_MANAGE` (sending school) | Request a transfer: ends the old enrollment (`TRANSFERRED_OUT`, or `COMPLETED` for `LEVEL_CHANGE` after grade 6 / 9), status `REQUESTED`; `TO_OUTSIDE` is final at once. One waiting transfer per student (`409 TRANSFER_PENDING`). The school search returns name, EMIS code, district and province of any active school (at most 20) | 1 |
+| API-TRF-02 | GET | `/schools/{schoolId}/transfers?direction=incoming|outgoing&status=&studentCode=` · `/transfers/{id}` | `TRANSFER_MANAGE` | Students waiting to join / leaving, newest first; find by student code. **Summary only** before accepting (PM 2026-12-10, ADR-011): name, code, gender, date of birth, grade, schools, letter number; the detail adds the yearly history (year, grade, school, result) — no scores, attendance, guardians or contact data | 1 |
+| API-TRF-03 | POST | `/transfers/{id}/accept` `{version, classId, enrolledOn?, repeater?}` | `TRANSFER_MANAGE` (receiving school) | Accept and enroll in one of its classes (one transaction: new enrollment on the same student, current school moves). `409 TRANSFER_NOT_PENDING` when already decided; `409 ALREADY_ENROLLED` | 1 |
+| API-TRF-04 | POST | `/transfers/{id}/reject` `{version, reason}` · `/cancel` `{version}` | `TRANSFER_MANAGE` | Reject (receiving school, reason required) / cancel (sending school); the enrollment the request ended becomes `ACTIVE` again | 1 |
 | API-TRF-05 | GET / POST | `/students/{studentId}/certificates` | Read: `STUDENT_VIEW` · Write: `STUDENT_EDIT` | Certificates and diplomas ⚠️ | 1 |
 | API-TRF-06 | GET | `/certificates/verify?type=&number=` | Logged in (later: public with rate limit) | Check a certificate number is real | L |
 | API-TRF-07 | GET / POST | `/students/{studentId}/prior-education` | Read: `STUDENT_VIEW` · Write: `STUDENT_EDIT` | Years before the system / outside it | 1 |

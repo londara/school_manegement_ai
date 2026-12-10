@@ -398,6 +398,47 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .andExpect(status().isNoContent());
     }
 
+    // req: S7-T04, ADR-011, PM 2026-12-10 — a transfer under row-level security: the receiving school lists and
+    // opens the waiting transfer (summary through system reads) but not the student; accepting moves the student
+    // (system write after the scope check); then school B sees the student and school A no longer does
+    @Test
+    void transferUnderRowLevelSecurity() throws Exception {
+        owner.sql("insert into classes (school_id, academic_year_id, grade_id, name) values (?, ?, 8, '8T'), "
+                + "(?, ?, 8, '8T')").param(schoolA).param(year).param(schoolB).param(year).update();
+        long classA = owner.sql("select id from classes where school_id = ? and name = '8T'").param(schoolA)
+                .query(Long.class).single();
+        long classB = owner.sql("select id from classes where school_id = ? and name = '8T'").param(schoolB)
+                .query(Long.class).single();
+        String code = TestAccounts.unique("PGT").replace(".", "").toUpperCase();
+        long moving = student(schoolA, code);
+        owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, "
+                + "date '2040-11-01')").param(moving).param(classA).param(schoolA).update();
+
+        String body = mvc.perform(json(post("/api/v1/transfers"), directorA, "{\"studentId\":" + moving
+                        + ",\"toSchoolId\":" + schoolB + ",\"transferType\":\"MID_YEAR\",\"reason\":\"moved\","
+                        + "\"leftOn\":\"2041-01-10\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.studentCode").value(code))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(body, "$.id");
+        mvc.perform(get("/api/v1/students/" + moving).cookie(directorB)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/schools/" + schoolB + "/transfers").param("studentCode", code).cookie(directorB))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].gradeId").value(8));
+        mvc.perform(get("/api/v1/transfers/" + id).cookie(directorB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.history[0].gradeId").value(8))
+                .andExpect(jsonPath("$.history[0].status").value("TRANSFERRED_OUT"));
+        mvc.perform(json(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":"
+                        + classB + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        mvc.perform(get("/api/v1/students/" + moving).cookie(directorB)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/students/" + moving).cookie(directorA)).andExpect(status().isNotFound());
+        assertThat(owner.sql("select school_id || ':' || status from enrollments where student_id = ? order by id")
+                .param(moving).query(String.class).list())
+                .containsExactly(schoolA + ":TRANSFERRED_OUT", schoolB + ":ACTIVE");
+        assertThat(owner.sql("select count(*) from audit_logs where table_name = 'student_transfers' and record_id = ?")
+                .param(Long.parseLong(id)).query(Long.class).single()).isEqualTo(2);
+    }
+
     // req: S5-T08 — promotion through the app role: preview as the director, the job in worker scope
     @Test
     void promotionUnderRowLevelSecurity() throws Exception {
