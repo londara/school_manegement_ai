@@ -95,3 +95,10 @@ flowchart LR
 - [ ] **A real Telegram bot** made with BotFather (name, picture, token into the secret store) — before the pilot; not needed for this sprint.
 - [ ] Carried over: one official filled score sheet, EXT-001 curriculum values, EXT-002 mention bands, an official report book (RA-5-08).
 - [ ] Open from Sprint 5: `--no-sandbox` for the PDF worker (ADR-009); one next-year class per class at promotion vs. per student.
+
+## 5. Gate (2026-12-10)
+
+- [x] **PM gate passed** with self-evaluation 89.75 (below 90, escalated and accepted).
+- **Carried into Sprint 7, task 1**: the full-scale S6-T11 run (sms_load, `--telegram`, 100 schools) on a backend with Sprint 6 code (RA-6-08). Needs the PM to restart the backend or provide what the run needs.
+- **Carried**: S6-T12 (official documents, RA-6-07).
+- **Open PM decisions**: the per-bot pause after 300 wrong link codes an hour; national STAFF announcements for district / province officers.

@@ -1,7 +1,7 @@
 # Sprint Retrospective — Sprint 6
 
 > **Sprint**: 6 (weeks 15–16) · **Log**: [SPRINT-6-LOG.md](SPRINT-6-LOG.md) · **Plan**: [sprint-6-tasks.md](../design/sprint-6-tasks.md)
-> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: waiting for the PM gate
+> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: **PM gate passed 2026-12-10** — 89.75 accepted; the full T11 run is the first Sprint 7 task
 
 ---
 
@@ -46,7 +46,7 @@
 | RA-6-05 | Split national announcement fan-out into school batches (review minor 1) before the first national announcement | backend-developer | Sprint 7 | `AnnouncementFanoutJob` |
 | RA-6-06 | Fail startup when the mock Bot API is on outside the local profile (security review hardening) | backend-developer | Sprint 7 | `TelegramProperties` |
 | RA-5-08 → RA-6-07 (carried) | S6-T12: official filled score sheet (anonymized), EXT-001, EXT-002, an official report book | PM | Sprint 7 | sprint-6-tasks.md |
-| RA-6-08 | Full-scale T11 run (sms_load, `--telegram`, 100 schools) on a backend with Sprint 6 code | PM (restart / passwords) + qa-engineer | Sprint 7 | `src/infra/load/README.md` |
+| RA-6-08 | **First Sprint 7 task (PM 2026-12-10)**: full-scale T11 run (sms_load, `--telegram`, 100 schools) on a backend with Sprint 6 code | PM (restart / passwords) + qa-engineer | Sprint 7, task 1 | `src/infra/load/README.md` |
 | RA-5-03 (carried) | Local Redis like the servers (Redis 7+/8) | PM (tool choice) + operations | Sprint 7 | `src/infra/local/windows/README.md` |
 | RA-5-06 (carried) | Temporary passwords expire (e.g. 72 h) and can be re-issued | backend-developer + security-auditor | Before pilot (S7) | auth |
 | RA-3-03 (carried) | Deploy ClamAV in the data center | PM + operations | Before pilot (S7) | RISK-022 |
@@ -73,7 +73,7 @@ Weighted: 0.20×85 + 0.15×95 + 0.20×90 + 0.10×90 + 0.15×90 + 0.10×85 + 0.10
 - Completeness and Performance need PM inputs: the T12 documents, and a backend restarted on Sprint 6 code (or the database passwords) for the full T11 run. The full T11 run alone would bring Performance to 95 → **90.25**.
 - Standards reflects a slip that already happened (P5); it is fixed in the working agreement, not by rewriting history.
 
-**Escalation to the PM:** accept 89.75 for the gate with the full T11 run as the first Sprint 7 task, or provide what the full run needs now.
+**Escalation to the PM:** accept 89.75 for the gate with the full T11 run as the first Sprint 7 task, or provide what the full run needs now. **PM decision (2026-12-10): accepted; the full T11 run is the first Sprint 7 task.**
 
 ## 6. DoD (Skill 04 §9)
 
@@ -83,4 +83,4 @@ Weighted: 0.20×85 + 0.15×95 + 0.20×90 + 0.10×90 + 0.15×90 + 0.10×85 + 0.10
 - [x] code-reviewer verdict — APPROVE WITH FIXES; M1–M4 fixed with tests, minors fixed, accepted (minor 4) or carried over with proposals
 - [x] security-auditor — conditional approve, nothing ≥ CVSS 7.0; F1–F4 fixed with tests
 - [x] Retro written with owners and dates
-- [ ] PM gate approval
+- [x] PM gate approval — **2026-12-10**: 89.75 accepted; full T11 run = first Sprint 7 task (RA-6-08)

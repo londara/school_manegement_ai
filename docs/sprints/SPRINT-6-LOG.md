@@ -2,7 +2,7 @@
 
 > **Sprint**: 6 (weeks 15–16) · **Plan**: [sprint-6-tasks.md](../design/sprint-6-tasks.md) (AGREED by PM 2026-12-09)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 6 Parts A–D
-> **Status**: READY FOR THE PM GATE — Parts A–C ✅, Part D ✅ except **S6-T12 (blocked, waiting for the PM)** and the full-scale T11 run; self-evaluation **89.75 (escalated)** ([SPRINT-6-RETRO.md](SPRINT-6-RETRO.md)); CI green on `8ef87b8` (run 48445109949)
+> **Status**: **PM gate passed 2026-12-10** (self-evaluation 89.75 accepted; the full-scale T11 run is the first Sprint 7 task, RA-6-08). Parts A–C ✅, Part D ✅ except **S6-T12 (blocked, waiting for the PM)**; CI green on `8ef87b8` (run 48445109949). Retro: [SPRINT-6-RETRO.md](SPRINT-6-RETRO.md)
 
 ---
 
