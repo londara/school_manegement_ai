@@ -86,7 +86,7 @@ test("E2E 15: a transfer between two schools — B accepts by code, sees the his
   await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: R.transfers.open }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(from.nameKh)).toBeVisible();          // the summary names the sending school
+  await expect(dialog.getByText(from.nameKh).first()).toBeVisible();  // the summary names the sending school
   await dialog.getByRole("button", { name: R.transfers.accept }).click();
   await dialog.locator("#ac-class").click();
   await page.getByRole("option").first().click();
