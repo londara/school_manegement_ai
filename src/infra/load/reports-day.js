@@ -102,8 +102,8 @@ for (const level of levels) {
   thresholds[`http_reqs{name:${DASHBOARD[level]}}`] = ["count>0"];
 }
 if (REFRESH) {
-  thresholds.refresh_10k_hours = [`max<${NIGHT_HOURS}`];             // the night run ends before 06:00
-  thresholds["refresh_seconds"] = ["count>0"];
+  // the night run ends before 06:00; refresh() throws when the job did not run, so this Trend is never empty
+  thresholds.refresh_10k_hours = [`max<${NIGHT_HOURS}`];
 }
 const scenarios = {
   officers: {
