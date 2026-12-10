@@ -17,7 +17,7 @@ show that the system matches the Ministry's real rules.
 - **Mention bands are provisional** (0–49.99 ខ្សោយ, 50–64.99 មធ្យម, 65–79.99 ល្អបង្គួរ, 80–89.99 ល្អ, 90–100 ល្អណាស់)
   until EXT-002. Maxima and coefficients look like EXT-001 but are not official.
 - **Report book:** `ReportBookLayoutTest` checks the page for student S02 of the primary sheet against a synthetic
-  checklist. Open layout question for the official book: the page drops trailing zeros (an average of 5.00 prints as
-  ៥, not ៥.០០).
+  checklist. Total, average and percent always show 2 decimals, as on the screen (5.00 → ៥.០០). Scores, maxima
+  and coefficients are shown as entered.
 
 **Before G3**, the real sheet goes in `../official-sheets/` (see its README) and is compared by `OfficialSheetTest`.

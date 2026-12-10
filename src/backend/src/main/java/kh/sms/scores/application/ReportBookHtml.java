@@ -1,6 +1,7 @@
 package kh.sms.scores.application;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import kh.sms.scores.application.ReportBookService.Column;
 import kh.sms.scores.application.ReportBookService.Mark;
@@ -93,8 +94,8 @@ final class ReportBookHtml {
         h.append("</table>");
 
         h.append("<table class=\"sum\">")
-                .append(row("ពិន្ទុសរុប", num(b.total())))
-                .append(row("មធ្យមភាគ", num(b.average()) + " (" + num(b.percent()) + "%)"))
+                .append(row("ពិន្ទុសរុប", fixed(b.total())))
+                .append(row("មធ្យមភាគ", fixed(b.average()) + " (" + fixed(b.percent()) + "%)"))
                 .append(row("ចំណាត់ថ្នាក់", num(String.valueOf(b.rank())) + " / " + num(String.valueOf(b.classSize()))))
                 .append(row("និទ្ទេស", b.mentionKh() == null ? "—" : esc(b.mentionKh())))
                 .append(row("អវត្តមាន", "មានច្បាប់ " + num(String.valueOf(b.absences().permission()))
@@ -127,6 +128,15 @@ final class ReportBookHtml {
         return p.length == 3 ? p[2] + "/" + p[1] + "/" + p[0] : iso;
     }
 
+    /**
+     * 결과 수치 (소수 2자리 고정).
+     * A result figure (total, average, percent) always with 2 decimals, as on the screen: 5.00 → ៥.០០.
+     */
+    private static String fixed(BigDecimal value) {
+        return value == null ? "—" : num(value.setScale(2, RoundingMode.HALF_UP).toPlainString());
+    }
+
+    /** A score, maximum or coefficient as entered, without trailing zeros (7.50 → ៧.៥). */
     private static String num(BigDecimal value) {
         return value == null ? "—" : num(value.stripTrailingZeros().toPlainString());
     }

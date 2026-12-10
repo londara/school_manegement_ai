@@ -59,8 +59,8 @@ Legend for **Same?**: ✅ same · ⚠ different, decision needed · ➖ not on t
 
 | # | Item | Ours today | Official | Same? | Decision |
 |---|---|---|---|---|---|
-| 5.1 | Total | ពិន្ទុសរុប | | | |
-| 5.2 | Average (and %) | មធ្យមភាគ 14.5 (72.5%) — decimals without trailing zeros | | | |
+| 5.1 | Total | ពិន្ទុសរុប, always 2 decimals (30.00) | | | |
+| 5.2 | Average (and %) | មធ្យមភាគ 14.50 (72.50%), always 2 decimals as on the screen (PM 2026-12-10); scores stay as entered (7.5) | | | |
 | 5.3 | Rank | ចំណាត់ថ្នាក់ 2 / 40 | | | |
 | 5.4 | Mention | និទ្ទេស (name of the band) | | | |
 | 5.5 | Absences | អវត្តមាន មានច្បាប់ … ដង · គ្មានច្បាប់ … ដង · យឺត … ដង | | | |

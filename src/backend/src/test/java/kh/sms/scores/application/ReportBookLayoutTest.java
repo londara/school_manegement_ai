@@ -28,19 +28,35 @@ class ReportBookLayoutTest {
                 List.of(new Mark(new BigDecimal(score), false)));
     }
 
-    /** S02 of the synthetic primary sheet: 14 + 14.5 + 7.5 + 6.75 = 42.75 → 7.13, 71.25 %, rank 4 of 8. */
-    private static ReportBook s02() {
+    /** A student of the synthetic primary sheet: scores KHM, MATH, SCI, SOC, PE, then the sheet's figures. */
+    private static ReportBook book(String[] scores, String total, String average, String percent, int rank,
+            String mention) {
         List<SubjectLine> subjects = List.of(
-                line("1", "ភាសាខ្មែរ", "7", "2", true),
-                line("2", "គណិតវិទ្យា", "7.25", "2", true),
-                line("3", "វិទ្យាសាស្ត្រ", "7.5", "1", true),
-                line("4", "សិក្សាសង្គម", "6.75", "1", true),
-                line("5", "អប់រំកាយ", "9", "1", false));
+                line("1", "ភាសាខ្មែរ", scores[0], "2", true),
+                line("2", "គណិតវិទ្យា", scores[1], "2", true),
+                line("3", "វិទ្យាសាស្ត្រ", scores[2], "1", true),
+                line("4", "សិក្សាសង្គម", scores[3], "1", true),
+                line("5", "អប់រំកាយ", scores[4], "1", false));
         return new ReportBook("1", ResultType.PERIOD, "12", null, "3", "2026-2027", "1", "សាលាបឋមសិក្សា សាកល្បង",
                 null, "4", "4A", 4, "គ្រូ សាកល្បង", "2", "SYN-0002", "សិស្ស សាកល្បង ២", null, "M", "2017-05-20",
-                List.of(new Column("12", "MONTHLY_TEST", "ខែធ្នូ", "December")), subjects, new BigDecimal("42.75"),
-                new BigDecimal("7.13"), new BigDecimal("71.25"), 4, 8, "ល្អបង្គួរ", "Fairly good", null, true,
+                List.of(new Column("12", "MONTHLY_TEST", "ខែធ្នូ", "December")), subjects, new BigDecimal(total),
+                new BigDecimal(average), new BigDecimal(percent), rank, 8, mention, null, null, true,
                 new Absences("2026-12-01", "2026-12-31", 1, 2, 3), "ខិតខំបន្ថែមលើសិក្សាសង្គម", null, null);
+    }
+
+    /** S02 of the synthetic primary sheet: 14 + 14.5 + 7.5 + 6.75 = 42.75 → 7.13, 71.25 %, rank 4 of 8. */
+    private static ReportBook s02() {
+        return book(new String[] {"7", "7.25", "7.5", "6.75", "9"}, "42.75", "7.13", "71.25", 4, "ល្អបង្គួរ");
+    }
+
+    @Test
+    void resultFiguresKeepTwoDecimalsLikeTheScreen() {
+        // S04: 10 + 10 + 5 + 5 = 30 → 5.00, 50.00 % (the database may hand back 30 or 5.0: still two decimals)
+        String html = ReportBookHtml.document(List.of(
+                book(new String[] {"5", "5", "5", "5", "6"}, "30", "5.0", "50.00", 5, "មធ្យម")));
+        assertThat(html).contains("ពិន្ទុសរុប៖ ៣០.០០", "មធ្យមភាគ៖ ៥.០០ (៥០.០០%)", "ចំណាត់ថ្នាក់៖ ៥ / ៨")
+                // scores, maxima and coefficients stay as entered
+                .contains("<td>ភាសាខ្មែរ</td><td class=\"n\">១០</td><td class=\"n\">២</td><td class=\"n\">៥</td>");
     }
 
     @Test
