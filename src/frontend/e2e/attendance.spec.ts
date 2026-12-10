@@ -63,7 +63,7 @@ test("E2E 7: a teacher takes attendance of a 40-student class on the phone in un
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: xlsx(rows),
   });
-  await page.getByRole("button", { name: kmPeople.people.import.start }).click();
+  await page.getByRole("button", { name: kmPeople.people.import.start }).first().click();
   await expect(page.getByText(kmPeople.people.import.succeeded)).toBeVisible({ timeout: 90_000 });
 
   // 2. The homeroom teacher, on the phone: Today → 8A → the sheet (everyone present by default)

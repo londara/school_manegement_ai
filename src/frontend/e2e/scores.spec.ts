@@ -39,7 +39,7 @@ test("E2E 8: a teacher enters and saves the scores of a 40-student class on the 
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: xlsx(rows),
   });
-  await page.getByRole("button", { name: kmPeople.people.import.start }).click();
+  await page.getByRole("button", { name: kmPeople.people.import.start }).first().click();
   await expect(page.getByText(kmPeople.people.import.succeeded)).toBeVisible({ timeout: 90_000 });
 
   // 2. The homeroom teacher, on the phone: Scores → 7A → semester 1 exam → maths

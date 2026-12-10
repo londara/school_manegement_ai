@@ -38,7 +38,7 @@ test("E2E 6: director imports 300 students into 7A; the homeroom teacher sees th
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: xlsx(rows),
   });
-  await page.getByRole("button", { name: kmPeople.people.import.start }).click();
+  await page.getByRole("button", { name: kmPeople.people.import.start }).first().click();
   await expect(page.getByText(kmPeople.people.import.succeeded)).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId("result-students")).toHaveText(KHMER_DIGITS(300));
   await expect(page.getByTestId("result-enrollments")).toHaveText(KHMER_DIGITS(300));
