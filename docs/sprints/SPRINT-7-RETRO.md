@@ -1,7 +1,7 @@
 # Sprint Retrospective — Sprint 7
 
 > **Sprint**: 7 (weeks 17–18, the last build sprint) · **Log**: [SPRINT-7-LOG.md](SPRINT-7-LOG.md) · **Plan**: [sprint-7-tasks.md](../design/sprint-7-tasks.md)
-> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: **Closed on the PM's instruction (2026-12-10)**: unfinished tasks carried over to the Quality phase (weeks 19–21). The 89.25 score is escalated to the PM (§5)
+> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: **Closed on the PM's instruction (2026-12-10)**: unfinished tasks carried over to the Quality phase (weeks 19–21). S7-T08 was then finished in the plain layout on the PM's request, which raises the score from 89.25 to **90.25** (§5)
 
 ---
 
@@ -11,11 +11,11 @@
 |---|---|
 | Sprint | 7 (weeks 17–18), worked 2026-12-10 |
 | Goal | Transfers between schools on one student record, the student's history, national exam results, dashboards with a nightly refresh, audit views and retention, full regression. **Met for everything the team could do alone.** E2E 15 moves a student from school 1 to school 10, and the student turns up on the new school's sheets, in the reports and on the parent's screen. E2E 16 opens the director's and the district officer's dashboards on Android and desktop |
-| Planned tasks | 14. **10 done**: T02–T07, T09, T10, T11, T14. **T12 partly done**: the script and the CI smoke are done; the full-size runs are carried over. **Carried over to Quality** (§6): T01 and the T12 full-size runs (synthetic password), T08 (EXT-010, PM decision), T13 (official sheet, EXT-001, EXT-002, official report book) |
-| 7-dimension score | **89.25 / 100, below 90: escalated to the PM** (§5). Sprint 6 scored 89.75 |
-| Tests | Backend 336, 29 skipped (93.3 % lines / 76.9 % branches on H2; `transfer` 93.8 % / 78.5 %; PostgreSQL row-level security and the V81/V82 migrations in CI) · frontend 471 (93.9 % / 86.2 %) · E2E 15 and 16 added, all earlier E2E still green on desktop and Android · k6 report-day smoke: dashboards and report pages p95 4–15 ms, accept p95 31 ms, transfer race 6 won / 6 lost / 0 wrong |
+| Planned tasks | 14. **11 done**: T02–T09, T10, T11, T14 (T08 in the plain layout; the district form waits for EXT-010). **T12 partly done**: the script and the CI smoke are done; the full-size runs are carried over. **Carried over to Quality** (§6): T01 and the T12 full-size runs (synthetic password), T13 (official sheet, EXT-001, EXT-002, official report book), T08's form layout (EXT-010) |
+| 7-dimension score | **90.25 / 100** (§5); 89.25 at the close-out, before T08. Sprint 6 scored 89.75 |
+| Tests | Backend 338, 29 skipped (93.3 % lines / 77.2 % branches on H2; `transfer` 93.8 % / 78.5 %; the export job 92 % / 86 %; PostgreSQL row-level security and the V81/V82 migrations in CI) · frontend 473 (93.9 % / 86.2 %) · E2E 15 and 16 added, all earlier E2E still green on desktop and Android · k6 report-day smoke: dashboards and report pages p95 4–15 ms, accept p95 31 ms, transfer race 6 won / 6 lost / 0 wrong |
 | Reviews | Code review **APPROVE WITH FIXES**: M-1 to M-3 and minors m-1, m-2, m-3, m-4, m-5, m-7 and m-8 fixed with tests. m-6 is a PM decision (§4, RA-7-04). Security review **conditional approve**, nothing ≥ CVSS 7.0; SEC-01 to SEC-05 fixed with tests, including the rest of SEC-01 |
-| Blocks / escalations | T01 and the T12 full-size runs need the synthetic users' password on `sms_load`: the reset SQL is ready, and only the PM can run it (it needs the database owner's password). T08 waits for EXT-010, T13 for the official documents. Open PM decision: m-6 |
+| Blocks / escalations | T01 and the T12 full-size runs need the synthetic users' password on `sms_load`: the reset SQL is ready, and only the PM can run it (it needs the database owner's password). T08's form layout waits for EXT-010, T13 for the official documents. Open PM decision: m-6 |
 
 ## 2. Keep
 
@@ -54,23 +54,27 @@
 
 | Dimension | Weight | Sprint 6 | Sprint 7 | Trend | Note |
 |---|---|---|---|---|---|
-| Completeness | 20 % | 85 | 75 | ↓ | 10 / 14 tasks done, T12 partly done; T01, the T12 full-size runs, T08 and T13 carried over. All four wait for the PM or for outside inputs |
+| Completeness | 20 % | 85 | 80 | ↓ | 11 / 14 tasks done (T08 in the plain layout), T12 partly done; T01, the T12 full-size runs and T13 carried over, with T08's form layout. All of them wait for the PM or for outside inputs |
 | Traceability | 15 % | 95 | 95 | = | `// req:` on all new code (one wrong ID corrected, P4); each finding, CI run and decision is in the log with its fix and test |
 | Security | 20 % | 90 | 95 | ↑ | Nothing ≥ CVSS 7.0. All five security findings are fixed and tested, including the rest of SEC-01. Temporary passwords now expire (RA-5-06 done) |
 | Performance | 10 % | 90 | 90 | = | All smokes are within NFR-PERF-02, and the transfer race is correct. There is no full-size run yet (P1) |
 | Readability | 15 % | 90 | 90 | = | Korean and English Javadoc; the reason for each review fix is next to the code |
 | Standards | 10 % | 85 | 90 | ↑ | No pushed migration edited (V78–V82 are new); write scopes kept; RA-2-04 slipped only once (P5) |
 | Test coverage | 10 % | 95 | 95 | = | Above TEST-PLAN on both sides; E2E 15 and 16; m-8 race tests |
-| **Weighted** | | **89.75** | **89.25** | ↓ | **Below 90, so it is escalated** (Skill 04 §6) |
+| **Weighted** | | **89.75** | **90.25** | ↑ | **≥ 90** (Skill 04 §6) |
 
-Weighted score: 0.20×75 + 0.15×95 + 0.20×95 + 0.10×90 + 0.15×90 + 0.10×90 + 0.10×95 = 89.25.
+Weighted score: 0.20×80 + 0.15×95 + 0.20×95 + 0.10×90 + 0.15×90 + 0.10×90 + 0.10×95 = 90.25.
 
-**Improvement loop (Skill 04 §6).** Before the close-out, the score was 87.25: Security was 90 with SEC-01 partly open, and Completeness was 70 with the deferred minors m-2 and m-8 open. The close-out round fixed m-2, m-8 and the rest of SEC-01 with tests (CI below). That raised Security to 95 and Completeness to 75, giving 89.25. More work in this sprint cannot raise the rest:
+**Improvement loop (Skill 04 §6).**
 
-- **Completeness** needs the PM's inputs (RA-7-01, RA-7-02). With T01 and the full-size runs done it would be 85 (91.25 weighted).
-- **Performance** rises to 95 with the full-size runs.
+- **Round 1 (before the close-out): 87.25.** Security was 90, with SEC-01 partly open. Completeness was 70, with the deferred minors m-2 and m-8 open.
+- **Round 2 (close-out): 89.25.** m-2, m-8 and the rest of SEC-01 were fixed with tests (CI 48506004657). That raised Security to 95 and Completeness to 75.
+- **Round 3: 90.25.** On the PM's request, S7-T08 was done in the plain layout the sprint plan allows until EXT-010 arrives (CI 48512134140). Completeness rose to 80.
 
-**Escalation to the PM:** accept 89.25 for the Sprint 7 gate with the carry-overs in §6. Otherwise, run the reset SQL (RA-7-01) so that T01 and the T12 full-size runs can finish before the gate.
+What remains needs the PM:
+
+- **Completeness:** with T01 and the full-size runs done it would be 90 (92.25 weighted).
+- **Performance:** rises to 95 with the full-size runs.
 
 ## 6. Carried over to the Quality phase (weeks 19–21)
 
@@ -78,17 +82,17 @@ Weighted score: 0.20×75 + 0.15×95 + 0.20×95 + 0.10×90 + 0.15×90 + 0.10×90 
 |---|---|---|
 | S7-T01 | Full-scale Telegram run: `sms_load`, 100 schools, results ready, announcements, webhook burst, and a morning of absence alerts | RA-7-01 (synthetic password on `sms_load`) |
 | S7-T12 (rest) | Refresh timing on `sms_load` (100 × 300 students), and reads at 10,000 schools (`--summary`) | RA-7-01 |
-| S7-T08 | Enrollment report export (Excel / PDF) in the district office form layout | EXT-010 (PM: stays blocked until it arrives) |
+| S7-T08 (rest) | The export is done in a plain layout; only the district office form layout is left | EXT-010 |
 | S7-T13 | Known answers from an official sheet, and the report book layout | Official filled score sheet, EXT-001, EXT-002, official report book |
 | m-6 | Counting a student while a transfer waits | PM decision (RA-7-04) |
 
-The Quality phase already includes a national-scale load test (DEV-PLAN §4.2), so T01 and T12 fit there. T08 and T13 must be done before G3.
+The Quality phase already includes a national-scale load test (DEV-PLAN §4.2), so T01 and T12 fit there. T08's form layout and T13 must be done before G3.
 
 ## 7. DoD (Skill 04 §9)
 
-- [x] Sprint tasks 100 % done or explicitly carried over: 10 done; T12 partly done; T01, the T12 full-size runs, T08 and T13 carried over to Quality (§6) on the PM's instruction (2026-12-10)
-- [ ] 7-dimension ≥ 90: **89.25, escalated** (§5)
-- [x] CI build and tests pass: **all 6 jobs green**, run 48506004657 (backend H2 + PostgreSQL, migrations, testdata, frontend, helm, e2e with E2E 15 and 16 and the load smokes)
+- [x] Sprint tasks 100 % done or explicitly carried over: 11 done; T12 partly done; T01, the T12 full-size runs, T13 and T08's form layout carried over to Quality (§6) on the PM's instruction (2026-12-10)
+- [x] 7-dimension ≥ 90: **90.25** (§5)
+- [x] CI build and tests pass: **all 6 jobs green**, run 48512134140 (backend H2 + PostgreSQL, migrations, testdata, frontend, helm, e2e with E2E 15 and 16, including the Excel download, and the load smokes)
 - [x] code-reviewer verdict: APPROVE WITH FIXES; all major and minor findings fixed with tests, m-6 left to the PM
 - [x] security-auditor: conditional approve, nothing ≥ CVSS 7.0; SEC-01 to SEC-05 fixed with tests
 - [x] Retro written with owners and dates
