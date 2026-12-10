@@ -2,7 +2,7 @@
 
 > **Sprint**: 6 (weeks 15–16) · **Plan**: [sprint-6-tasks.md](../design/sprint-6-tasks.md) (AGREED by PM 2026-12-09)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 6 Parts A–D
-> **Status**: Part A ✅ (verified locally, **not committed yet**: waiting for the PM); Parts B–D to do
+> **Status**: READY FOR THE PM GATE — Parts A–C ✅, Part D ✅ except **S6-T12 (blocked, waiting for the PM)** and the full-scale T11 run; self-evaluation **89.75 (escalated)** ([SPRINT-6-RETRO.md](SPRINT-6-RETRO.md)); CI green on `8ef87b8` (run 48445109949)
 
 ---
 
@@ -103,9 +103,9 @@
 
 | Task | Status | Evidence |
 |---|---|---|
-| S6-T11 Telegram load test | ✅ Done (CI smoke) — full local run waits for the PM | `src/infra/load/telegram-fanout.js`: a PARENTS announcement with Telegram per school (and with `RESULTS=1` a "results ready" round), plus a webhook burst with repeated updates. It checks: no message lost or doubled; the peak per second ≤ the per-bot limit; the shortest gap per chat ≥ 900 ms; webhook p95 < 1 s. CI smoke: 10 schools × 30 students, 10 updates/s for 20 s. The full run (sms_load, `--telegram`) needs a backend on Sprint 6 code; see "Waiting for the PM" |
+| S6-T11 Telegram load test | ✅ Done (CI smoke green: 108 / 108, peak 25 / s, gap per chat ≥ 3.1 s, webhook p95 4.8 ms) — full local run waits for the PM | `src/infra/load/telegram-fanout.js`: a PARENTS announcement with Telegram per school (and with `RESULTS=1` a "results ready" round), plus a webhook burst with repeated updates. It checks: no message lost or doubled; the peak per second ≤ the per-bot limit; the shortest gap per chat ≥ 900 ms; webhook p95 < 1 s. CI smoke: 10 schools × 30 students, 10 updates/s for 20 s. The full run (sms_load, `--telegram`) needs a backend on Sprint 6 code; see "Waiting for the PM" |
 | S6-T12 Check against the official score sheet and report book | ⏸ Blocked | Waits for the PM to send the documents |
-| S6-T13 Sprint QA | 🔄 In progress | E2E 12 (link → absence alert → results ready → report book in Khmer), E2E 13 (reset by Telegram), E2E 14 (class announcement reaches only that class, in the app and on Telegram) in `e2e/telegram.spec.ts`; code review and security review findings fixed (below) |
+| S6-T13 Sprint QA | ✅ Done | E2E 12 (link → absence alert → results ready → report book in Khmer), E2E 13 (reset by Telegram), E2E 14 (class announcement reaches only that class, in the app and on Telegram) in `e2e/telegram.spec.ts`; code review and security review findings fixed (below) |
 
 ### Found by the new E2E (CI run 48272679240)
 
