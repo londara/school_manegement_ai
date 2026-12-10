@@ -439,8 +439,9 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         mvc.perform(get("/api/v1/transfers/" + id).cookie(directorB)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.history[0].gradeId").value(8))
                 .andExpect(jsonPath("$.history[0].status").value("TRANSFERRED_OUT"));
+        // the first day at B is after the last day at A (code review m-2); this test's years lie in the future
         mvc.perform(json(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":"
-                        + classB + "}"))
+                        + classB + ",\"enrolledOn\":\"2041-01-11\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
         mvc.perform(get("/api/v1/students/" + moving).cookie(directorB)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/students/" + moving).cookie(directorA)).andExpect(status().isNotFound());
