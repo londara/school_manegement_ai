@@ -1,0 +1,6 @@
+code,name,max,coefficient,counted
+KHM,ភាសាខ្មែរ,10,2,true
+MATH,គណិតវិទ្យា,10,2,true
+SCI,វិទ្យាសាស្ត្រ,10,1,true
+SOC,សិក្សាសង្គម,10,1,true
+PE,អប់រំកាយ,10,1,false

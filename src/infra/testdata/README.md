@@ -50,7 +50,8 @@ Staging (TEST-PLAN §8): `--schools 10000 --teachers 20 --students 300 --classes
 ## Checks
 
 - `pnpm test`: deterministic output, Khmer names, fake IDs, code formats for 10,000 schools, guard and
-  escaping.
+  escaping. It also checks that the synthetic known-answer sheets match `known-answers.mjs` exactly (S7-T13).
+  These sheets are not official: see `src/backend/src/test/resources/known-answer-sheets/README.md`.
 - CI (`.github/workflows/ci.yml`, job `e2e`): generates 10 schools with 30 students each, loads them twice
   into PostgreSQL 18 (must be harmless), counts schools, students, enrollments, guardians and the current year,
   logs in as `syn.s00001.director`, then runs the Playwright E2E on that data.

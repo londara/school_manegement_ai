@@ -83,7 +83,7 @@ What remains needs the PM:
 | S7-T01 | Full-scale Telegram run: `sms_load`, 100 schools, results ready, announcements, webhook burst, and a morning of absence alerts | RA-7-01 (synthetic password on `sms_load`) |
 | S7-T12 (rest) | Refresh timing on `sms_load` (100 × 300 students), and reads at 10,000 schools (`--summary`) | RA-7-01 |
 | S7-T08 (rest) | The export is done in a plain layout; only the district office form layout is left | EXT-010 |
-| S7-T13 | Known answers from an official sheet, and the report book layout | Official filled score sheet, EXT-001, EXT-002, official report book |
+| S7-T13 | The synthetic known answers and the layout checklist are done (2026-12-10, [log](SPRINT-7-LOG.md) close-out). Left: compare against the **official** sheet (`official-sheets/`) and the official report book, and replace the provisional mention bands. Open layout question: averages drop trailing zeros (5.00 prints as ៥) | Official filled score sheet, EXT-001, EXT-002, official report book |
 | m-6 | Counting a student while a transfer waits | PM decision (RA-7-04) |
 
 The Quality phase already includes a national-scale load test (DEV-PLAN §4.2), so T01 and T12 fit there. T08's form layout and T13 must be done before G3.
