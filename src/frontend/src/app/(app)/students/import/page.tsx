@@ -41,7 +41,7 @@ export default function StudentImportPage() {
       {schoolId && (
         <section className="mt-6 grid gap-2">
           <h2 className="text-lg font-semibold">{t("records.import.priorTitle")}</h2>
-          <ImportPanel key={`prior-${schoolId}`} templatePath="/api/v1/prior-education/import-template"
+          <ImportPanel key={`prior-${schoolId}`} inputId="prior-import-file" templatePath="/api/v1/prior-education/import-template"
             startPath={`/api/v1/schools/${schoolId}/prior-education/import`} resultKeys={["added", "replaced"]}
             listKey={["history"]} hint={t("records.import.priorHint")} />
         </section>

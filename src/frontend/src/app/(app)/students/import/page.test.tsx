@@ -1,4 +1,4 @@
-// req: FR-STU-003, API-STU-12 (student Excel import job), API-STU-13 (template), BR-001 (duplicates)
+// req: FR-STU-003, API-STU-12 (student Excel import job), API-STU-13 (template), BR-001 (duplicates), API-TRF-08 (prior years)
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -15,8 +15,11 @@ vi.mock("next/navigation", () => ({
 }));
 // The upload and job flow has its own tests; here only what the page passes to it matters.
 vi.mock("@/components/people/import-panel", () => ({
-  ImportPanel: (p: { startPath: string; templatePath: string; extraBody: object; resultKeys: string[]; children: ReactNode }) => (
+  ImportPanel: (p: {
+    startPath: string; templatePath: string; extraBody: object; resultKeys: string[]; children: ReactNode; inputId?: string;
+  }) => (
     <div>
+      <input type="file" id={p.inputId ?? "import-file"} />
       <p>start {p.startPath}</p>
       <p>template {p.templatePath}</p>
       <p>body {JSON.stringify(p.extraBody)}</p>
@@ -45,6 +48,15 @@ describe("Student import page", () => {
     await userEvent.setup().click(box);
     expect(screen.getByText(`body {"confirmDuplicates":true}`)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/students");
+  });
+
+  it("also imports prior years, with its own file input (E2E finds the student one by its ID)", async () => {
+    routeFetch([["GET", "/api/v1/me", () => json(200, meWith(["STUDENT_EDIT"]))]]);
+    renderWithProviders(<StudentImportPage />);
+    expect(await screen.findByText("start /api/v1/schools/1/prior-education/import")).toBeInTheDocument();
+    expect(screen.getByText("results added,replaced")).toBeInTheDocument();
+    const ids = [...document.querySelectorAll("input[type=file]")].map((i) => i.id);
+    expect(ids).toEqual(["import-file", "prior-import-file"]);
   });
 
   it("asks nationwide users for a school first", async () => {

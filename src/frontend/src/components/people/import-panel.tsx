@@ -24,7 +24,7 @@ export type ResultKey = "students" | "guardians" | "enrollments" | "staff" | "sc
  * 엑셀 가져오기 패널. One Excel import: download the template, upload the file, start the job, follow its
  * progress, then show the counts — or the failure with the error report when rows were rejected.
  */
-export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, listKey, hint, onSucceeded, children }: {
+export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, listKey, hint, onSucceeded, children, inputId = "import-file" }: {
   /** API path of the template download (e.g. /api/v1/students/import-template). */
   templatePath: string;
   /** API path that starts the job with {@code {fileId}} (e.g. /api/v1/schools/1/students/import). */
@@ -41,6 +41,8 @@ export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, li
   onSucceeded?: () => void;
   /** Extra options shown above the start button. */
   children?: ReactNode;
+  /** ID of the file input (unique when a page has two panels). */
+  inputId?: string;
 }) {
   const t = useTranslations();
   const locale = useAppLocale();
@@ -104,8 +106,8 @@ export function ImportPanel({ templatePath, startPath, extraBody, resultKeys, li
         {!jobId && (
           <FieldGroup>
             <Field data-invalid={!!fileProblem}>
-              <FieldLabel htmlFor="import-file">{t("people.import.file")}</FieldLabel>
-              <Input ref={input} id="import-file" type="file" disabled={start.isPending} aria-invalid={!!fileProblem}
+              <FieldLabel htmlFor={inputId}>{t("people.import.file")}</FieldLabel>
+              <Input ref={input} id={inputId} type="file" disabled={start.isPending} aria-invalid={!!fileProblem}
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 onChange={(e) => choose(e.target.files?.[0])} />
               <FieldError>{fileProblem}</FieldError>
