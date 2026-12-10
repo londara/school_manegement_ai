@@ -204,6 +204,14 @@ class ReportIntegrationTest {
                 + "academic_year_id = ?").params(schoolA, yearId).query(Long.class).single()).isEqualTo(2);
         assertThat(jdbc.sql("select status from report_refresh_runs order by id desc limit 1").query(String.class)
                 .single()).isEqualTo("SUCCEEDED");
+
+        // code review M-2: a school closed since the last run loses its rows, so nothing counts its old students
+        jdbc.sql("update schools set is_active = false where id = ?").param(schoolA).update();
+        refresh();
+        assertThat(jdbc.sql("select count(*) from report_school_grade_summary where school_id = ? and "
+                + "academic_year_id = ?").params(schoolA, yearId).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from report_school_grade_summary where school_id = ? and "
+                + "academic_year_id = ?").params(schoolB, yearId).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

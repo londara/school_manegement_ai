@@ -48,7 +48,7 @@ export default function StudentPage() {
         )}
         actions={
           <div className="flex flex-wrap gap-2">
-            {s && canEdit && s.classId && <TransferOutButton student={s} />}
+            {s && can(me, "TRANSFER_MANAGE") && s.classId && <TransferOutButton student={s} />}
             <Button variant="outline" asChild><Link href={href("/students")}><ArrowLeft />{t("common.back")}</Link></Button>
           </div>
         }

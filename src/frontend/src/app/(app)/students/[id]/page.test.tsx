@@ -69,9 +69,9 @@ describe("Student page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Students" })).toBeInTheDocument();
   });
 
-  it("offers transfer out only to editors for a student in a class, and opens the History tab", async () => {
+  it("offers transfer out with TRANSFER_MANAGE for a student in a class, and opens the History tab", async () => {
     routeFetch([
-      ["GET", "/api/v1/me", () => json(200, meWith(["STUDENT_EDIT"]))],
+      ["GET", "/api/v1/me", () => json(200, meWith(["STUDENT_EDIT", "TRANSFER_MANAGE"]))],
       ["GET", "/api/v1/students/55", () => json(200, { ...STUDENT, classId: "70", className: "7A" })],
       ["GET", "/api/v1/students/55/history", () =>
         json(200, { studentId: "55", years: [], transfers: [], nationalExams: [], certificates: [] })],
@@ -85,8 +85,8 @@ describe("Student page", () => {
     expect(await screen.findByText("No school years recorded yet.")).toBeInTheDocument();
   });
 
-  it("does not offer transfer out without a class or without STUDENT_EDIT", async () => {
-    routes(["STUDENT_VIEW"], () => json(200, { ...STUDENT, classId: "70", className: "7A" }));
+  it("does not offer transfer out without a class or without TRANSFER_MANAGE", async () => {
+    routes(["STUDENT_EDIT"], () => json(200, { ...STUDENT, classId: "70", className: "7A" }));
     renderWithProviders(<StudentPage />);
     expect(await screen.findByText("Class: 7A")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Transfer out" })).not.toBeInTheDocument();

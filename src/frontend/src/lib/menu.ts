@@ -57,7 +57,7 @@ const GROUPS: { key: string; rules: Rule[] }[] = [
       // S5-T09: report books are opened from the ranking list (Scores); promotion at year end
       { item: { key: "promotion", href: "/classes/promotion", icon: "graduation" }, any: ["CLASS_MANAGE"] },
       // S7-T10: transfers between schools; national exam results of the school
-      { item: { key: "transfers", href: "/transfers", icon: "school" }, any: ["STUDENT_EDIT"] },
+      { item: { key: "transfers", href: "/transfers", icon: "school" }, any: ["TRANSFER_MANAGE"] },
       { item: { key: "nationalExams", href: "/national-exams", icon: "clipboard" }, any: ["STUDENT_EDIT"],
         all: ["RESULT_VIEW"] },
     ],

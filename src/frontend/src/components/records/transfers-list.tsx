@@ -126,7 +126,7 @@ function IncomingDialog({ row, schoolId, canEdit, onClose }: {
           {row.transferLetterNo && (<><dt className="text-muted-foreground">{t("records.transfer.letterNo")}</dt>
             <dd>{num(row.transferLetterNo)}</dd></>)}
         </dl>
-        {mode === "view" && (
+        {mode === "view" && row.status === "REQUESTED" && (
           <div className="space-y-2">
             <h3 className="text-sm font-medium">{t("records.transfers.yearlyHistory")}</h3>
             {detail.isPending && <Skeleton className="h-12 w-full" />}

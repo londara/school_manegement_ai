@@ -203,6 +203,12 @@ class RetentionIntegrationTest {
         link(oneStillHere, student(classId, "DROPPED_OUT", today.minusDays(400)));
         link(oneStillHere, student(classId, "ACTIVE", null));
         long noStudents = guardian(false);
+        // S7-SEC-04: a younger child registered but not in a class yet keeps the family's contact
+        long youngerNotInClass = guardian(false);
+        link(youngerNotInClass, student(classId, "DROPPED_OUT", today.minusDays(400)));
+        long younger = student(classId, "ACTIVE", null);
+        jdbc.sql("delete from enrollments where student_id = ?").param(younger).update();
+        link(youngerNotInClass, younger);
         long loginOfFirst = jdbc.sql("select user_id from guardians where id = ?").param(leftLongAgo)
                 .query(Long.class).single();
 
@@ -218,6 +224,7 @@ class RetentionIntegrationTest {
         assertThat(phone(leftRecently)).isEqualTo("012999888");
         assertThat(phone(oneStillHere)).isEqualTo("012999888");
         assertThat(phone(noStudents)).isEqualTo("012999888");
+        assertThat(phone(youngerNotInClass)).isEqualTo("012999888");
     }
 
     private long guardian(boolean withLogin) {

@@ -56,6 +56,12 @@ describe("menuFor", () => {
     expect(director.find((g) => g.key === "offices")?.items.map((i) => i.key)).toEqual(["reports", "audit"]);
   });
 
+  it("Transfers follow the API's permission, TRANSFER_MANAGE, not STUDENT_EDIT (S7-T14 review m-5)", () => {
+    const keys = (perms: string[]) => menuFor(user(perms)).flatMap((g) => g.items.map((i) => i.key));
+    expect(keys(["STUDENT_EDIT"])).not.toContain("transfers");
+    expect(keys(["TRANSFER_MANAGE"])).toContain("transfers");
+  });
+
   it("can() is false without a user", () => {
     expect(can(undefined, "USER_MANAGE")).toBe(false);
     expect(can(user(["USER_MANAGE"]), "USER_MANAGE")).toBe(true);

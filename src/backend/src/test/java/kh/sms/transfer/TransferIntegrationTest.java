@@ -198,6 +198,12 @@ class TransferIntegrationTest {
         // the family follows: the parent sees school B
         mvc.perform(get("/api/v1/me/children").cookie(parent)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].placement.schoolId").value(String.valueOf(schoolB)));
+        // S7-SEC-01: once decided, neither school reads the student's yearly history through the transfer
+        for (var school : List.of(directorA, directorB)) {
+            mvc.perform(get("/api/v1/transfers/" + id).cookie(school)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.transfer.status").value("ACCEPTED"))
+                    .andExpect(jsonPath("$.history", hasSize(0)));
+        }
         // the new school now sees the student; audited as one accept
         mvc.perform(get("/api/v1/students/" + student).cookie(directorB)).andExpect(status().isOk());
         assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'student_transfers' and record_id = ? "
@@ -241,6 +247,13 @@ class TransferIntegrationTest {
         assertThat(jdbc.sql("select status || ':' || coalesce(cast(left_on as varchar), '-') from enrollments "
                 + "where student_id = ?").param(student).query(String.class).single()).isEqualTo("COMPLETED:-");
         send(post("/api/v1/transfers/" + id + "/cancel"), directorA, "{\"version\":0}").andExpect(status().isOk());
+        assertThat(enrollmentStatus(class6A)).isEqualTo("ACTIVE");
+
+        // code review M-3: between two years the finished year stays complete (still counted at A for that year)
+        String between = requested("BETWEEN_YEARS", schoolB);
+        assertThat(jdbc.sql("select status || ':' || coalesce(cast(left_on as varchar), '-') from enrollments "
+                + "where student_id = ?").param(student).query(String.class).single()).isEqualTo("COMPLETED:-");
+        send(post("/api/v1/transfers/" + between + "/cancel"), directorA, "{\"version\":0}").andExpect(status().isOk());
         assertThat(enrollmentStatus(class6A)).isEqualTo("ACTIVE");
 
         // leaving the system: no receiving school, final at once

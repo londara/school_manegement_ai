@@ -274,7 +274,9 @@ public class TransferService {
             }
             boolean ended = e != null && "ACTIVE".equals(e.status());
             if (ended) {
-                boolean levelChange = "LEVEL_CHANGE".equals(type);
+                // after grade 6 / 9, or between two years (code review M-3): the finished year stays complete, so the
+                // student is still counted in it at this school (BR-061)
+                boolean levelChange = "LEVEL_CHANGE".equals(type) || "BETWEEN_YEARS".equals(type);
                 LocalDate leftOn = levelChange ? null : t.leftOn() != null ? t.leftOn() : SchoolTime.today(clock);
                 if (leftOn != null && leftOn.isBefore(e.enrolledOn())) {
                     throw new ApiException(ErrorCode.INVALID_DATE_RANGE);
@@ -392,6 +394,9 @@ public class TransferService {
             if (w.toSchoolId() == null || w.toSchoolId() != checked.toSchool()) {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
+            // the student row is locked like a request does, so a re-enrollment at A cannot slip in between the
+            // check below and the insert (code review m-1: that ended as a 500 from the unique index)
+            jdbc.sql("select id from students where id = ? for update").param(w.studentId()).query(Long.class).single();
             // BR-002: never two ACTIVE enrollments (the sending school may have enrolled the student again)
             jdbc.sql("""
                             select s.name_kh, c.name, sc.name_kh from enrollments e
@@ -538,6 +543,10 @@ public class TransferService {
         });
         return systemReads.read(() -> {
             TransferRow t = jdbc.sql(ROW_SQL + "where t.id = ?").param(id).query((rs, n) -> row(rs)).single();
+            // S7-SEC-01: the history helps decide; once decided, neither school may follow the student's later years
+            if (!"REQUESTED".equals(t.status())) {
+                return new TransferDetail(t, List.of());
+            }
             List<HistoryYear> history = jdbc.sql("""
                             select h.academic_year_name, h.grade_id, coalesce(sc.name_kh, h.school_name_text), h.result,
                                    h.status, h.is_repeater
@@ -571,7 +580,7 @@ public class TransferService {
         return systemReads.read(() -> jdbc.sql("""
                         select s.id, s.name_kh, s.name_en, s.emis_code, d.name_kh, p.name_kh
                         from schools s join districts d on d.id = s.district_id join provinces p on p.id = d.province_id
-                        where s.is_active and (s.name_kh like ? or lower(s.name_en) like ? or s.emis_code = ?)
+                        where s.is_active and (s.name_kh like ? or s.name_en ilike ? or s.emis_code = ?)
                         order by s.name_kh, s.id fetch first 20 rows only""")
                 .params("%" + text + "%", like, text.toUpperCase(Locale.ROOT))
                 .query((rs, n) -> new SchoolOption(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),

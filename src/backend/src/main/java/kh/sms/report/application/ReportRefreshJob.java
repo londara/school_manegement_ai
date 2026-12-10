@@ -2,6 +2,7 @@ package kh.sms.report.application;
 
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +113,12 @@ public class ReportRefreshJob implements JobHandler {
         if (yearId == null) {
             return JobResult.of(Map.of("schools", 0));
         }
+        // a school closed since the last run keeps no rows: its students are counted where they went (code review
+        // M-2, BR-061), and its old refresh time does not hold back every "data as of" above it
+        perSchool.executeWithoutResult(s -> jdbc.sql("""
+                        delete from report_school_grade_summary
+                        where academic_year_id = ? and school_id in (select id from schools where not is_active)""")
+                .param(yearId).update());
         List<School> schools = perSchool.execute(s -> jdbc.sql("""
                         select s.id, s.district_id, d.province_id
                         from schools s join districts d on d.id = s.district_id
@@ -127,6 +134,7 @@ public class ReportRefreshJob implements JobHandler {
             return keys.getKeyAs(Number.class).longValue();
         });
         int done = 0;
+        Instant lastBeat = clock.instant();
         int failed = 0;
         for (School school : schools) {
             try {
@@ -138,7 +146,10 @@ public class ReportRefreshJob implements JobHandler {
                 LOG.warn("Report refresh failed for school {}: {}", school.id(), e.getClass().getSimpleName());
             }
             int handled = done + failed;
-            if (handled % 100 == 0 || handled == schools.size()) {
+            // every 100 schools, and at least every 30 s so big schools never look like a dead worker (review M-1)
+            boolean quiet = clock.instant().isAfter(lastBeat.plusSeconds(30));
+            if (handled % 100 == 0 || handled == schools.size() || quiet) {
+                lastBeat = clock.instant();
                 int d = done;
                 int f = failed;
                 perSchool.executeWithoutResult(s -> jdbc.sql(

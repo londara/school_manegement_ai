@@ -250,6 +250,20 @@ class NationalExamIntegrationTest {
         // "passed" from the sheet overrides the grade (as published)
         assertThat((Integer) JsonPath.read(list, "$.passed")).isEqualTo(2);
         assertThat((String) JsonPath.read(list, "$.results[0].candidateNumber")).isEqualTo("1");
+
+        // S7-SEC-02: a result another school recorded (the student sat the exam there) is never replaced or moved
+        jdbc.sql("""
+                update national_exam_results set school_id = ?, overall_grade = 'C'
+                where student_id = (select id from students where student_code = ?)""")
+                .params(schoolB, sokhaCode).update();
+        String refused = runImport(importUrl, upload(fill(template, good)));
+        mvc.perform(get("/api/v1/jobs/" + refused).cookie(directorA))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.error.code").value("IMPORT_ROW_ERRORS"));
+        assertThat(jdbc.sql("""
+                        select school_id || ':' || overall_grade from national_exam_results
+                        where student_id = (select id from students where student_code = ?)""")
+                .param(sokhaCode).query(String.class).single()).isEqualTo(schoolB + ":C");
     }
 
     private static byte[] fill(byte[] template, List<String[]> rows) throws Exception {

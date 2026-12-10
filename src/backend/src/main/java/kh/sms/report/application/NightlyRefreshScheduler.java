@@ -132,7 +132,14 @@ public class NightlyRefreshScheduler implements SmartLifecycle {
         })));
     }
 
-    /** The last moment the refresh became due: today's refresh time, or yesterday's before it. */
+    /**
+     * 마지막 갱신 예정 시각.
+     * The last moment the refresh became due: today's refresh time, or yesterday's before it.
+     *
+     * @param now now
+     * @return the due moment
+     */
+    // req: FR-RPT-005 (nightly at 01:00 Cambodia time)
     public Instant lastDue(Instant now) {
         LocalDate today = SchoolTime.today(Clock.fixed(now, SchoolTime.ZONE));
         ZonedDateTime at = today.atTime(properties.refreshAt()).atZone(SchoolTime.ZONE);

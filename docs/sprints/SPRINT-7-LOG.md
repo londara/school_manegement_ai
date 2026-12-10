@@ -46,3 +46,30 @@
 | Task | Status | Evidence |
 |------|--------|----------|
 | S7-T12 Load: nightly refresh, report day, transfers | 🟡 Script and CI smoke done (CI 48491351082 green); full-size runs wait for the synthetic password (with S7-T01) | <ul><li>New `src/infra/load/reports-day.js`: (1) **nightly refresh** timed in setup by the super admin and projected to **10,000 schools**, threshold `refresh_10k_hours < 5` (01:00 → 06:00); (2) **officers on report day**: province / district officers, directors and the ministry open their dashboard and a page of the enrollment or dropout report at a fixed rate, NFR-PERF-02 limits; (3) **transfer race**: B's director and B's admin accept the same transfers at the same moment — exactly one wins each time (`transfer_accepted == PAIRS × TRANSFERS`), and teardown checks every student is in B's class once</li><li>A run that did no work fails: no failed login, every dashboard has rows and "data as of" (`empty_area == 0`), every judged request has samples (RA-6-04)</li><li>Generator `--summary`: summary rows for 10,000 synthetic schools without students, so the reads are measured at national size (README "The two full-size runs"); unit tests (3) and loaded twice in CI (`summary=51`)</li><li>CI: smoke last in the `e2e` job (refresh of the CI data, 5 rounds/s for 30 s, 2 pairs × 3 transfers); the admin's password is the one the E2E set at first login. **Smoke result** (CI 48491351082, 10 schools × 30 students): refresh 11 schools in 0.94 s = 85 ms per school (0.24 h projected for 10,000 schools at this size — not the real figure, see below); dashboards and report pages p95 4–15 ms; accept p95 31 ms; race: 6 accepted, 6 lost (409 or already accepted), 0 wrong</li><li>Full-size runs (refresh on `sms_load` 100 schools × 300 students; reads on 10,000 schools) need the synthetic users' password, as S7-T01 does</li></ul> |
+| S7-T14 Sprint 7 QA and full regression | 🟡 In progress | <ul><li>**E2E 15** (`e2e/transfer.spec.ts`, desktop): school 1 → school 10 — the student found by EMIS code and student code, accepted into a class, history shows both schools, the student is on B's attendance and score sheets, two refreshes show one fewer at A and one more at B (BR-061), the parent sees school B</li><li>**E2E 16** (`e2e/reports.spec.ts`, desktop and Android): the director's home dashboard (today, "data as of" in Khmer digits) and the menu to reports; a district officer opens a school of the district, its enrollment report by grade (export note: S7-T08 waits for EXT-010) and goes back up</li><li>All earlier E2E pass on desktop and Android (CI 48494089027: 25 tests)</li><li>Coverage: frontend 93.9 % lines / 86.2 % branches (target 80 / 70); backend gates met (`mvnw verify`)</li><li>Code review: APPROVE WITH FIXES; security review: CONDITIONAL APPROVE, nothing ≥ CVSS 7.0 — fixes below</li></ul> |
+
+### Review fixes (S7-T14)
+
+| Finding | Fix | Test |
+|---|---|---|
+| S7-SEC-01 / review m-3: both schools kept reading the student's yearly history through a decided transfer (CVSS 4.3) | The transfer detail has the history only while it waits; the screen hides it afterwards | `TransferIntegrationTest` (both schools after accept: no history) |
+| S7-SEC-02: the national exam import replaced and moved another school's result (CVSS 4.3) | A row whose student already has that result from another school is an import error (`NATIONAL_EXAM_EXISTS`); `replace` only touches the importing school's own row and never changes `school_id` | `NationalExamIntegrationTest` (import over another school's result refused, row unchanged) |
+| S7-SEC-03: the purge function could wipe recent login history (CVSS 3.3) | V82: never removes anything younger than 365 days, logs each run | migrations in CI (PostgreSQL) |
+| S7-SEC-04: retention cleared a guardian's contact while a younger child was registered but not in a class yet | A linked student without an enrollment, or with a waiting transfer, keeps the contact | `RetentionIntegrationTest` |
+| S7-SEC-05: temporary passwords from before V79 never expired | V82 gives them 72 hours from the upgrade (nationwide accounts left alone, as the first super admin) | migrations in CI |
+| Review M-1: long retention / refresh runs looked dead after 5 min and ran twice | Heartbeat at least every 30 s (retention: every batch; refresh: every 100 schools or 30 s) | — (timing; reviewed) |
+| Review M-2: a closed school's summary rows stayed in every dashboard | Each refresh first deletes the year's rows of inactive schools | `ReportIntegrationTest` |
+| Review M-3: a BETWEEN_YEARS request ended the finished year as TRANSFERRED_OUT (undercount) | Ends it as COMPLETED, like a level change | `TransferIntegrationTest` |
+| Review m-1: accept racing a re-enrollment at A ended as 500 | The student row is locked before the check | existing race test |
+| Review m-4: the English-name trigram index was never used | `name_en ilike ?` | — |
+| Review m-5: screens checked STUDENT_EDIT, the API TRANSFER_MANAGE | Menu, transfer list and the transfer-out button follow TRANSFER_MANAGE | `menu.test.ts`, student page tests |
+| Review m-7: two methods without `// req:` | Added (and Korean Javadoc on `lastDue`) | — |
+
+### Deferred review minors (Sprint 8, or PM decision)
+
+| # | Finding | Proposal |
+|---|---|---|
+| m-2 | Accept does not check the first day against the day the student left A, nor the class's year | Sprint 8: refuse a first day before the leaving day and a class outside the current / next year |
+| m-6 | While a transfer waits, the student is counted at neither school | **PM decision:** count them at A until B accepts? (BR-061 says "the receiving school counts them", silent about the wait) |
+| m-8 | Tests for accept after A re-enrolled the student, reject/cancel after re-enrollment, refresh with a waiting transfer | Sprint 8 |
+| SEC-01 rest | Rejected / cancelled rows still show the date of birth to the receiving school in its list | Sprint 8 with m-2 |

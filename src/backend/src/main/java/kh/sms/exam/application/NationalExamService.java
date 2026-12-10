@@ -352,6 +352,26 @@ public class NationalExamService {
     }
 
     /**
+     * 다른 학교가 기록한 결과 여부.
+     * Whether another school already recorded the student's result of that year and exam (an import must not
+     * replace it or move it: S7-SEC-02).
+     *
+     * @param studentId      student
+     * @param academicYearId year
+     * @param examType       exam
+     * @param schoolId       the importing school
+     * @return whether such a result exists
+     */
+    // req: FR-EXAM-002, S7-SEC-02
+    boolean recordedByAnotherSchool(long studentId, long academicYearId, String examType, long schoolId) {
+        return jdbc.sql("""
+                        select count(*) from national_exam_results
+                        where student_id = ? and academic_year_id = ? and exam_type = ? and school_id <> ?""")
+                .param(studentId).param(academicYearId).param(examType).param(schoolId)
+                .query(Long.class).single() > 0;
+    }
+
+    /**
      * 입력 검사.
      * Checks a result; adds field problems and throws when there are any.
      */
@@ -440,11 +460,12 @@ public class NationalExamService {
      * @return whether a row was replaced
      */
     boolean replace(long schoolId, Checked c, long userId, String reason) {
+        // only this school's own result is replaced; another school's was refused when the rows were checked
         Long existing = jdbc.sql("""
                         select id from national_exam_results
-                        where student_id = ? and academic_year_id = ? and exam_type = ?""")
-                .param(c.studentId()).param(c.academicYearId()).param(c.examType()).query(Long.class).optional()
-                .orElse(null);
+                        where student_id = ? and academic_year_id = ? and exam_type = ? and school_id = ?""")
+                .param(c.studentId()).param(c.academicYearId()).param(c.examType()).param(schoolId)
+                .query(Long.class).optional().orElse(null);
         if (existing == null) {
             GeneratedKeyHolder keys = new GeneratedKeyHolder();
             jdbc.sql("""
@@ -462,10 +483,10 @@ public class NationalExamService {
         }
         jdbc.sql("""
                         update national_exam_results
-                        set school_id = ?, candidate_number = ?, track_id = ?, total_score = ?, overall_grade = ?,
+                        set candidate_number = ?, track_id = ?, total_score = ?, overall_grade = ?,
                             passed = ?, subject_grades = %s, updated_by = ?, updated_at = ?, version = version + 1
                         where id = ?""".formatted(database.jsonParam()))
-                .param(schoolId).param(c.candidateNumber()).param(c.trackId()).param(c.totalScore())
+                .param(c.candidateNumber()).param(c.trackId()).param(c.totalScore())
                 .param(c.overallGrade()).param(c.passed()).param(c.subjectGrades()).param(userId)
                 .param(Timestamp.from(clock.instant())).param(existing)
                 .update();

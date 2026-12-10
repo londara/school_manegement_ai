@@ -200,7 +200,9 @@ public class NationalExamImportService implements JobHandler {
                 studentId = exams.studentAt(schoolId, code);
                 if (studentId == null) {
                     check.error(row, ErrorCode.STUDENT_CODE_NOT_FOUND, Map.of("value", code.strip()));
-                } else if (!seen.add(studentId)) {
+                } else if (!seen.add(studentId) || exams.recordedByAnotherSchool(studentId,
+                        payload.academicYearId(), payload.examType(), schoolId)) {
+                    // twice in the file, or recorded by another school (S7-SEC-02): that school corrects it
                     check.error(row, ErrorCode.NATIONAL_EXAM_EXISTS, Map.of());
                 }
             }

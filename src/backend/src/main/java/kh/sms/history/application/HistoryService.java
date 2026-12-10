@@ -471,6 +471,7 @@ public class HistoryService {
      * @param today today in Cambodia
      * @return whether it is valid
      */
+    // req: FR-STU-006, BR-008 (prior years typed by hand)
     public static boolean validYear(String name, LocalDate today) {
         Matcher m = YEAR.matcher(name);
         if (!m.matches()) {

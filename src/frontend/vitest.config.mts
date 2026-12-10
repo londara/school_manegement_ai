@@ -17,7 +17,7 @@ export default defineConfig({
       // shadcn/ui building blocks (generated), layouts, types and test data.
       include: ["src/lib/**", "src/hooks/**", "src/components/**", "src/app/**"],
       exclude: ["src/components/ui/**", "src/app/**/layout.tsx", "src/lib/types.ts",
-        "**/*.test.*", "**/fixtures.ts", "**/test-fixtures.ts", "src/test/**"],
+        "**/*.test.*", "**/fixtures.ts", "**/test-fixtures.ts", "**/test-data.ts", "src/test/**"],
       reporter: ["text-summary", "html"],
       // TEST-PLAN §3–4: raised in Sprint 2 to the plan target (80 % lines / 70 % branches). CI fails below.
       thresholds: { lines: 80, statements: 80, branches: 70, functions: 70 },

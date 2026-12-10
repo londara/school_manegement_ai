@@ -31,7 +31,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <ul>
  *   <li>Notifications: 1 year (PM 2026-12-10).</li>
- *   <li>Login history: 1 year (append-only: on PostgreSQL through {@code app_purge_login_history}, V81).</li>
+ *   <li>Login history: 1 year (append-only: on PostgreSQL through {@code app_purge_login_history}, V81; the
+ *       function never removes anything younger than a year, V82).</li>
  *   <li>Sessions and one-time codes: 30 days after they expired (or a session was ended).</li>
  *   <li>Import uploads, import reports, exports, report book PDFs: 30 days (or their own earlier expiry); the
  *       stored content goes with the row; a scanned certificate is never removed here.</li>
@@ -91,8 +92,40 @@ public class RetentionJob implements JobHandler {
         return TYPE;
     }
 
+    /** The job this thread is running and when it last showed it is alive (code review M-1). */
+    private final ThreadLocal<JobContext> running = new ThreadLocal<>();
+    private final ThreadLocal<Instant> lastBeat = new ThreadLocal<>();
+
+    /**
+     * 생존 신호.
+     * Refreshes the job's heartbeat at most every 30 seconds while a long rule runs, so the worker does not take
+     * a slow night for a dead one and start the job a second time ({@code stuckAfter}).
+     *
+     * @param rule the rule running now
+     */
+    // req: NFR-OPS-RET, ADR-007 (stuck jobs), code review M-1
+    void beat(String rule) {
+        JobContext context = running.get();
+        Instant now = clock.instant();
+        if (context != null && (lastBeat.get() == null || lastBeat.get().plusSeconds(30).isBefore(now))) {
+            lastBeat.set(now);
+            context.progress(0, rule);
+        }
+    }
+
     @Override
     public JobResult run(JobContext context) {
+        running.set(context);
+        lastBeat.remove();
+        try {
+            return runRules(context);
+        } finally {
+            running.remove();
+            lastBeat.remove();
+        }
+    }
+
+    private JobResult runRules(JobContext context) {
         Instant now = clock.instant();
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put("notifications", record("notifications", deleteInBatches("notifications", "created_at < ?",
@@ -123,6 +156,7 @@ public class RetentionJob implements JobHandler {
         int batch = properties.batchSize();
         int total = 0;
         while (true) {
+            beat(table);
             Integer n = tx.execute(s -> {
                 var spec = jdbc.sql("delete from " + table + " where id in (select id from " + table + " where "
                         + where + " limit " + batch + ")");
@@ -156,6 +190,7 @@ public class RetentionJob implements JobHandler {
         Timestamp nowTs = Timestamp.from(now);
         int total = 0;
         while (true) {
+            beat("files");
             List<StoredFile> batch = tx.execute(s -> {
                 List<StoredFile> rows = jdbc.sql("""
                                 select f.id, f.storage_key from files f
@@ -201,6 +236,7 @@ public class RetentionJob implements JobHandler {
         long after = 0;
         int total = 0;
         while (true) {
+            beat("guardians");
             long from = after;
             List<Long> page = tx.execute(s -> jdbc.sql("""
                             select g.id from guardians g
@@ -228,9 +264,19 @@ public class RetentionJob implements JobHandler {
                                                join academic_years ay on ay.id = c.academic_year_id
                                                where sg.guardian_id = ?
                                                  and (e.status = 'ACTIVE' or coalesce(e.left_on, ay.end_date) >= ?))
+                                           -- S7-SEC-04: a linked student not in a class yet, or waiting for a
+                                           -- transfer, is still a current student
+                                           and not exists (
+                                               select 1 from student_guardians sg
+                                               where sg.guardian_id = ?
+                                                 and (not exists (select 1 from enrollments e
+                                                                  where e.student_id = sg.student_id)
+                                                      or exists (select 1 from student_transfers t
+                                                                 where t.student_id = sg.student_id
+                                                                   and t.status = 'REQUESTED')))
                                            then 1 else 0 end
                                     from guardians where id = ?""")
-                            .param(id).param(id).param(cutoff).param(id).query(Integer.class).single() == 1;
+                            .param(id).param(id).param(cutoff).param(id).param(id).query(Integer.class).single() == 1;
                     if (!left) {
                         continue;
                     }

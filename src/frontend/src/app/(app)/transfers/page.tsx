@@ -16,7 +16,7 @@ export default function TransfersPage() {
     <>
       <PageHeader title={t("records.transfers.title")} description={t("records.transfers.description")} />
       <SchoolChoice />
-      {schoolId && <TransfersList key={schoolId} schoolId={schoolId} canEdit={can(me, "STUDENT_EDIT")} />}
+      {schoolId && <TransfersList key={schoolId} schoolId={schoolId} canEdit={can(me, "TRANSFER_MANAGE")} />}
     </>
   );
 }
