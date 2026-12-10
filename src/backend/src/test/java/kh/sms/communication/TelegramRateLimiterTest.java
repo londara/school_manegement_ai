@@ -25,19 +25,39 @@ class TelegramRateLimiterTest {
                 new TelegramProperties.Mock(false, 0, 100));
     }
 
+    private static TelegramRateLimiter limiter(int perSecond, String at) {
+        return new TelegramRateLimiter(new InMemoryFastStore(), properties(perSecond, Duration.ofSeconds(1)),
+                Clock.fixed(Instant.parse(at), ZoneOffset.UTC));
+    }
+
+    @Test
+    void theBudgetIsSpreadOver200msSlots() {
+        InMemoryFastStore store = new InMemoryFastStore();
+        TelegramProperties p = properties(10, Duration.ofSeconds(1));   // 2 per 200 ms slot
+        TelegramRateLimiter at250 = new TelegramRateLimiter(store, p,
+                Clock.fixed(Instant.parse("2031-01-01T00:00:00.250Z"), ZoneOffset.UTC));
+        assertThat(at250.acquire(1)).isZero();
+        assertThat(at250.acquire(1)).isZero();
+        // the 3rd in the slot .200–.400 waits for the next slot (150 ms from .250), not for the next second
+        assertThat(at250.acquire(1)).isEqualTo(Duration.ofMillis(150));
+        assertThat(at250.acquire(2)).as("another bot has its own budget").isZero();
+        TelegramRateLimiter at400 = new TelegramRateLimiter(store, p,
+                Clock.fixed(Instant.parse("2031-01-01T00:00:00.400Z"), ZoneOffset.UTC));
+        assertThat(at400.acquire(1)).isZero();
+    }
+
     @Test
     void neverMoreThanTheBudgetInOneSecondPerBot() {
-        Clock clock = Clock.fixed(Instant.parse("2031-01-01T00:00:00.250Z"), ZoneOffset.UTC);
-        TelegramRateLimiter limiter = new TelegramRateLimiter(new InMemoryFastStore(), properties(3, Duration.ofSeconds(1)),
-                clock);
-
-        assertThat(limiter.acquire(1)).isZero();
-        assertThat(limiter.acquire(1)).isZero();
-        assertThat(limiter.acquire(1)).isZero();
-        // the 4th in the same second waits for the next second (750 ms from .250)
-        assertThat(limiter.acquire(1)).isEqualTo(Duration.ofMillis(750));
-        // another bot has its own budget
-        assertThat(limiter.acquire(2)).isZero();
+        // 3 a second: one per slot, and the 4th slot of the second waits for the next second
+        InMemoryFastStore store = new InMemoryFastStore();
+        TelegramProperties p = properties(3, Duration.ofSeconds(1));
+        for (String at : List.of("00.000", "00.200", "00.400")) {
+            assertThat(new TelegramRateLimiter(store, p, Clock.fixed(Instant.parse("2031-01-01T00:00:" + at + "Z"),
+                    ZoneOffset.UTC)).acquire(1)).isZero();
+        }
+        assertThat(new TelegramRateLimiter(store, p, Clock.fixed(Instant.parse("2031-01-01T00:00:00.600Z"),
+                ZoneOffset.UTC)).acquire(1)).isEqualTo(Duration.ofMillis(400));
+        assertThat(limiter(3, "2031-01-01T00:00:00.600Z").acquire(1)).as("a fresh store").isZero();
     }
 
     @Test
