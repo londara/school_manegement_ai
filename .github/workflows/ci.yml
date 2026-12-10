@@ -400,10 +400,11 @@ jobs:
 
       # After results day: its published results also queue results-ready messages, so the sender is busy. The
       # mock Bot API (local profile) records what the bot sent; the script checks rate, losses and doubles.
-      - name: Load smoke — Telegram fan-out to 120 linked parents + webhook at 10 updates/s (S6-T11, ADR-010)
+      # School 7 is left out: the promotion E2E graduates its 6A, so those parents rightly get no announcement.
+      - name: Load smoke — Telegram fan-out to 108 linked parents + webhook at 10 updates/s (S6-T11, ADR-010)
         run: |
           "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
-            -e SCHOOLS=10 -e STUDENTS=30 -e RATE=10 -e DURATION=20s -e DRAIN_S=300 \
+            -e SCHOOLS=10 -e SKIP_SCHOOLS=7 -e STUDENTS=30 -e RATE=10 -e DURATION=20s -e DRAIN_S=300 \
             src/infra/load/telegram-fanout.js
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

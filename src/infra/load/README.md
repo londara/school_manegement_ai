@@ -186,9 +186,11 @@ k6 run -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD=... -e SCHOOLS=100 -e
 | Variable | Default | Meaning |
 |---|---|---|
 | `SCHOOLS`, `FIRST_SCHOOL` | 10, 1 | Schools whose director posts (`syn.s00001.director` …) |
+| `SKIP_SCHOOLS` | — | Comma list of school numbers to leave out (CI: `7`, whose 6A the promotion E2E graduates) |
 | `STUDENTS` | 30 | The generator's `--students` (it tells which parents are linked) |
 | `RESULTS` | — | `1`: also publish the first test of each school (results-ready messages) |
 | `RATE`, `DURATION`, `VUS` | 20, `30s`, 20 | Webhook updates per second, how long, virtual users |
+| `WEBHOOK_CHATS` | 50 | Chats the burst writes from: each sends several updates, so the ~1 s gap per chat is measured |
 | `WEBHOOK_SECRET`, `BOT` | the local profile's fake secret, 1 | Secret header and bot number of the webhook |
 | `LIMIT` | 30 | Most messages one bot may send in a calendar second |
 | `DRAIN_S` | 900 | Longest wait in `teardown()` for every expected message |

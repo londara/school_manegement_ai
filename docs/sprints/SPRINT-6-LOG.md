@@ -147,6 +147,7 @@
 | Problem | Fix |
 |---|---|
 | `SchoolApiIntegrationTest.gazetteerImportIsAllOrNothing` failed once: a random test district got code 8801, the code that test imports | Random test district codes are now 1000–7999 (`TestAccounts.district`) |
+| First CI runs of the Telegram smoke (48278252608, 48281095610): "2 lost" and "shortest gap 0 ms" | Not app faults. The 2 "lost" parents are in school 7, whose 6A the promotion E2E graduates before the smoke, so they rightly get no announcement: CI now leaves school 7 out (`SKIP_SCHOOLS`). The 0 ms gap was an empty measurement (every webhook update came from a new chat, so no chat got two messages, and k6 reports an empty trend as 0): the burst now writes from 50 chats, so each gets several answers and the gap is really measured. The smoke now names missing messages, doubles and the closest pair |
 
 ### Part D results (review fixes)
 

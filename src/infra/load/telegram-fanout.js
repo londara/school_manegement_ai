@@ -35,6 +35,12 @@ const PASSWORD = __ENV.SYNTH_PASSWORD;
 const SCHOOLS = Number(__ENV.SCHOOLS || 10);           // synthetic schools 1..SCHOOLS post an announcement
 const STUDENTS = Number(__ENV.STUDENTS || 30);         // --students of the generator: gives the linked parents
 const FIRST_SCHOOL = Number(__ENV.FIRST_SCHOOL || 1);
+// schools whose families other tests changed (CI: the promotion E2E graduates 6A of school 7, so its parents are
+// no longer parents of the school and rightly get no announcement)
+const SKIP_SCHOOLS = new Set((__ENV.SKIP_SCHOOLS || "").split(",").filter(Boolean).map(Number));
+// the burst writes from this many chats, so each chat sends several updates and the bot's answers to one chat
+// must keep the ~1 s gap (with a new chat per update the gap check would have nothing to measure)
+const WEBHOOK_CHATS = Number(__ENV.WEBHOOK_CHATS || 50);
 const RESULTS = __ENV.RESULTS === "1";                 // also publish the first test (results-ready messages)
 const RATE = Number(__ENV.RATE || 20);                 // webhook updates per second
 const DURATION = __ENV.DURATION || "30s";
@@ -182,6 +188,7 @@ export function setup() {
   const started = Date.now();
   const schools = [];
   for (let s = FIRST_SCHOOL; s < FIRST_SCHOOL + SCHOOLS; s++) {
+    if (SKIP_SCHOOLS.has(s)) continue;
     const who = `syn.s${pad(s, 5)}.director`;
     const ip = address(300000 + s);
     http.cookieJar().clear(BASE);
@@ -217,7 +224,8 @@ export default function () {
   const update = {
     update_id: id,
     message: { message_id: id, date: Math.floor(Date.now() / 1000), text: "hello",
-      chat: { id: 900_000_000_000 + (id % 100_000), type: "private" }, from: { id: 900_000_000_000 + (id % 100_000) } },
+      chat: { id: 900_000_000_000 + (id % WEBHOOK_CHATS), type: "private" },
+      from: { id: 900_000_000_000 + (id % WEBHOOK_CHATS) } },
   };
   const res = http.post(`${BASE}/api/v1/integrations/telegram/webhook/${BOT}`, JSON.stringify(update), {
     headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET },
@@ -268,7 +276,8 @@ export function teardown(data) {
   rejected.add(Math.max(0, calls - items.length));
 
   // Rate: per calendar second (what the limiter counts) and in any 1 s window; per-chat gap
-  const times = items.map((m) => ({ chat: m.chatId, t: instantMs(m.at), text: m.text.split("\n")[0].slice(0, 60) })).sort((a, b) => a.t - b.t);
+  const times = items.map((m) => ({ chat: m.chatId, t: instantMs(m.at), text: m.text.split("\n")[0].slice(0, 60) }))
+    .sort((a, b) => a.t - b.t);
   const perSecond = new Map();
   for (const { t } of times) perSecond.set(Math.floor(t / 1000), (perSecond.get(Math.floor(t / 1000)) ?? 0) + 1);
   peak.add(Math.max(0, ...perSecond.values()));
@@ -291,6 +300,7 @@ export function teardown(data) {
   }
   if (gap < 900) console.warn(`shortest gap ${gap.toFixed(1)} ms, ${close}`);
   if (gap !== Infinity) chatGap.add(gap);
+  else console.warn("no chat got two messages: the per-chat gap was not measured");
   if (times.length > 1) {
     const span = (times[times.length - 1].t - times[0].t) / 1000;
     rate.add(times.length / Math.max(span, 1));
