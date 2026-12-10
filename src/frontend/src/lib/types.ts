@@ -208,6 +208,8 @@ export type Student = {
   sensitive: Sensitive | null;
   codeChanges: { oldCode: string; newCode: string; changedAt: string }[];
   version: number;
+  /** The student has a login (grades 10–12, FR-PAR-003). */
+  hasLogin: boolean;
 };
 export type Relationship = "FATHER" | "MOTHER" | "GRANDPARENT" | "SIBLING" | "GUARDIAN" | "OTHER";
 export type Guardian = {
@@ -706,3 +708,133 @@ export type LinkCode = { code: string; expiresAt: string; botUsername: string | 
 export type LinkStatus = { linked: boolean; linkedAt: string | null; botUsername: string | null };
 /** A login made by the school (API-STU-10); the temporary password is shown once. */
 export type NewLogin = { userId: string; username: string; temporaryPassword: string };
+
+// ---------------------------------------------------------------- S7-T10: transfers, history, national exams
+export type TransferType = "LEVEL_CHANGE" | "MID_YEAR" | "BETWEEN_YEARS" | "FROM_OUTSIDE" | "TO_OUTSIDE";
+export type TransferStatus = "REQUESTED" | "ACCEPTED" | "REJECTED" | "CANCELLED";
+/** One transfer (API-TRF-02). The receiving school sees this summary only until it accepts. */
+export type TransferRow = {
+  id: string;
+  status: TransferStatus;
+  transferType: TransferType;
+  reason: string;
+  transferLetterNo: string | null;
+  rejectReason: string | null;
+  requestedAt: string;
+  decidedAt: string | null;
+  version: number;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: "M" | "F";
+  dateOfBirth: string;
+  gradeId: number | null;
+  fromSchoolId: string | null;
+  fromSchoolName: string | null;
+  toSchoolId: string | null;
+  toSchoolName: string | null;
+};
+export type TransferHistoryYear = {
+  academicYear: string;
+  gradeId: number | null;
+  schoolName: string | null;
+  result: string | null;
+  status: string | null;
+  repeater: boolean;
+};
+export type TransferDetail = { transfer: TransferRow; history: TransferHistoryYear[] };
+export type SchoolOption = {
+  id: string;
+  nameKh: string;
+  nameEn: string | null;
+  emisCode: string | null;
+  districtName: string | null;
+  provinceName: string | null;
+};
+export type PriorResult = "PROMOTED" | "REPEAT" | "GRADUATED" | "DROPPED_OUT";
+export type CertificateType = "PRIMARY_COMPLETION" | "LOWER_SECONDARY_DIPLOMA" | "UPPER_SECONDARY_DIPLOMA" | "OTHER";
+/** One year of the history timeline (API-STU-11): a prior year or an enrollment. */
+export type HistoryYear = {
+  source: "PRIOR" | "ENROLLMENT";
+  sourceId: string;
+  academicYear: string;
+  gradeId: number | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  className: string | null;
+  status: string | null;
+  result: string | null;
+  repeater: boolean;
+  average: string | null;
+};
+export type HistoryTransfer = {
+  transferId: string;
+  transferType: TransferType;
+  status: TransferStatus;
+  fromSchoolName: string | null;
+  toSchoolName: string | null;
+  requestedOn: string;
+  decidedOn: string | null;
+  transferLetterNo: string | null;
+};
+export type HistoryExam = {
+  examResultId: string;
+  examType: ExamType;
+  academicYear: string;
+  schoolName: string | null;
+  passed: boolean;
+  overallGrade: string | null;
+  totalScore: string | null;
+  candidateNumber: string | null;
+};
+export type Certificate = {
+  certificateId: string;
+  certificateType: CertificateType;
+  academicYear: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  certificateNumber: string | null;
+  issuedOn: string | null;
+  note: string | null;
+  version: number;
+};
+export type Timeline = {
+  studentId: string;
+  years: HistoryYear[];
+  transfers: HistoryTransfer[];
+  nationalExams: HistoryExam[];
+  certificates: Certificate[];
+};
+export type PriorYear = {
+  priorEducationId: string;
+  academicYear: string;
+  gradeId: number;
+  schoolId: string | null;
+  schoolName: string | null;
+  result: PriorResult | null;
+  average: string | null;
+  note: string | null;
+  version: number;
+};
+export type ExamType = "GRADE_9" | "GRADE_12";
+export type ExamResult = {
+  examResultId: string;
+  studentId: string;
+  studentCode: string;
+  nameKh: string;
+  nameLatin: string | null;
+  gender: "M" | "F";
+  academicYearId: string;
+  academicYear: string;
+  schoolId: string;
+  schoolName: string | null;
+  examType: ExamType;
+  candidateNumber: string | null;
+  trackId: number | null;
+  totalScore: string | null;
+  overallGrade: string;
+  passed: boolean;
+  subjectGrades: Record<string, string>;
+  version: number;
+};

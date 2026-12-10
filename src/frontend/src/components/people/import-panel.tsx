@@ -18,7 +18,7 @@ import { formatNumber } from "@/lib/khmer";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
-export type ResultKey = "students" | "guardians" | "enrollments" | "staff" | "scores" | "absent";
+export type ResultKey = "students" | "guardians" | "enrollments" | "staff" | "scores" | "absent" | "added" | "replaced";
 
 /**
  * 엑셀 가져오기 패널. One Excel import: download the template, upload the file, start the job, follow its

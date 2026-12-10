@@ -20,6 +20,7 @@ export const STUDENT: Student = {
   id: "55", studentCode: "TMP-2026-0001", temporary: true, schoolId: "1", nameKh: "សុខ ដារា", nameLatin: "Sok Dara",
   gender: "F", dateOfBirth: "2015-03-02", placeOfBirth: null, communeId: null, village: null, addressDetail: null,
   classId: null, className: null, gradeId: null, sensitiveVisible: false, sensitive: null, codeChanges: [], version: 3,
+  hasLogin: false,
 };
 
 /** /me, the school and the place lists every student form needs, plus the test's own routes. */

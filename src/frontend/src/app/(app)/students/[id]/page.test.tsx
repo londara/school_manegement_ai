@@ -1,5 +1,6 @@
-// req: FR-STU-001/002/004/005, API-STU-04 (details), BR-009 (class S data only with permission)
+// req: FR-STU-001/002/004/005, API-STU-04 (details), BR-009 (class S data only with permission), S7-T10 (tabs, transfer out)
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { json, renderWithProviders, routeFetch } from "@/test/render";
 import type { Student } from "@/lib/types";
@@ -25,7 +26,7 @@ vi.mock("@/components/people/guardians-panel", () => ({
 const STUDENT: Student = {
   id: "55", studentCode: "TMP-2026-0001", temporary: true, schoolId: "1", nameKh: "សុខ ដារា", nameLatin: "Sok Dara",
   gender: "F", dateOfBirth: "2015-03-02", placeOfBirth: null, communeId: null, village: null, addressDetail: null,
-  classId: null, className: null, gradeId: null, sensitiveVisible: false, sensitive: null, codeChanges: [], version: 3,
+  classId: null, className: null, gradeId: null, sensitiveVisible: false, sensitive: null, codeChanges: [], version: 3, hasLogin: false,
 };
 
 const routes = (permissions: string[], student: () => Response) => routeFetch([
@@ -66,6 +67,29 @@ describe("Student page", () => {
     renderWithProviders(<StudentPage />);
     expect(await screen.findByText("This student is in another school.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Students" })).toBeInTheDocument();
+  });
+
+  it("offers transfer out only to editors for a student in a class, and opens the History tab", async () => {
+    routeFetch([
+      ["GET", "/api/v1/me", () => json(200, meWith(["STUDENT_EDIT"]))],
+      ["GET", "/api/v1/students/55", () => json(200, { ...STUDENT, classId: "70", className: "7A" })],
+      ["GET", "/api/v1/students/55/history", () =>
+        json(200, { studentId: "55", years: [], transfers: [], nationalExams: [], certificates: [] })],
+      ["GET", "/api/v1/students/55/prior-education", () => json(200, [])],
+      ["GET", "/api/v1/students/55/national-exams", () => json(200, [])],
+    ]);
+    renderWithProviders(<StudentPage />);
+    expect(await screen.findByRole("button", { name: "Transfer out" })).toBeInTheDocument();
+    expect(screen.getByText("Student login")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "History" }));
+    expect(await screen.findByText("No school years recorded yet.")).toBeInTheDocument();
+  });
+
+  it("does not offer transfer out without a class or without STUDENT_EDIT", async () => {
+    routes(["STUDENT_VIEW"], () => json(200, { ...STUDENT, classId: "70", className: "7A" }));
+    renderWithProviders(<StudentPage />);
+    expect(await screen.findByText("Class: 7A")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer out" })).not.toBeInTheDocument();
   });
 
   it("shows the student ID with Khmer digits in Khmer", async () => {

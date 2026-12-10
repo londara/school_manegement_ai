@@ -1,0 +1,155 @@
+{
+  "records": {
+    "tabs": {
+      "details": "Details",
+      "history": "History"
+    },
+    "grade": "Grade {grade}",
+    "login": {
+      "title": "Student login",
+      "has": "The student has a login.",
+      "none": "No login yet. Only students in grades 10–12 can have one.",
+      "create": "Create login",
+      "created": "Login {username} created",
+      "newPassword": "New temporary password",
+      "confirmNewPassword": "Give {name} a new temporary password? The old password stops working and they are logged out.",
+      "issued": "New temporary password for {username} (works 72 hours)"
+    },
+    "transfer": {
+      "out": "Transfer out",
+      "outTitle": "Transfer {name} out",
+      "type": "Type",
+      "types": {
+        "LEVEL_CHANGE": "To the next level (after grade 6 or 9)",
+        "MID_YEAR": "During the school year",
+        "BETWEEN_YEARS": "Between school years",
+        "FROM_OUTSIDE": "From outside the system",
+        "TO_OUTSIDE": "To a school outside the system"
+      },
+      "toSchool": "To school",
+      "searchSchool": "Type at least 2 letters of the school name or EMIS code",
+      "noSchool": "No school found",
+      "reason": "Reason",
+      "letterNo": "Transfer letter number",
+      "leftOn": "Last day at this school",
+      "requested": "Transfer requested. The other school will accept or reject it.",
+      "done": "The student left for a school outside the system.",
+      "pending": "A transfer is waiting: {school}"
+    },
+    "transfers": {
+      "title": "Transfers",
+      "description": "Students coming to and leaving your school.",
+      "incoming": "Incoming",
+      "outgoing": "Outgoing",
+      "findByCode": "Find by student ID",
+      "status": "Status",
+      "statuses": {
+        "REQUESTED": "Waiting",
+        "ACCEPTED": "Accepted",
+        "REJECTED": "Rejected",
+        "CANCELLED": "Cancelled"
+      },
+      "all": "All",
+      "none": "No transfers.",
+      "from": "From",
+      "to": "To",
+      "outside": "Outside the system",
+      "requestedOn": "Requested {date}",
+      "open": "Open",
+      "summaryNote": "You see a summary only. The student's full record opens after you accept.",
+      "yearlyHistory": "Yearly history",
+      "accept": "Accept",
+      "acceptTitle": "Accept {name}",
+      "class": "Class",
+      "noClasses": "This school has no class in the current year yet.",
+      "enrolledOn": "First day at this school",
+      "repeater": "Repeats the grade",
+      "accepted": "Accepted. {name} is now in {class}.",
+      "reject": "Reject",
+      "rejectTitle": "Reject {name}",
+      "rejectReason": "Why is the transfer rejected?",
+      "rejected": "Transfer rejected",
+      "cancel": "Cancel transfer",
+      "confirmCancel": "Cancel the transfer of {name}? The student stays at your school.",
+      "cancelled": "Transfer cancelled",
+      "rejectedBecause": "Rejected: {reason}"
+    },
+    "history": {
+      "years": "School years",
+      "noYears": "No school years recorded yet.",
+      "sources": {
+        "PRIOR": "Entered by hand",
+        "ENROLLMENT": "In the system"
+      },
+      "results": {
+        "PROMOTED": "Promoted",
+        "REPEAT": "Repeats",
+        "GRADUATED": "Graduated",
+        "DROPPED_OUT": "Dropped out"
+      },
+      "statuses": {
+        "ACTIVE": "Studying",
+        "COMPLETED": "Completed",
+        "TRANSFERRED_OUT": "Transferred out",
+        "DROPPED_OUT": "Dropped out"
+      },
+      "repeater": "Repeater",
+      "average": "Average {value}",
+      "transfers": "Transfers",
+      "exams": "National exams",
+      "noExams": "No national exam results.",
+      "certificates": "Certificates",
+      "noCertificates": "No certificates.",
+      "addPrior": "Add a prior year",
+      "editPrior": "Edit {year}",
+      "academicYear": "School year",
+      "academicYearHint": "Like 2019-2020",
+      "school": "School",
+      "schoolHint": "The school's name, also when it is outside the system",
+      "result": "Result",
+      "averageLabel": "Average (0–100)",
+      "note": "Note",
+      "saved": "Saved",
+      "addCertificate": "Add a certificate",
+      "editCertificate": "Edit certificate",
+      "certificateType": "Certificate",
+      "certificateTypes": {
+        "PRIMARY_COMPLETION": "Primary school completion",
+        "LOWER_SECONDARY_DIPLOMA": "Lower secondary diploma (Grade 9)",
+        "UPPER_SECONDARY_DIPLOMA": "Upper secondary diploma (Grade 12)",
+        "OTHER": "Other"
+      },
+      "certificateNumber": "Certificate number",
+      "issuedOn": "Issued on",
+      "edit": "Edit"
+    },
+    "exams": {
+      "examType": "Exam",
+      "examTypes": {
+        "GRADE_9": "Grade 9 national exam",
+        "GRADE_12": "Grade 12 national exam"
+      },
+      "passed": "Passed",
+      "failed": "Not passed",
+      "overallGrade": "Grade",
+      "totalScore": "Total score",
+      "candidateNumber": "Candidate number",
+      "addResult": "Add a result",
+      "editResult": "Edit result",
+      "academicYear": "School year",
+      "title": "National exams",
+      "description": "Grade 9 and Grade 12 national exam results of your school.",
+      "sat": "Sat",
+      "passedCount": "Passed",
+      "female": "Female",
+      "none": "No results for this year and exam.",
+      "student": "Student"
+    },
+    "import": {
+      "priorTitle": "Import prior years",
+      "priorHint": "One row per student and year. Students are found by their ID at this school; a year already recorded is replaced.",
+      "examsTitle": "Import national exam results",
+      "examsHint": "The published list for one year and exam. Students are found by their ID at this school; a result already recorded is replaced."
+    }
+  }
+}

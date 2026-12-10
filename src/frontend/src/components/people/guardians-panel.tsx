@@ -1,11 +1,11 @@
 // req: FR-STU-004 (guardians, main contact, siblings share a guardian), BR-005 (one main contact),
 //      API-STU-06 (list), API-STU-07 (link new / existing), API-STU-08 (unlink), API-STU-09 (edit with version),
-//      API-STU-10 (parent login), S6-T09 (Telegram link code slip)
+//      API-STU-10 (parent login), API-STU-10b (new temporary password, S7-T10), S6-T09 (Telegram link code slip)
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LoaderCircle, Pencil, Phone, Plus, Send, Star, Unlink } from "lucide-react";
+import { KeyRound, LoaderCircle, Pencil, Phone, Plus, RotateCcw, Send, Star, Unlink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -289,6 +289,15 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
     },
     onError: (e) => toastError(e, t),
   });
+  // S7-T10 (API-STU-10b): a new temporary password for an existing login (works 72 h, shown once)
+  const resetLogin = useMutation({
+    mutationFn: (g: Guardian) => api<NewLogin>(`/api/v1/guardians/${g.id}/account/password-reset`, { method: "POST" }),
+    onSuccess: (made, g) => {
+      toast.success(t("records.login.issued", { username: made.username }));
+      setLogin({ name: g.nameKh, password: made.temporaryPassword });
+    },
+    onError: (e) => toastError(e, t),
+  });
   // a parent already on Telegram: a new code would move the link, so ask first and send replace=true (review M1/F4)
   const linkCode = useMutation({
     mutationFn: ({ g, replace }: { g: Guardian; replace: boolean }) =>
@@ -363,9 +372,20 @@ export function GuardiansPanel({ studentId, canEdit }: { studentId: string; canE
               {canEdit && (
                 <div className="flex flex-wrap gap-1">
                   {g.hasLogin ? (
-                    <Button variant="outline" size="sm" disabled={linkCode.isPending} onClick={() => linkCode.mutate({ g, replace: false })}>
-                      <Send />{t("communication.slip.button")}
-                    </Button>
+                    <>
+                      <Button variant="outline" size="sm" disabled={linkCode.isPending} onClick={() => linkCode.mutate({ g, replace: false })}>
+                        <Send />{t("communication.slip.button")}
+                      </Button>
+                      <ConfirmButton
+                        title={t("records.login.confirmNewPassword", { name: g.nameKh })}
+                        onConfirm={() => resetLogin.mutate(g)}
+                        trigger={
+                          <Button variant="outline" size="sm" disabled={resetLogin.isPending}>
+                            <RotateCcw />{t("records.login.newPassword")}
+                          </Button>
+                        }
+                      />
+                    </>
                   ) : (
                     <Button variant="outline" size="sm" disabled={createLogin.isPending} onClick={() => createLogin.mutate(g)}>
                       <KeyRound />{t("communication.slip.createLogin")}

@@ -116,11 +116,13 @@ public class StudentService {
      * @param sensitive        class S fields ({@code null} when hidden or never set)
      * @param codeChanges      code history
      * @param version          version for optimistic locking
+     * @param hasLogin         the student has a login (FR-PAR-003)
      */
     public record StudentDetail(String id, String studentCode, boolean temporary, String schoolId, String nameKh,
             String nameLatin, String gender, String dateOfBirth, String placeOfBirth, String communeId,
             String village, String addressDetail, String classId, String className, Integer gradeId,
-            boolean sensitiveVisible, Sensitive sensitive, List<CodeChange> codeChanges, int version) {
+            boolean sensitiveVisible, Sensitive sensitive, List<CodeChange> codeChanges, int version,
+            boolean hasLogin) {
     }
 
     /**
@@ -464,7 +466,7 @@ public class StudentService {
         return jdbc.sql("""
                         select s.id, s.student_code, s.school_id, s.name_kh, s.name_latin, s.gender, s.date_of_birth,
                                s.place_of_birth, s.commune_id, s.village, s.address_detail, c.id, c.name, c.grade_id,
-                               s.sensitive_enc, s.sensitive_key_id, s.version
+                               s.sensitive_enc, s.sensitive_key_id, s.version, s.user_id
                         from students s
                         left join enrollments e on e.student_id = s.id and e.status = 'ACTIVE'
                         left join classes c on c.id = e.class_id
@@ -477,7 +479,7 @@ public class StudentService {
                         (Integer) rs.getObject(14, Integer.class), withSensitive,
                         withSensitive ? readSensitive(studentId, rs.getBytes(15),
                                 (Integer) rs.getObject(16, Integer.class)) : null,
-                        changes, rs.getInt(17)))
+                        changes, rs.getInt(17), rs.getObject(18) != null))
                 .optional().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     }
 

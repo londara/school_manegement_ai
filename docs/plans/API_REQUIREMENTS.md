@@ -366,7 +366,7 @@ All paths are under `/api/v1`.
 |---|---|---|---|---|---|
 | API-STU-01 | GET | `/schools/{schoolId}/students` | `STUDENT_VIEW` | Students with an active enrollment in the school. Filters: `gradeId`, `classId`, `gender`, `q` | 1 |
 | API-STU-02 | GET | `/students/lookup?studentCode=` | `TRANSFER_MANAGE` | Find a student by code across schools (for transfers; returns minimal fields only) | 1 |
-| API-STU-03 | GET | `/students/{studentId}` | `STUDENT_VIEW` | Student details. Sensitive fields only with `STUDENT_SENSITIVE_VIEW` | 1 |
+| API-STU-03 | GET | `/students/{studentId}` | `STUDENT_VIEW` | Student details. Sensitive fields only with `STUDENT_SENSITIVE_VIEW`; `hasLogin` tells whether the student has a login (S7-T10) | 1 |
 | API-STU-04 | POST | `/students` | `STUDENT_EDIT` | Create student. Server warns about possible duplicates (same name + date of birth) before creating | 1 |
 | API-STU-05 | PATCH | `/students/{studentId}` | `STUDENT_EDIT` | Edit student (`version` required) | 1 |
 | API-STU-06 | GET | `/students/{studentId}/guardians` | `STUDENT_VIEW` | Guardians of a student | 1 |

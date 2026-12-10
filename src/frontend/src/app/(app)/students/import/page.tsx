@@ -1,4 +1,4 @@
-// req: FR-STU-003, API-STU-12 (student Excel import job), API-STU-13 (template), BR-001 (duplicates)
+// req: FR-STU-003, API-STU-12 (student Excel import job), API-STU-13 (template), BR-001 (duplicates), API-TRF-08 (prior years, S7-T10)
 "use client";
 
 import { ArrowLeft } from "lucide-react";
@@ -37,6 +37,14 @@ export default function StudentImportPage() {
             </FieldContent>
           </Field>
         </ImportPanel>
+      )}
+      {schoolId && (
+        <section className="mt-6 grid gap-2">
+          <h2 className="text-lg font-semibold">{t("records.import.priorTitle")}</h2>
+          <ImportPanel key={`prior-${schoolId}`} templatePath="/api/v1/prior-education/import-template"
+            startPath={`/api/v1/schools/${schoolId}/prior-education/import`} resultKeys={["added", "replaced"]}
+            listKey={["history"]} hint={t("records.import.priorHint")} />
+        </section>
       )}
     </>
   );
