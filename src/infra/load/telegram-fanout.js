@@ -89,6 +89,8 @@ export const options = {
     login_failed: ["count<1"],
     announcements_posted: ["count>0"],
     telegram_delivered: ["count>0"],
+    // RA-6-04: an empty Trend reads 0 and would pass the time limits, so every judged request must have samples
+    "http_reqs{name:webhook}": ["count>0"],
   },
   summaryTrendStats: ["avg", "min", "med", "p(95)", "max", "count"],
 };

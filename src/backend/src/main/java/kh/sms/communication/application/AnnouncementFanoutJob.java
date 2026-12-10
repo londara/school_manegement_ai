@@ -3,10 +3,12 @@ package kh.sms.communication.application;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import kh.sms.communication.notify.MessageKind;
 import kh.sms.jobs.JobContext;
 import kh.sms.jobs.JobHandler;
+import kh.sms.jobs.JobQueue;
 import kh.sms.jobs.JobResult;
 import kh.sms.shared.db.DbTime;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -17,7 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 공지를 텔레그램으로 보내는 작업 (대상·대상층의 연결된 사용자 모두, 가장 낮은 우선순위).
  * Background job that queues an announcement to every user of its target and audience with Telegram linked, at
- * the lowest priority (absence alerts and results go first).
+ * the lowest priority (absence alerts and results go first). A national announcement is first split into one job
+ * per province (RA-6-05).
  *
  * <p>One set-based {@code insert … select} (no row-by-row loop), so a district or province announcement stays one
  * statement; the dedupe key ({@code ANN:<id>:<user>}) makes a retry harmless. A removed announcement sends nothing.
@@ -39,8 +42,20 @@ public class AnnouncementFanoutJob implements JobHandler {
      * Job input.
      *
      * @param announcementId announcement
+     * @param provinceId     for a national announcement: the one province this job covers; {@code null} on the
+     *                       first job, which only splits the work into one job per province (RA-6-05)
      */
-    public record Payload(long announcementId) {
+    public record Payload(long announcementId, Long provinceId) {
+
+        /**
+         * 첫 작업 입력.
+         * The input of the first job.
+         *
+         * @param announcementId announcement
+         */
+        public Payload(long announcementId) {
+            this(announcementId, null);
+        }
     }
 
     private record Target(Long schoolId, Long classId, Long districtId, Long provinceId, String audience, String text) {
@@ -49,6 +64,7 @@ public class AnnouncementFanoutJob implements JobHandler {
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final JobQueue jobs;
 
     /**
      * 생성자.
@@ -57,11 +73,13 @@ public class AnnouncementFanoutJob implements JobHandler {
      * @param jdbc      JDBC client
      * @param txManager transaction manager
      * @param clock     clock
+     * @param jobs      job queue (a national announcement becomes one job per province)
      */
-    public AnnouncementFanoutJob(JdbcClient jdbc, PlatformTransactionManager txManager, Clock clock) {
+    public AnnouncementFanoutJob(JdbcClient jdbc, PlatformTransactionManager txManager, Clock clock, JobQueue jobs) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(txManager);
         this.clock = clock;
+        this.jobs = jobs;
     }
 
     @Override
@@ -72,11 +90,35 @@ public class AnnouncementFanoutJob implements JobHandler {
     @Override
     public JobResult run(JobContext context) {
         Payload p = context.payload(Payload.class);
-        Integer queued = tx.execute(s -> fanOut(p.announcementId()));
+        if (p.provinceId() == null && isNational(p.announcementId())) {
+            // RA-6-05: a national announcement reaches millions of users; one statement for all of them would hold
+            // one long transaction. One job per province keeps each insert to a few hundred thousand rows, lets the
+            // worker spread them, and a retry repeats one province only (the dedupe key makes it harmless).
+            Integer split = tx.execute(s -> {
+                List<Long> provinces = jdbc.sql("select cast(id as bigint) from provinces order by id")
+                        .query(Long.class).list();
+                provinces.forEach(province -> jobs.enqueueAt(TYPE, null, new Payload(p.announcementId(), province),
+                        null));
+                return provinces.size();
+            });
+            return JobResult.of(Map.of("provinceJobs", split == null ? 0 : split));
+        }
+        Integer queued = tx.execute(s -> fanOut(p.announcementId(), p.provinceId()));
         return JobResult.of(Map.of("queued", queued == null ? 0 : queued));
     }
 
-    private int fanOut(long id) {
+    private boolean isNational(long id) {
+        return jdbc.sql("""
+                        select count(*) from announcements
+                        where id = ? and removed_at is null and school_id is null and district_id is null
+                          and province_id is null""")
+                .param(id).query(Long.class).single() > 0;
+    }
+
+    /**
+     * Queues the messages of one announcement; {@code part} limits a national announcement to one province.
+     */
+    private int fanOut(long id, Long part) {
         Target t = jdbc.sql("""
                         select school_id, class_id, cast(district_id as bigint), cast(province_id as bigint),
                                audience, title, body
@@ -104,6 +146,10 @@ public class AnnouncementFanoutJob implements JobHandler {
         } else if (t.provinceId() != null) {
             schools = "select s.id from schools s join districts d on d.id = s.district_id where d.province_id = :province";
             params.put("province", t.provinceId());
+        } else if (part != null) {
+            // one province of a national announcement (RA-6-05)
+            schools = "select s.id from schools s join districts d on d.id = s.district_id where d.province_id = :part";
+            params.put("part", part);
         } else {
             schools = "select id from schools";
         }

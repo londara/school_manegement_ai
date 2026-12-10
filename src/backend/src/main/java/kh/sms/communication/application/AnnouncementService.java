@@ -204,7 +204,7 @@ public class AnnouncementService {
     public Announcement update(long id, int version, String audience, String title, String body) {
         CurrentUser user = guard.require(MANAGE);
         Row row = row(id);
-        requireEditor(user, row);
+        requireEditor(row);
         if (audience != null) {
             requireAudience(audience);
         }
@@ -237,7 +237,7 @@ public class AnnouncementService {
     public void remove(long id) {
         CurrentUser user = guard.require(MANAGE);
         Row row = row(id);
-        requireEditor(user, row);
+        requireEditor(row);
         int rows = jdbc.sql("update announcements set removed_by = ?, removed_at = ? where id = ? and removed_at is null")
                 .params(user.userId(), DbTime.timestamp(clock), id).update();
         if (rows == 0) {
@@ -287,21 +287,23 @@ public class AnnouncementService {
     /**
      * 학생 한 명의 가족에게 보이는 최근 공지 (부모 요약 화면).
      * The latest announcements a child's family sees (the parent summary, API-PAR-02): the child's school and
-     * class, its district, province and the country; audiences everyone, parents and students.
+     * class, its district, province and the country; audience everyone plus the reader's own audience — a parent
+     * sees parents' announcements, the student sees students' ones, never each other's (review minor 8).
      *
      * @param schoolId the child's school
      * @param classId  the child's class
+     * @param audience {@code PARENTS} or {@code STUDENTS}: who is reading
      * @param limit    how many
      * @return announcements
      */
-    // req: API-PAR-02, FR-PAR-001
+    // req: API-PAR-02, FR-PAR-001, S7-T03 (review minor 8)
     @Transactional(readOnly = true)
-    public List<Announcement> forChild(long schoolId, long classId, int limit) {
-        List<Places> places = new ArrayList<>();
-        for (String audience : List.of("PARENTS", "STUDENTS")) {
-            places.add(withArea(audience, Set.of(schoolId), Set.of(classId), Set.of(), Set.of()));
+    public List<Announcement> forChild(long schoolId, long classId, String audience, int limit) {
+        if (!"PARENTS".equals(audience) && !"STUDENTS".equals(audience)) {
+            throw invalid("audience");
         }
-        return query(places, null, null, limit);
+        return query(List.of(withArea(audience, Set.of(schoolId), Set.of(classId), Set.of(), Set.of())), null, null,
+                limit);
     }
 
     /**
@@ -492,11 +494,14 @@ public class AnnouncementService {
         throw new ApiException(ErrorCode.FORBIDDEN);
     }
 
-    /** The author may edit their own announcement; anyone else needs the permission inside its target. */
-    private void requireEditor(CurrentUser user, Row row) {
-        if (row.createdBy() != user.userId()) {
-            requireManage(row.schoolId(), row.districtId(), row.provinceId());
-        }
+    /**
+     * Edit / remove rights: the permission inside the announcement's target, checked again every time — also for
+     * the author, who loses the right with the scope (moved to another school, district role removed; review
+     * minor 6).
+     */
+    // req: S7-T03 (review minor 6), BR-063
+    private void requireEditor(Row row) {
+        requireManage(row.schoolId(), row.districtId(), row.provinceId());
     }
 
     private Row row(long id) {

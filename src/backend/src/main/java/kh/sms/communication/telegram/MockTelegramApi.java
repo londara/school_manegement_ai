@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -49,6 +50,9 @@ public class MockTelegramApi {
     public record Received(long chatId, String text, Instant at) {
     }
 
+    /** Profiles the mock may run in (RA-6-06). */
+    static final String ALLOWED_PROFILES = "local | test";
+
     private final TelegramProperties properties;
     private final Deque<Received> messages = new ArrayDeque<>();
     private final Set<Long> blocked = ConcurrentHashMap.newKeySet();
@@ -58,9 +62,17 @@ public class MockTelegramApi {
      * 생성자.
      * Creates the mock.
      *
-     * @param properties settings (how many to keep, 429 rate)
+     * @param properties  settings (how many to keep, 429 rate)
+     * @param environment active profiles: the mock refuses to start outside {@code local} / {@code test}
+     * @throws IllegalStateException when switched on outside the local and test profiles (RA-6-06): an unprotected
+     *                               endpoint that lists messages must never run on a server by a configuration slip
      */
-    public MockTelegramApi(TelegramProperties properties) {
+    // req: RA-6-06, ADR-010
+    public MockTelegramApi(TelegramProperties properties, Environment environment) {
+        if (!environment.matchesProfiles(ALLOWED_PROFILES)) {
+            throw new IllegalStateException("app.telegram.mock.enabled is only allowed with the local or test "
+                    + "profile (active: " + String.join(",", environment.getActiveProfiles()) + ")");
+        }
         this.properties = properties;
     }
 

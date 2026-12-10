@@ -50,7 +50,7 @@
 
 | ID | Task | Owner | Depends on | Requirements | Done when |
 |---|---|---|---|---|---|
-| S7-T10 | **Student screens**: transfer out (reason, letter number, to school), incoming transfers (find by code, accept into a class, reject with reason), outgoing (cancel); **History** tab (timeline Grade 1 → 12 with sources), prior years (add / import), certificates, national exams | frontend-developer | S7-T04..06 | FR-TRF-*, FR-STU-006/007, FR-RES-006 | Component tests; Khmer / English; Khmer digits |
+| S7-T10 | **Student screens**: transfer out (reason, letter number, to school), incoming transfers (find by code, accept into a class, reject with reason), outgoing (cancel); **History** tab (timeline Grade 1 → 12 with sources), prior years (add / import), certificates, national exams; "new temporary password" on the guardian and student login panels (API-STU-10b, from S7-T03) | frontend-developer | S7-T04..06 | FR-TRF-*, FR-STU-006/007, FR-RES-006 | Component tests; Khmer / English; Khmer digits |
 | S7-T11 | **Dashboards, reports, audit**: school dashboard on the director's home; district / province / national dashboards with the export button; "data as of"; audit log screen (by record, by user); "Reports" replaces the coming-soon menu entry | frontend-developer | S7-T07..09 | FR-RPT-001..005, FR-OPS-001 | Component tests; phone and desktop |
 
 ### Part D — Load, QA

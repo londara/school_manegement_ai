@@ -98,7 +98,7 @@ class LoginServiceTest {
     private void account() {
         when(accounts.findLogin("teacher")).thenAnswer(call -> {
             wroteOutsideTransaction |= !transactions.open;
-            return Optional.of(new LoginRow(7L, "hash", true, 0, null));
+            return Optional.of(new LoginRow(7L, "hash", true, 0, null, null));
         });
     }
 

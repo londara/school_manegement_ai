@@ -229,6 +229,34 @@ public class StudentController {
     }
 
     /**
+     * 보호자 로그인의 새 임시 비밀번호.
+     * Issues a new temporary password for the guardian's login (it works 72 h); shown once, never cached.
+     *
+     * @param guardianId guardian (must already have a login)
+     * @return 200 with the login and the new temporary password
+     */
+    // req: S7-T03 (RA-5-06), API-STU-10
+    @PostMapping("/guardians/{guardianId}/account/password-reset")
+    public ResponseEntity<NewLogin> guardianPasswordReset(@PathVariable long guardianId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(accounts.guardianPasswordReset(guardianId));
+    }
+
+    /**
+     * 학생 로그인의 새 임시 비밀번호.
+     * Issues a new temporary password for the student's login (it works 72 h); shown once, never cached.
+     *
+     * @param studentId student (must already have a login)
+     * @return 200 with the login and the new temporary password
+     */
+    // req: S7-T03 (RA-5-06), FR-PAR-003
+    @PostMapping("/students/{studentId}/account/password-reset")
+    public ResponseEntity<NewLogin> studentPasswordReset(@PathVariable long studentId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(accounts.studentPasswordReset(studentId));
+    }
+
+    /**
      * 학교 학생 목록.
      * Students of a school.
      *

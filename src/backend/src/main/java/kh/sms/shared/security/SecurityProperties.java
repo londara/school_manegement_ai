@@ -63,6 +63,7 @@ public record SecurityProperties(
      * @param parallelism Argon2 parallelism
      * @param maxConcurrent hashes allowed at the same time; 0 = half the CPU cores (S3-T11)
      * @param waitTimeout   how long a login may wait for a free hash slot before "busy, try again"
+     * @param temporaryTtl  how long a temporary password works before a new one must be issued (RA-5-06, 72 h)
      */
     public record Password(
             @DefaultValue("8") int minLength,
@@ -70,7 +71,8 @@ public record SecurityProperties(
             @DefaultValue("2") int iterations,
             @DefaultValue("1") int parallelism,
             @DefaultValue("0") int maxConcurrent,
-            @DefaultValue("10s") Duration waitTimeout) {
+            @DefaultValue("10s") Duration waitTimeout,
+            @DefaultValue("72h") Duration temporaryTtl) {
     }
 
     /**

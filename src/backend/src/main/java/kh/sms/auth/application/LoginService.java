@@ -136,6 +136,14 @@ public class LoginService {
             return Outcome.fail(ErrorCode.ACCOUNT_DISABLED);
         }
 
+        // RA-5-06: a temporary password works for a limited time; told only after the right password, so a guesser
+        // learns nothing. The school or administrator issues a new one.
+        if (row.temporaryPasswordExpiresAt() != null && !row.temporaryPasswordExpiresAt().isAfter(now)) {
+            tx.executeWithoutResult(status -> history.record(row.id(), username, false, "TEMP_PASSWORD_EXPIRED", ip,
+                    userAgent));
+            return Outcome.fail(ErrorCode.TEMP_PASSWORD_EXPIRED);
+        }
+
         boolean unlocked = Boolean.TRUE.equals(tx.execute(status -> {
             if (!accounts.recordSuccess(row.id(), now)) {
                 history.record(row.id(), username, false, "LOCKED", ip, userAgent);

@@ -271,6 +271,64 @@ class AnnouncementIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    // req: S7-T03 (RA-6-05) — a national announcement is sent by one job per province, each parent once
+    @Test
+    void aNationalAnnouncementIsSentOneProvinceAtATime() throws Exception {
+        Cookie ministry = login("MINISTRY_OFFICER", "NATIONAL", 0);
+        String title = TestAccounts.unique("Nationwide");
+        String id = created(ministry, "", "PARENTS", title, true);
+        drain();
+        long provinces = jdbc.sql("select count(*) from provinces").query(Long.class).single();
+        assertThat(jdbc.sql("select count(*) from jobs where job_type = 'ANNOUNCEMENT_TELEGRAM' and status = 'SUCCEEDED'")
+                .query(Long.class).single()).isEqualTo(1 + provinces);
+        assertThat(jdbc.sql("select count(*) from notifications where related_type = 'announcements' and related_id = ? "
+                + "and chat_id = ?").params(Long.parseLong(id), chat7A).query(Long.class).single()).isEqualTo(1);
+        assertThat(telegram.sent()).filteredOn(m -> m.chatId() == chat7A).extracting(SentMessage::text)
+                .containsExactly(title + "\n\nBody of " + title);
+        // a teacher is not the audience
+        forMe(teacher).andExpect(jsonPath("$[*].title", not(hasItem(title))));
+        // removed again: every family of the shared test database would see it in other tests
+        send(delete("/api/v1/announcements/" + id), ministry, null).andExpect(status().isNoContent());
+    }
+
+    // req: S7-T03 (review minor 6) — the author loses edit rights together with the scope
+    @Test
+    void theAuthorCannotEditAfterLosingTheScope() throws Exception {
+        String n = TestAccounts.unique("ann.moved");
+        long user = data.user(n, false, "SCHOOL_DIRECTOR", "SCHOOL", schoolA);
+        String id = created(TestAccounts.cookies(mvc, n)[0], "\"schoolId\":" + schoolA, "ALL",
+                TestAccounts.unique("Before the move"), false);
+        // moved to school C
+        jdbc.sql("update user_roles set school_id = ? where user_id = ?").params(schoolC, user).update();
+        Cookie moved = TestAccounts.cookies(mvc, n)[0];
+        send(patch("/api/v1/announcements/" + id), moved, "{\"version\":0,\"title\":\"x\"}")
+                .andExpect(status().isNotFound());
+        send(delete("/api/v1/announcements/" + id), moved, null).andExpect(status().isNotFound());
+        assertThat(jdbc.sql("select title from announcements where id = ? and removed_at is null")
+                .param(Long.parseLong(id)).query(String.class).single()).startsWith("Before the move");
+    }
+
+    // req: S7-T03 (review minor 8), API-PAR-02/05 — the parent's home shows parents' announcements, the student's
+    // home students' ones
+    @Test
+    void parentAndStudentHomesShowOnlyTheirOwnAudience() throws Exception {
+        String n = TestAccounts.unique("ann.student");
+        long user = data.user(n, false, "STUDENT", "SELF", null);
+        jdbc.sql("update students set user_id = ? where id = ?").params(user, child7A).update();
+        Cookie student = TestAccounts.cookies(mvc, n)[0];
+        String forParents = TestAccounts.unique("Parents only");
+        String forStudents = TestAccounts.unique("Students only");
+        created(director, "\"classId\":" + class7A, "PARENTS", forParents, false);
+        created(director, "\"classId\":" + class7A, "STUDENTS", forStudents, false);
+
+        mvc.perform(get("/api/v1/me/children/" + child7A + "/summary").cookie(parent7A)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.announcements[*].title", hasItem(forParents)))
+                .andExpect(jsonPath("$.announcements[*].title", not(hasItem(forStudents))));
+        mvc.perform(get("/api/v1/me/student").cookie(student)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.announcements[*].title", hasItem(forStudents)))
+                .andExpect(jsonPath("$.summary.announcements[*].title", not(hasItem(forParents))));
+    }
+
     @Test
     void myNotificationsAndMarkingThemRead() throws Exception {
         List<Long> mine = List.of(inApp(parent7AId, "one"), inApp(parent7AId, "two"));

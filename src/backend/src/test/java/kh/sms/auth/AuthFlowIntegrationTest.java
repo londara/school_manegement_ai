@@ -47,6 +47,8 @@ class AuthFlowIntegrationTest {
     private PasswordEncoder passwords;
     @Autowired
     private InMemoryFastStore store;
+    @Autowired
+    private kh.sms.auth.infrastructure.AccountRepository accounts;
 
     private TestAccounts data;
 
@@ -128,6 +130,32 @@ class AuthFlowIntegrationTest {
                 .contains("INVALID_CREDENTIALS");
         assertThat(TestAccounts.login(mvc, u, TestAccounts.PASSWORD).getResponse().getContentAsString())
                 .contains("ACCOUNT_DISABLED");
+    }
+
+    // req: S7-T03 (RA-5-06) — an expired temporary password stops working, told only after the right password;
+    // changing the password removes the limit
+    @Test
+    void anExpiredTemporaryPasswordIsRefusedAfterTheRightPasswordOnly() throws Exception {
+        String u = TestAccounts.unique("teacher");
+        long id = teacher(u, true);
+        jdbc.sql("update users set temporary_password_expires_at = ? where id = ?")
+                .params(java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)), id).update();
+        assertThat(TestAccounts.login(mvc, u, "wrong-password").getResponse().getContentAsString())
+                .contains("INVALID_CREDENTIALS");
+        MvcResult expired = TestAccounts.login(mvc, u, TestAccounts.PASSWORD);
+        assertThat(expired.getResponse().getStatus()).isEqualTo(401);
+        assertThat(expired.getResponse().getContentAsString()).contains("TEMP_PASSWORD_EXPIRED");
+        assertThat(expired.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).noneMatch(c -> c.contains("Max-Age=")
+                && !c.contains("Max-Age=0"));
+        assertThat(jdbc.sql("select count(*) from login_history where user_id = ? and failure_reason = "
+                + "'TEMP_PASSWORD_EXPIRED'").param(id).query(Long.class).single()).isEqualTo(1);
+        // still inside the time: works, and a changed password has no limit any more
+        jdbc.sql("update users set temporary_password_expires_at = ? where id = ?")
+                .params(java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(3600)), id).update();
+        assertThat(TestAccounts.login(mvc, u, TestAccounts.PASSWORD).getResponse().getStatus()).isEqualTo(200);
+        accounts.updatePassword(id, "x", false);
+        assertThat(jdbc.sql("select count(*) from users where id = ? and temporary_password_expires_at is null")
+                .param(id).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

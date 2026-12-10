@@ -67,7 +67,7 @@ public class BootstrapAdmin implements ApplicationRunner {
             if (admins > 0 || accounts.usernameTaken(username)) {
                 return null;
             }
-            long id = accounts.insert(username, passwords.encode(password), "Super admin", null, null, "km");
+            long id = accounts.insert(username, passwords.encode(password), "Super admin", null, null, "km", null);
             jdbc.sql("insert into user_roles (user_id, role_id, scope_type) values (?, 1, 'SYSTEM')").param(id).update();
             LOG.info("Bootstrap super admin created: userId={}", id);
             return null;

@@ -347,7 +347,11 @@ Settings come from environment variables (secrets never in files, ADR-004):
     always taken in the order written there. Sprint 5 found two races of this kind only in review.
 13. Messages to other people (Telegram, in-app) are never written in a user's request: queue a job in the same
     transaction; the job (system scope) writes `notifications` rows; the sender sends them (ADR-010).
-14. `./mvnw verify` green; update the sprint log.
+14. **IDs from `integer` / `smallint` columns** (districts, provinces, academic years, periods, semesters, grades,
+    tracks) are read as `Integer` / `Short`, or the SQL casts them (`cast(d.id as bigint)`) before
+    `getObject(i, Long.class)` (RA-6-02). H2 converts silently; PostgreSQL fails at run time, so only the
+    PostgreSQL tests in CI catch it. Every job a PostgreSQL API test queues is checked `SUCCEEDED` (RA-6-01).
+15. `./mvnw verify` green; update the sprint log.
 
 ---
 

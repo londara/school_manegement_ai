@@ -54,6 +54,15 @@ trusts it from localhost.
 | save `p(95) < 300 ms`, `p(99) < 800 ms` | NFR-PERF-03 |
 | `http_req_failed{phase:work} < 0.1 %`, checks > 99.9 % | NFR-SCALE-01 |
 | no failed login, at least one save | a run that did no work must not pass (the thresholds above have no samples then) |
+| `http_reqs{name:sheet}` and `{name:save}` `count > 0` | every judged request has samples (RA-6-04, below) |
+
+**Rules for every load script (RA-6-04, Sprint 6 retro).**
+1. *No empty measurement passes.* k6 shows a Trend without samples as 0, so `p(95) < 200` would pass on a run that
+   never made that request. Each judged request has a `http_reqs{name:…}: ["count>0"]` threshold next to its time
+   limit; a custom Trend is judged only together with a counter that proves it has samples.
+2. *Leave out data other tests change.* A smoke that runs after the E2E tests in CI skips what they change (e.g.
+   `telegram-fanout.js` `SKIP_SCHOOLS=7`: the promotion E2E graduates that school's 6A), so a pass or fail is about
+   the server, not about another test's leftovers.
 
 Login *time* is not judged (logins are held back on purpose, see below), but it is shown in the output.
 

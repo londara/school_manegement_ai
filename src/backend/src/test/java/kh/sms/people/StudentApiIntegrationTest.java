@@ -238,6 +238,27 @@ class StudentApiIntegrationTest {
         assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'users' and new_data like ?")
                 .param("%" + parentName + "%").query(Long.class).single()).isEqualTo(1);
 
+        // S7-T03 (RA-5-06): the temporary password works 72 h; the school issues a new one, the old one stops
+        long parentUser = Long.parseLong(JsonPath.read(made, "$.userId"));
+        assertThat(jdbc.sql("select count(*) from users where id = ? and temporary_password_expires_at "
+                + "between ? and ?").params(parentUser, java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(71 * 3600)),
+                java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(73 * 3600))).query(Long.class).single())
+                .isEqualTo(1);
+        send(post("/api/v1/guardians/" + father + "/account/password-reset"), directorB, "")
+                .andExpect(status().isNotFound());
+        String reissued = send(post("/api/v1/guardians/" + father + "/account/password-reset"), directorA, "")
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.username").value(parentName))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(TestAccounts.login(mvc, parentName, JsonPath.read(made, "$.temporaryPassword")).getResponse()
+                .getStatus()).isEqualTo(401);
+        assertThat(TestAccounts.login(mvc, parentName, JsonPath.read(reissued, "$.temporaryPassword")).getResponse()
+                .getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/v1/me/children").cookie(parent)).andExpect(status().isUnauthorized());   // sessions ended
+        assertThat(jdbc.sql("select count(*) from audit_logs where table_name = 'users' and action = 'RESET_PASSWORD' "
+                + "and record_id = ?").param(parentUser).query(Long.class).single()).isEqualTo(1);
+
         // students: only with a class in grades 10-12 of the current year (AMB-004)
         String pupil = create(student(TestAccounts.unique("សិស្ស"), ""));
         send(post("/api/v1/students/" + pupil + "/account"), directorA, "{}")

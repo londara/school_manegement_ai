@@ -136,6 +136,7 @@ public class UserAdminService {
     private final PermissionVersions versions;
     private final SessionService sessions;
     private final AuditService audit;
+    private final TemporaryPasswordExpiry expiry;
 
     /**
      * 생성자.
@@ -149,10 +150,12 @@ public class UserAdminService {
      * @param versions  permission versions
      * @param sessions  sessions
      * @param audit     audit log
+     * @param expiry    when temporary passwords stop working (RA-5-06)
      */
     public UserAdminService(JdbcClient jdbc, AccessGuard guard, RoleCatalogService catalog,
             AccountRepository accounts, PasswordEncoder passwords, PermissionVersions versions,
-            SessionService sessions, AuditService audit) {
+            SessionService sessions, AuditService audit, TemporaryPasswordExpiry expiry) {
+        this.expiry = expiry;
         this.jdbc = jdbc;
         this.guard = guard;
         this.catalog = catalog;
@@ -265,7 +268,7 @@ public class UserAdminService {
         }
         String temporary = TemporaryPasswords.generate();
         long id = accounts.insert(username, passwords.encode(temporary), displayName, phone, email,
-                preferredLanguage == null ? "km" : preferredLanguage);
+                preferredLanguage == null ? "km" : preferredLanguage, expiry.fromNow());
         Map<String, Object> created = new LinkedHashMap<>();
         created.put("username", username);
         created.put("displayName", displayName);
@@ -392,7 +395,7 @@ public class UserAdminService {
         }
         requireVisible(scope, userId);
         String temporary = TemporaryPasswords.generate();
-        accounts.updatePassword(userId, passwords.encode(temporary), true);
+        accounts.setTemporaryPassword(userId, passwords.encode(temporary), expiry.fromNow());
         sessions.logoutEverywhere(userId, "PASSWORD_RESET");
         audit.record(AuditEntry.of("RESET_PASSWORD", "users", userId, null, null, Map.of("mustChangePassword", true)));
         return new WithPassword(detail(userId), temporary);

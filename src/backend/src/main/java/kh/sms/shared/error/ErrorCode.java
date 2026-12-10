@@ -34,6 +34,8 @@ public enum ErrorCode {
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED),
     ACCOUNT_LOCKED(HttpStatus.LOCKED),
     ACCOUNT_DISABLED(HttpStatus.FORBIDDEN),
+    /** RA-5-06: the temporary password is older than app.security.password.temporary-ttl; ask for a new one. */
+    TEMP_PASSWORD_EXPIRED(HttpStatus.UNAUTHORIZED),
     PASSWORD_CHANGE_REQUIRED(HttpStatus.FORBIDDEN),
     WRONG_CURRENT_PASSWORD(HttpStatus.UNPROCESSABLE_CONTENT),
     WEAK_PASSWORD(HttpStatus.UNPROCESSABLE_CONTENT),

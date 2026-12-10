@@ -649,7 +649,7 @@ public class ResultService implements JobHandler {
     private void forgetFamilySummaries(long classId) {
         List<Long> studentIds = jdbc.sql("select distinct student_id from enrollments where class_id = ?")
                 .param(classId).query(Long.class).list();
-        Runnable forget = () -> studentIds.forEach(id -> store.delete(ReportBookService.FAMILY_SUMMARY_KEY + id));
+        Runnable forget = () -> studentIds.forEach(id -> ReportBookService.familySummaryKeys(id).forEach(store::delete));
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {

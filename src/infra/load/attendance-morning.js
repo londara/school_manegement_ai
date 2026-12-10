@@ -46,6 +46,9 @@ export const options = {
     // A run that did no work must not pass: thresholds above have no samples when every login fails
     login_failed: ["count<1"],
     ...(EXPECT_SAVES ? { attendance_saved: ["count>0"] } : {}),
+    // RA-6-04: an empty Trend reads 0 and would pass the time limits, so every judged request must have samples
+    "http_reqs{name:sheet}": ["count>0"],
+    ...(EXPECT_SAVES ? { "http_reqs{name:save}": ["count>0"] } : {}),
   },
   noCookiesReset: true,                     // each teacher logs in once and keeps the session, like the phone
   summaryTrendStats: ["avg", "med", "p(95)", "p(99)", "max", "count"],

@@ -226,7 +226,11 @@ public class FamilyService {
     @Transactional(readOnly = true)
     public Summary summary(long studentId) {
         requireFamily(studentId);
-        String key = ReportBookService.FAMILY_SUMMARY_KEY + studentId;
+        // review minor 8: a student reading their own home sees the students' announcements, a parent the parents'
+        Long studentUser = jdbc.sql("select user_id from students where id = ?").param(studentId).query(Long.class)
+                .optional().orElse(null);
+        String audience = studentUser != null && studentUser == CurrentUsers.require().userId() ? "STUDENTS" : "PARENTS";
+        String key = ReportBookService.FAMILY_SUMMARY_KEY + studentId + ":" + audience;
         Summary cached = store.get(key).map(v -> json.readValue(v, Summary.class)).orElse(null);
         if (cached != null) {
             return cached;
@@ -240,7 +244,7 @@ public class FamilyService {
         // S6-T08: the latest announcements of the child's school and class (and its district, province, country)
         List<Map<String, Object>> news = child.placement() == null ? List.of()
                 : announcements.forChild(Long.parseLong(child.placement().schoolId()),
-                        Long.parseLong(child.placement().classId()), SUMMARY_ANNOUNCEMENTS).stream()
+                        Long.parseLong(child.placement().classId()), audience, SUMMARY_ANNOUNCEMENTS).stream()
                         .map(a -> Map.<String, Object>of("id", a.id(), "title", a.title(), "body", a.body(),
                                 "createdAt", a.createdAt()))
                         .toList();

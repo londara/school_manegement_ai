@@ -5,6 +5,8 @@ import java.util.Locale;
 import java.util.Map;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.auth.application.SessionService;
+import kh.sms.auth.application.TemporaryPasswordExpiry;
 import kh.sms.auth.application.TemporaryPasswords;
 import kh.sms.auth.infrastructure.AccountRepository;
 import kh.sms.communication.application.TelegramLinkService;
@@ -46,6 +48,8 @@ public class FamilyAccountService {
     private final PasswordEncoder passwords;
     private final AuditService audit;
     private final TelegramLinkService links;
+    private final TemporaryPasswordExpiry expiry;
+    private final SessionService sessions;
 
     /**
      * 생성자.
@@ -59,9 +63,14 @@ public class FamilyAccountService {
      * @param passwords password hashing
      * @param audit     audit log
      * @param links     Telegram link codes
+     * @param expiry    when temporary passwords stop working (RA-5-06)
+     * @param sessions  sessions (ended when a new temporary password is issued)
      */
     public FamilyAccountService(JdbcClient jdbc, AccessGuard guard, GuardianService guardians, StudentService students,
-            AccountRepository accounts, PasswordEncoder passwords, AuditService audit, TelegramLinkService links) {
+            AccountRepository accounts, PasswordEncoder passwords, AuditService audit, TelegramLinkService links,
+            TemporaryPasswordExpiry expiry, SessionService sessions) {
+        this.expiry = expiry;
+        this.sessions = sessions;
         this.jdbc = jdbc;
         this.guard = guard;
         this.guardians = guardians;
@@ -168,6 +177,58 @@ public class FamilyAccountService {
         return code;
     }
 
+    /**
+     * 보호자 로그인의 새 임시 비밀번호.
+     * Issues a new temporary password for a guardian's login (the old one expired or was forgotten before the
+     * parent linked Telegram). Same rule as making the login; all the parent's sessions end. Audited.
+     *
+     * @param guardianId guardian
+     * @return the login with its new temporary password (shown once)
+     */
+    // req: S7-T03 (RA-5-06), FR-AUTH-003, FR-AUTH-007
+    @Transactional
+    public NewLogin guardianPasswordReset(long guardianId) {
+        guardians.requireGuardianVisible(guardianId);
+        Long[] g = jdbc.sql("select user_id, registered_school_id from guardians where id = ?").param(guardianId)
+                .query((rs, n) -> new Long[] {(Long) rs.getObject(1, Long.class), rs.getLong(2)}).single();
+        if (g[0] == null) {
+            throw new ApiException(ErrorCode.NOT_FOUND);   // no login yet: make the login first
+        }
+        requireAllChildrensSchools(guardianId);
+        return reissue(g[0], g[1], "guardianId", guardianId);
+    }
+
+    /**
+     * 학생 로그인의 새 임시 비밀번호.
+     * Issues a new temporary password for a student's login; all the student's sessions end. Audited.
+     *
+     * @param studentId student
+     * @return the login with its new temporary password (shown once)
+     */
+    // req: S7-T03 (RA-5-06), FR-AUTH-003, FR-AUTH-007
+    @Transactional
+    public NewLogin studentPasswordReset(long studentId) {
+        long school = students.schoolOf(studentId);
+        guard.requireSchool(StudentService.STUDENT_EDIT, school);
+        Long user = jdbc.sql("select user_id from students where id = ?").param(studentId)
+                .query((rs, n) -> rs.getObject(1, Long.class)).single();
+        if (user == null) {
+            throw new ApiException(ErrorCode.NOT_FOUND);
+        }
+        return reissue(user, school, "studentId", studentId);
+    }
+
+    private NewLogin reissue(long userId, long schoolId, String linkKey, long linkId) {
+        String temporary = TemporaryPasswords.generate();
+        accounts.setTemporaryPassword(userId, passwords.encode(temporary), expiry.fromNow());
+        sessions.logoutEverywhere(userId, "PASSWORD_RESET");
+        audit.record(AuditEntry.of("RESET_PASSWORD", "users", userId, schoolId, null,
+                Map.of(linkKey, linkId, "mustChangePassword", true)));
+        String username = jdbc.sql("select username from users where id = ?").param(userId).query(String.class)
+                .single();
+        return new NewLogin(String.valueOf(userId), username, temporary);
+    }
+
     // S5-T13 (security review F1): the login opens every linked child's data, so the caller must manage the
     // students of every school those children attend — a clerk of school A cannot take over a parent whose
     // other child is at school B (404 as for anything outside the scope)
@@ -187,7 +248,8 @@ public class FamilyAccountService {
             throw new ApiException(ErrorCode.USERNAME_TAKEN);
         }
         String temporary = TemporaryPasswords.generate();
-        long userId = accounts.insert(username, passwords.encode(temporary), displayName, phone, null, "km");
+        long userId = accounts.insert(username, passwords.encode(temporary), displayName, phone, null, "km",
+                expiry.fromNow());
         jdbc.sql("insert into user_roles (user_id, role_id, scope_type) select ?, id, 'SELF' from roles where code = ?")
                 .param(userId).param(role).update();
         return new Created(userId, temporary);

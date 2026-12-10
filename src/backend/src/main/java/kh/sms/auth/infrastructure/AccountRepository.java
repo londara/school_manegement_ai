@@ -27,8 +27,10 @@ public class AccountRepository {
      * @param active        account enabled
      * @param failedLogins  wrong passwords in a row
      * @param lockedUntil   lock end, may be {@code null}
+     * @param temporaryPasswordExpiresAt when the temporary password stops working, or {@code null} (RA-5-06)
      */
-    public record LoginRow(long id, String passwordHash, boolean active, int failedLogins, Instant lockedUntil) {
+    public record LoginRow(long id, String passwordHash, boolean active, int failedLogins, Instant lockedUntil,
+            Instant temporaryPasswordExpiresAt) {
     }
 
     private final JdbcClient jdbc;
@@ -52,12 +54,14 @@ public class AccountRepository {
      */
     public Optional<LoginRow> findLogin(String username) {
         return jdbc.sql("""
-                        select id, password_hash, is_active, failed_login_count, locked_until
+                        select id, password_hash, is_active, failed_login_count, locked_until,
+                               temporary_password_expires_at
                         from users where lower(username) = lower(?)""")
                 .param(username)
                 .query((rs, n) -> new LoginRow(rs.getLong("id"), rs.getString("password_hash"),
                         rs.getBoolean("is_active"), rs.getInt("failed_login_count"),
-                        toInstant(rs.getTimestamp("locked_until"))))
+                        toInstant(rs.getTimestamp("locked_until")),
+                        toInstant(rs.getTimestamp("temporary_password_expires_at"))))
                 .optional();
     }
 
@@ -162,8 +166,26 @@ public class AccountRepository {
     public void updatePassword(long userId, String hash, boolean mustChangePassword) {
         jdbc.sql("""
                         update users set password_hash = ?, must_change_password = ?, password_changed_at = current_timestamp,
+                               temporary_password_expires_at = null,
                                failed_login_count = 0, locked_until = null, updated_at = current_timestamp where id = ?""")
                 .param(hash).param(mustChangePassword).param(userId).update();
+    }
+
+    /**
+     * 임시 비밀번호 발급 (다음 로그인 때 변경 필수, 기한 후 사용 불가).
+     * Sets a temporary password: it must be changed at the next login and stops working at {@code expiresAt}.
+     *
+     * @param userId    user ID
+     * @param hash      Argon2id hash of the temporary password
+     * @param expiresAt when it stops working (RA-5-06)
+     */
+    // req: S7-T03 (RA-5-06), FR-AUTH-003
+    public void setTemporaryPassword(long userId, String hash, Instant expiresAt) {
+        jdbc.sql("""
+                        update users set password_hash = ?, must_change_password = true, password_changed_at = current_timestamp,
+                               temporary_password_expires_at = ?,
+                               failed_login_count = 0, locked_until = null, updated_at = current_timestamp where id = ?""")
+                .param(hash).param(Timestamp.from(expiresAt)).param(userId).update();
     }
 
     /**
@@ -216,17 +238,19 @@ public class AccountRepository {
      * @param phone             phone or {@code null}
      * @param email             email or {@code null}
      * @param preferredLanguage {@code km} or {@code en}
+     * @param expiresAt         when the (temporary) password stops working, or {@code null} for no limit
      * @return the new user ID
      */
+    // req: FR-AUTH-003, S7-T03 (RA-5-06)
     public long insert(String username, String passwordHash, String displayName, String phone, String email,
-            String preferredLanguage) {
+            String preferredLanguage, Instant expiresAt) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("""
                         insert into users (username, password_hash, display_name, phone, email, preferred_language,
-                                           must_change_password)
-                        values (?, ?, ?, ?, ?, ?, true)""")
+                                           must_change_password, temporary_password_expires_at)
+                        values (?, ?, ?, ?, ?, ?, true, ?)""")
                 .param(username).param(passwordHash).param(displayName).param(phone).param(email)
-                .param(preferredLanguage)
+                .param(preferredLanguage).param(expiresAt == null ? null : Timestamp.from(expiresAt))
                 .update(keys, "id");
         return keys.getKeyAs(Long.class);
     }

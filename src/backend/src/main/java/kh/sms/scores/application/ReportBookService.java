@@ -38,8 +38,23 @@ public class ReportBookService {
 
     static final Duration CACHE_TTL = Duration.ofDays(7);
 
-    /** Redis key prefix (+ student ID) of the family home summary (FamilyService); dropped when a result is withdrawn. */
+    /**
+     * Redis key prefix (+ student ID + {@code :PARENTS} or {@code :STUDENTS}, the reader's audience) of the family
+     * home summary (FamilyService); dropped when a result is withdrawn.
+     */
     public static final String FAMILY_SUMMARY_KEY = "family:summary:";
+
+    /**
+     * 학생 한 명의 가족 요약 캐시 키 (부모용·학생 본인용).
+     * The family summary cache keys of one student: one per reader audience (review minor 8).
+     *
+     * @param studentId student
+     * @return both keys
+     */
+    // req: S7-T03 (review minor 8)
+    public static List<String> familySummaryKeys(long studentId) {
+        return List.of(FAMILY_SUMMARY_KEY + studentId + ":PARENTS", FAMILY_SUMMARY_KEY + studentId + ":STUDENTS");
+    }
 
     /**
      * 학생의 결과 1건 (목록).

@@ -70,6 +70,11 @@ export const options = {
     // A run that did no work must not pass: no login may fail and report books must have been read
     login_failed: ["count<1"],
     books_read: ["count>0"],
+    // RA-6-04: an empty Trend reads 0 and would pass the time limits, so every judged request must have samples
+    "http_reqs{name:book}": ["count>0"],
+    "http_reqs{name:children}": ["count>0"],
+    "http_reqs{name:summary}": ["count>0"],
+    "http_reqs{name:results}": ["count>0"],
   },
   noCookiesReset: true,
   summaryTrendStats: ["avg", "med", "p(95)", "p(99)", "max", "count"],

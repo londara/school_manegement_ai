@@ -375,6 +375,7 @@ All paths are under `/api/v1`.
 | API-STU-09 | PATCH | `/guardians/{guardianId}` | `STUDENT_EDIT` | Edit guardian | 1 |
 | API-STU-10 | POST | `/guardians/{guardianId}/account` | `STUDENT_EDIT` | Create a parent login and a Telegram link code | 1 |
 | API-STU-10a | POST | `/guardians/{guardianId}/telegram-link-code[?replace=true]` | `STUDENT_EDIT` | An 8-digit Telegram link code for the guardian's login, for a printed slip (10 min). `409 TELEGRAM_ALREADY_LINKED` when the parent already uses Telegram, unless `replace=true` (the UI asks first) | 1 |
+| API-STU-10b | POST | `/guardians/{guardianId}/account/password-reset`, `/students/{studentId}/account/password-reset` | `STUDENT_EDIT` | A new temporary password for the parent's or student's login (shown once, `no-store`); the old one stops working and all sessions end. Temporary passwords work **72 h** (`app.security.password.temporary-ttl`); a login after that answers `401 TEMP_PASSWORD_EXPIRED`, told only after the right password (RA-5-06, S7-T03) | 1 |
 | API-STU-11 | GET | `/students/{studentId}/history` | `STUDENT_VIEW` | Full timeline Grade 1 → 12 (`v_student_history`) | 1 |
 | API-STU-12 | POST | `/schools/{schoolId}/students/import` | `STUDENT_EDIT` | Import students + guardians + enrollments from Excel (job). Returns a row-by-row error report | 1 |
 | API-STU-13 | GET | `/students/import-template` | `STUDENT_EDIT` | Download the Excel template | 1 |
