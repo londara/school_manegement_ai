@@ -56,7 +56,7 @@ const posted = new Counter("announcements_posted");
 const expected = new Counter("telegram_expected");     // announcement messages that must arrive
 const delivered = new Counter("telegram_delivered");   // of those, arrived
 const lost = new Counter("telegram_lost");
-const doubled = new Counter("telegram_doubled");       // same text to the same chat more than once (any message)
+const doubled = new Counter("telegram_doubled");       // an announcement to the same chat more than once
 const peak = new Trend("telegram_peak_per_second");    // most messages in one calendar second (one sample)
 const peakSliding = new Trend("telegram_peak_any_1s"); // most messages in any 1 s window (one sample)
 const chatGap = new Trend("telegram_min_chat_gap_ms"); // shortest gap between two messages to one chat
@@ -256,9 +256,14 @@ export function teardown(data) {
     if (missing === 0 || Date.now() > until) break;
     sleep(2);
   }
-  // Doubles: the same text to the same chat more than once (any kind of message)
+  // Doubles: one of this run's announcements to the same chat more than once. The bot's answers are left out:
+  // each chat writes several updates and rightly gets the same help text for each (a resent update is shown by
+  // the webhook's "handled once" check, not here)
   const count = new Map();
-  for (const m of items) count.set(`${m.chatId}|${m.text}`, (count.get(`${m.chatId}|${m.text}`) ?? 0) + 1);
+  for (const m of items) {
+    if (!want.has(`${m.chatId}|${m.text.split("\n")[0]}`)) continue;
+    count.set(`${m.chatId}|${m.text}`, (count.get(`${m.chatId}|${m.text}`) ?? 0) + 1);
+  }
   let twice = 0;
   for (const c of count.values()) if (c > 1) twice += c - 1;
   doubled.add(twice);

@@ -164,7 +164,7 @@ guardian`, guardians 1, 3, 5 …) and then checks:
 |---|---|
 | at most `LIMIT` (30) messages in any calendar second | Telegram's limit per bot (ADR-010; the backend aims at 25 / s) |
 | shortest gap between two messages to one chat ≥ 900 ms | ~1 message / s per chat (Telegram) |
-| lost = 0, doubled = 0 | no announcement missing, no text sent twice to one chat (any kind of message) |
+| lost = 0, doubled = 0 | no announcement missing, none sent twice to one chat (the bot rightly answers each update, so its answers are not counted) |
 | at least one announcement posted and delivered, no failed director login | a run that did no work must not pass |
 
 It also prints the most messages in *any* 1-second window, the 429 answers the mock gave, the delivery rate and

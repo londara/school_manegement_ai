@@ -12,8 +12,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import kh.sms.communication.notify.MessageKind;
 import kh.sms.communication.notify.NotificationRepository;
 import kh.sms.communication.notify.NotificationRepository.NewMessage;
+import io.micrometer.core.instrument.MeterRegistry;
 import kh.sms.communication.telegram.TelegramClient;
+import kh.sms.communication.telegram.TelegramProperties;
+import kh.sms.communication.telegram.TelegramRateLimiter;
 import kh.sms.communication.telegram.TelegramSender;
+import kh.sms.shared.config.AppProperties;
+import org.mockito.Mockito;
 import kh.sms.shared.db.SystemScope;
 import kh.sms.shared.redis.InMemoryFastStore;
 import kh.sms.support.RecordingTelegramClient;
@@ -89,6 +94,14 @@ class TelegramSenderIntegrationTest {
     private MutableClock clock;
     @Autowired
     private PlatformTransactionManager txManager;
+    @Autowired
+    private TelegramRateLimiter limiter;
+    @Autowired
+    private TelegramProperties properties;
+    @Autowired
+    private AppProperties app;
+    @Autowired
+    private MeterRegistry meters;
 
     private long alice;
     private long bob;
@@ -237,5 +250,30 @@ class TelegramSenderIntegrationTest {
         assertThat(texts()).containsExactly("Your code: 123456");
         assertThat(jdbc.sql("select message from notifications where dedupe_key = 'k-code'").query(String.class)
                 .optional()).as("the code is not kept once sent").isEmpty();
+    }
+
+    @Test
+    void theBackgroundSenderClaimsAndSendsUntilStopped() throws InterruptedException {
+        // the test context keeps its sender off; a second one with the loop on, on the same beans
+        TelegramProperties on = Mockito.spy(properties);
+        Mockito.doReturn(true).when(on).senderEnabled();
+        Mockito.doReturn(Duration.ofMillis(20)).when(on).pollInterval();
+        TelegramSender running = new TelegramSender(repository, telegram, limiter, on, app, meters, clock);
+        queue(alice, null, MessageKind.ANNOUNCEMENT, "from the loop", "k-loop", null);
+
+        running.start();
+        try {
+            assertThat(running.isRunning()).isTrue();
+            long until = System.currentTimeMillis() + 10_000;
+            while (!"SENT".equals(status("k-loop")) && System.currentTimeMillis() < until) {
+                Thread.sleep(20);
+            }
+        } finally {
+            running.stop();
+        }
+
+        assertThat(status("k-loop")).isEqualTo("SENT");
+        assertThat(texts()).containsExactly("from the loop");
+        assertThat(running.isRunning()).isFalse();
     }
 }
