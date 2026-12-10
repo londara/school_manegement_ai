@@ -2,7 +2,7 @@
 
 > **Sprint**: 7 (weeks 17–18) · **Plan**: [sprint-7-tasks.md](../design/sprint-7-tasks.md) (AGREED by PM 2026-12-10)
 > **Tracking**: flow project *Daily Work* (1037205) — Sprint 7 Parts A–D
-> **Status**: **Closed 2026-12-10 (PM: "yes do it and fix now")**. T08 then done in the plain layout (PM: "please complete"). T01, the T12 full-size runs and T13 are carried over to the Quality phase, and so is T08's district form layout ([retro](SPRINT-7-RETRO.md) §6). 7-dimension **90.25**; PM gate pending.
+> **Status**: **Closed 2026-12-10 (PM: "yes do it and fix now")**. T08 then done in the plain layout (PM: "please complete"). T01, the T12 full-size runs and T13 are carried over to the Quality phase, and so is T08's district form layout ([retro](SPRINT-7-RETRO.md) §6). 7-dimension **90.25**; **PM gate passed 2026-12-10**.
 
 ---
 

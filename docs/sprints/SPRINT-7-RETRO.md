@@ -1,7 +1,7 @@
 # Sprint Retrospective — Sprint 7
 
 > **Sprint**: 7 (weeks 17–18, the last build sprint) · **Log**: [SPRINT-7-LOG.md](SPRINT-7-LOG.md) · **Plan**: [sprint-7-tasks.md](../design/sprint-7-tasks.md)
-> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: **Closed on the PM's instruction (2026-12-10)**: unfinished tasks carried over to the Quality phase (weeks 19–21). S7-T08 was then finished in the plain layout on the PM's request, which raises the score from 89.25 to **90.25** (§5)
+> **Written**: 2026-12-10 by team-leader (Claude) · **Status**: **Closed on the PM's instruction (2026-12-10)**: unfinished tasks carried over to the Quality phase (weeks 19–21). S7-T08 was then finished in the plain layout on the PM's request, which raises the score from 89.25 to **90.25** (§5). **PM gate passed 2026-12-10**
 
 ---
 
@@ -96,4 +96,4 @@ The Quality phase already includes a national-scale load test (DEV-PLAN §4.2), 
 - [x] code-reviewer verdict: APPROVE WITH FIXES; all major and minor findings fixed with tests, m-6 left to the PM
 - [x] security-auditor: conditional approve, nothing ≥ CVSS 7.0; SEC-01 to SEC-05 fixed with tests
 - [x] Retro written with owners and dates
-- [ ] PM gate approval: **waiting**
+- [x] PM gate approval: **2026-12-10, 90.25 approved**. Next: the Quality phase (weeks 19–21) with the carry-overs in §6
