@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -413,6 +414,12 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         long moving = student(schoolA, code);
         owner.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, "
                 + "date '2040-11-01')").param(moving).param(classA).param(schoolA).update();
+        // S7-T06: A enters a national exam result under RLS (jsonb subject grades)
+        String exam = JsonPath.read(mvc.perform(json(post("/api/v1/schools/" + schoolA + "/national-exams"), directorA,
+                        "{\"studentCode\":\"" + code + "\",\"academicYearId\":" + year + ",\"examType\":\"GRADE_9\","
+                        + "\"overallGrade\":\"C\",\"subjectGrades\":{\"MATH\":\"B\"}}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.subjectGrades.MATH").value("B"))
+                .andReturn().getResponse().getContentAsString(), "$.examResultId");
 
         String body = mvc.perform(json(post("/api/v1/transfers"), directorA, "{\"studentId\":" + moving
                         + ",\"toSchoolId\":" + schoolB + ",\"transferType\":\"MID_YEAR\",\"reason\":\"moved\","
@@ -449,6 +456,14 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
                 .andExpect(jsonPath("$.years[2].status").value("ACTIVE"))
                 .andExpect(jsonPath("$.transfers[0].status").value("ACCEPTED"));
         mvc.perform(get("/api/v1/students/" + moving + "/history").cookie(directorA)).andExpect(status().isNotFound());
+        // S7-T06: the result stays on A's list and A still corrects it after the student left; B reads it
+        mvc.perform(json(put("/api/v1/national-exams/" + exam), directorA, "{\"overallGrade\":\"B\",\"version\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.overallGrade").value("B"));
+        mvc.perform(get("/api/v1/schools/" + schoolA + "/national-exams").param("academicYearId", String.valueOf(year))
+                        .param("examType", "GRADE_9").cookie(directorA))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.results[0].studentCode").value(code));
+        mvc.perform(get("/api/v1/students/" + moving + "/national-exams").cookie(directorB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].overallGrade").value("B"));
     }
 
     // req: S5-T08 — promotion through the app role: preview as the director, the job in worker scope

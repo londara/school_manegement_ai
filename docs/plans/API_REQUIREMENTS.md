@@ -507,9 +507,9 @@ Idempotency-Key: 7aa2...
 
 | ID | Method | Path | Permission | Description | Phase |
 |---|---|---|---|---|---|
-| API-NEX-01 | POST | `/national-exams/import` | `SYSTEM_ADMIN` | Import Grade 9 / Grade 12 results (job) | 1 |
-| API-NEX-02 | GET | `/students/{studentId}/national-exams` | `RESULT_VIEW`, parent | A student's national exam results | 1 |
-| API-NEX-03 | GET | `/schools/{schoolId}/national-exams?academicYearId=&examType=` | `RESULT_VIEW` | School pass list | 1 |
+| API-NEX-01 | POST · PUT | `/schools/{schoolId}/national-exams` (one result) · `/national-exams/{id}` `{…, version}` · `/schools/{schoolId}/national-exams/import` `{fileId, academicYearId, examType}` (job) · GET `/national-exams/import-template` | `STUDENT_EDIT` of the school the exam was sat from (BR-041: entered or imported **by the school** from the official published results; was `SYSTEM_ADMIN`) | Matched to the student **by student code at this school only**; an unmatched code is reported (`STUDENT_CODE_NOT_FOUND`), never guessed. One result per student, year and exam (`409 NATIONAL_EXAM_EXISTS`); grade A–F, `passed` defaults to "not F"; subject grades `{code: grade}`. Import: row-by-row errors, nothing on any error, a result on record is replaced. Columns provisional until the official list sample (S7 §4) | 1 |
+| API-NEX-02 | GET | `/students/{studentId}/national-exams` | `RESULT_VIEW` (student's current school) · the student's family | A student's national exam results, also those sat from an earlier school (read with system scope after the check) | 1 |
+| API-NEX-03 | GET | `/schools/{schoolId}/national-exams?academicYearId=&examType=` | `RESULT_VIEW` | School list with `sat`, `passed`, `female`; students who moved on stay on it | 1 |
 
 ### 9.15 Transfers, Certificates, Prior Education (`API-TRF`)
 

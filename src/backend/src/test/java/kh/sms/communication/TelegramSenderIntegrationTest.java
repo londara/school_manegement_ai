@@ -134,6 +134,15 @@ class TelegramSenderIntegrationTest {
         return jdbc.sql("select status from notifications where dedupe_key = ?").param(key).query(String.class).single();
     }
 
+    /**
+     * The per-chat gap is kept in the fast store in real time, while this test freezes the app clock: after moving
+     * the clock forward, forget the gaps, or a fast machine is still inside the 1 ms gap and the message waits again
+     * (the full suite failed by timing).
+     */
+    private void forgetChatGaps() {
+        store.clear();
+    }
+
     private List<String> texts() {
         return telegram.sent().stream().map(SentMessage::text).toList();
     }
@@ -152,6 +161,7 @@ class TelegramSenderIntegrationTest {
         // whether it waits depends on the machine's speed: only the order is checked)
         assertThat(texts()).startsWith("reply", "absence", "results");
         clock.advance(Duration.ofSeconds(1));
+        forgetChatGaps();
         sender.runPending();
 
         assertThat(texts()).containsExactly("reply", "absence", "results", "announcement");
@@ -197,6 +207,7 @@ class TelegramSenderIntegrationTest {
         assertThat(status("k-flaky")).isEqualTo("PENDING");
         assertThat(sender.runPending()).as("back-off: not before 15 s").isZero();
         clock.advance(Duration.ofSeconds(16));
+        forgetChatGaps();
         telegram.answerNext(new TelegramClient.Failed("502 Bad Gateway"));
         sender.runPending();
         // max-attempts=2: the first message failed twice → FAILED; the second got through on its second try

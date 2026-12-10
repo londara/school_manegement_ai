@@ -82,6 +82,8 @@ public enum ErrorCode {
     TRANSFER_NOT_PENDING(HttpStatus.CONFLICT),
     /** A prior year record for that year and grade exists. */
     PRIOR_YEAR_EXISTS(HttpStatus.CONFLICT),
+    /** The student already has a result for that year and exam. */
+    NATIONAL_EXAM_EXISTS(HttpStatus.CONFLICT),
     /** No student with that code at the school (imports). */
     STUDENT_CODE_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT),
     GRADE_MISMATCH(HttpStatus.UNPROCESSABLE_CONTENT),
