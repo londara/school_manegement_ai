@@ -108,6 +108,23 @@ describe("TransfersList", () => {
     expect(within(dialog).queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
     expect(within(dialog).getAllByRole("button", { name: "Close" }).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText("03/02/2014")).toBeInTheDocument();
+  });
+
+  // req: S7-T14 security review SEC-01 (rest) — the server leaves out the date of birth of a rejected transfer
+  it("shows no date of birth line when the server sends none", async () => {
+    const rejected: TransferRow = { ...ROW, status: "REJECTED", rejectReason: "Full", dateOfBirth: null, version: 1 };
+    routeFetch([
+      ["GET", "/api/v1/schools/1/transfers", () => json(200, page([rejected]))],
+      ["GET", "/api/v1/transfers/21", () => json(200, { transfer: rejected, history: [] })],
+      ["GET", "/api/v1/schools/1/classes", () => json(200, { academicYearId: "3", items: [] })],
+    ]);
+    renderWithProviders(<TransfersList schoolId="1" canEdit={false} />);
+    const ui = userEvent.setup();
+    await ui.click(await screen.findByRole("button", { name: "Open" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sok Dara")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/2014/)).not.toBeInTheDocument();
   });
 });
 

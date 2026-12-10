@@ -292,6 +292,89 @@ class TransferIntegrationTest {
                 .param(student).query(Long.class).single()).isEqualTo(1);
     }
 
+    // req: S7-T14 code review m-2
+    @Test
+    void acceptRefusesAPastYearsClassAndAFirstDayOutsideTheStay() throws Exception {
+        LocalDate today = LocalDate.now();
+        String old = TestAccounts.unique("O").substring(0, 10);
+        jdbc.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)")
+                .params(old, today.minusDays(500), today.minusDays(150)).update();
+        long oldYear = jdbc.sql("select id from academic_years where name = ?").param(old).query(Long.class).single();
+        long pastClass = createClass(schoolB, oldYear, 7, "7Old");
+        String id = requested("MID_YEAR", schoolB);
+        String leftOn = jdbc.sql("select cast(left_on as varchar) from enrollments where student_id = ? and class_id = ?")
+                .params(student, class7A).query(String.class).single();
+
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + pastClass + "}")
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].field").value("classId"));
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + class7B
+                + ",\"enrolledOn\":\"" + LocalDate.parse(leftOn).minusDays(1) + "\"}")
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + class7B
+                + ",\"enrolledOn\":\"" + today.plusDays(201) + "\"}")
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+        assertThat(jdbc.sql("select count(*) from enrollments where student_id = ?").param(student).query(Long.class)
+                .single()).isEqualTo(1);
+        // the day A recorded as the last day is a valid first day at B
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + class7B
+                + ",\"enrolledOn\":\"" + leftOn + "\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+    }
+
+    // req: S7-T14 security review SEC-01 (rest)
+    @Test
+    void afterARejectTheReceivingSchoolNoLongerSeesTheDateOfBirth() throws Exception {
+        String id = requested("MID_YEAR", schoolB);
+        mvc.perform(get("/api/v1/schools/" + schoolB + "/transfers").cookie(directorB))
+                .andExpect(jsonPath("$.items[0].dateOfBirth").value("2013-03-04"));
+        send(post("/api/v1/transfers/" + id + "/reject"), directorB, "{\"version\":0,\"reason\":\"Class is full\"}")
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/schools/" + schoolB + "/transfers").cookie(directorB))
+                .andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].dateOfBirth").doesNotExist())
+                .andExpect(jsonPath("$.items[0].nameKh").value("ផ្ទេរ"));
+        mvc.perform(get("/api/v1/transfers/" + id).cookie(directorB)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.transfer.dateOfBirth").doesNotExist());
+        // the sending school still sees its own student in full
+        mvc.perform(get("/api/v1/schools/" + schoolA + "/transfers").param("direction", "outgoing").cookie(directorA))
+                .andExpect(jsonPath("$.items[0].dateOfBirth").value("2013-03-04"));
+        mvc.perform(get("/api/v1/transfers/" + id).cookie(directorA))
+                .andExpect(jsonPath("$.transfer.dateOfBirth").value("2013-03-04"));
+    }
+
+    // req: S7-T14 code review m-8
+    @Test
+    void whenTheSendingSchoolEnrollsTheStudentAgainTheWaitingTransferCannotMakeASecondEnrollment() throws Exception {
+        String accepted = requested("MID_YEAR", schoolB);
+        // A takes the student back in another class while the transfer still waits
+        jdbc.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on) values (?, ?, ?, ?)")
+                .params(student, class6A, schoolA, LocalDate.now()).update();
+        send(post("/api/v1/transfers/" + accepted + "/accept"), directorB, "{\"version\":0,\"classId\":" + class7B + "}")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_ENROLLED"));
+        assertThat(jdbc.sql("select school_id from students where id = ?").param(student).query(Long.class).single())
+                .isEqualTo(schoolA);
+
+        // rejecting it then does not bring the first enrollment back: still exactly one ACTIVE
+        send(post("/api/v1/transfers/" + accepted + "/reject"), directorB, "{\"version\":0,\"reason\":\"Went back\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REJECTED"));
+        assertThat(enrollmentStatus(class7A)).isEqualTo("TRANSFERRED_OUT");
+        assertThat(enrollmentStatus(class6A)).isEqualTo("ACTIVE");
+
+        // the same for a cancel by the sending school
+        jdbc.sql("update enrollments set status = 'TRANSFERRED_OUT', left_on = ? where student_id = ? and class_id = ?")
+                .params(LocalDate.now(), student, class6A).update();
+        jdbc.sql("update enrollments set status = 'ACTIVE', left_on = null where student_id = ? and class_id = ?")
+                .params(student, class7A).update();
+        String cancelled = requested("MID_YEAR", schoolB);
+        jdbc.sql("update enrollments set status = 'ACTIVE', left_on = null where student_id = ? and class_id = ?")
+                .params(student, class6A).update();
+        send(post("/api/v1/transfers/" + cancelled + "/cancel"), directorA, "{\"version\":0}")
+                .andExpect(status().isOk());
+        assertThat(enrollmentStatus(class7A)).isEqualTo("TRANSFERRED_OUT");
+        assertThat(jdbc.sql("select count(*) from enrollments where student_id = ? and status = 'ACTIVE'")
+                .param(student).query(Long.class).single()).isEqualTo(1);
+    }
+
     @Test
     void theSendingSchoolFindsReceivingSchoolsAnywhere() throws Exception {
         String nameB = jdbc.sql("select name_kh from schools where id = ?").param(schoolB).query(String.class).single();

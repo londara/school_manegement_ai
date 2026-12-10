@@ -115,8 +115,8 @@ function IncomingDialog({ row, schoolId, canEdit, onClose }: {
           {row.nameLatin && (<><dt className="text-muted-foreground">{t("people.nameLatin")}</dt><dd>{row.nameLatin}</dd></>)}
           <dt className="text-muted-foreground">{t("people.gender")}</dt>
           <dd>{t(`people.genders.${row.gender}`)}</dd>
-          <dt className="text-muted-foreground">{t("people.dateOfBirth")}</dt>
-          <dd>{formatDay(row.dateOfBirth, locale)}</dd>
+          {row.dateOfBirth && (<><dt className="text-muted-foreground">{t("people.dateOfBirth")}</dt>
+            <dd>{formatDay(row.dateOfBirth, locale)}</dd></>)}
           {row.gradeId !== null && (<><dt className="text-muted-foreground">{t("people.students.grade")}</dt>
             <dd>{t("records.grade", { grade: num(row.gradeId) })}</dd></>)}
           <dt className="text-muted-foreground">{t("records.transfers.from")}</dt>

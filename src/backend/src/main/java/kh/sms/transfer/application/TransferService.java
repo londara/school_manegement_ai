@@ -378,14 +378,23 @@ public class TransferService {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
             guard.requireSchool(MANAGE, w.toSchoolId());
-            // the class must be the receiving school's own (read in the user's scope)
-            long[] cls = jdbc.sql("select school_id, academic_year_id from classes where id = ?").param(a.classId())
-                    .query((rs, n) -> new long[] {rs.getLong(1), rs.getLong(2)}).optional()
+            // the class must be the receiving school's own (read in the user's scope) and of a year not yet over
+            // (code review m-2: no enrollment into a past year's class)
+            record Cls(long schoolId, long yearId, LocalDate yearEnd) {
+            }
+            Cls cls = jdbc.sql("""
+                            select c.school_id, c.academic_year_id, y.end_date
+                            from classes c join academic_years y on y.id = c.academic_year_id where c.id = ?""")
+                    .param(a.classId())
+                    .query((rs, n) -> new Cls(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate())).optional()
                     .orElseThrow(() -> fieldError("classId", FieldErrorCode.INVALID_VALUE));
-            if (cls[0] != w.toSchoolId()) {
+            if (cls.schoolId() != w.toSchoolId() || cls.yearEnd().isBefore(SchoolTime.today(clock))) {
                 throw fieldError("classId", FieldErrorCode.INVALID_VALUE);
             }
-            return new Checked(user, w.toSchoolId(), cls[1]);
+            if (a.enrolledOn() != null && a.enrolledOn().isAfter(cls.yearEnd())) {
+                throw new ApiException(ErrorCode.INVALID_DATE_RANGE);
+            }
+            return new Checked(user, w.toSchoolId(), cls.yearId());
         });
         LocalDate day = a.enrolledOn() != null ? a.enrolledOn() : SchoolTime.today(clock);
         boolean repeater = Boolean.TRUE.equals(a.repeater());
@@ -397,6 +406,15 @@ public class TransferService {
             // the student row is locked like a request does, so a re-enrollment at A cannot slip in between the
             // check below and the insert (code review m-1: that ended as a 500 from the unique index)
             jdbc.sql("select id from students where id = ? for update").param(w.studentId()).query(Long.class).single();
+            // code review m-2: the first day at B is not before the last day at A
+            if (w.fromEnrollmentId() != null) {
+                LocalDate left = jdbc.sql("select left_on from enrollments where id = ?").param(w.fromEnrollmentId())
+                        .query((rs, n) -> rs.getDate(1) == null ? null : rs.getDate(1).toLocalDate())
+                        .optional().orElse(null);
+                if (left != null && day.isBefore(left)) {
+                    throw new ApiException(ErrorCode.INVALID_DATE_RANGE);
+                }
+            }
             // BR-002: never two ACTIVE enrollments (the sending school may have enrolled the student again)
             jdbc.sql("""
                             select s.name_kh, c.name, sc.name_kh from enrollments e
@@ -524,6 +542,9 @@ public class TransferService {
         // only for this school's transfers (checked above)
         List<TransferRow> rows = systemReads.read(() -> jdbc.sql(sql.toString()).params(params)
                 .query((rs, n) -> row(rs)).list());
+        if (incoming) {
+            rows = rows.stream().map(TransferService::receiverView).toList();
+        }
         return Cursor.page(rows, size, r -> Long.parseLong(r.id()));
     }
 
@@ -536,13 +557,14 @@ public class TransferService {
      */
     // req: API-TRF-02, FR-TRF-002, PM 2026-12-10 (summary only)
     public TransferDetail get(long id) {
-        userTx.executeWithoutResult(s -> {
+        Boolean sender = userTx.execute(s -> {
             guard.require(MANAGE);
             Waiting w = waiting(id, false);
-            requireEitherSchool(w);
+            return requireEitherSchool(w);
         });
         return systemReads.read(() -> {
-            TransferRow t = jdbc.sql(ROW_SQL + "where t.id = ?").param(id).query((rs, n) -> row(rs)).single();
+            TransferRow row = jdbc.sql(ROW_SQL + "where t.id = ?").param(id).query((rs, n) -> row(rs)).single();
+            TransferRow t = Boolean.TRUE.equals(sender) ? row : receiverView(row);
             // S7-SEC-01: the history helps decide; once decided, neither school may follow the student's later years
             if (!"REQUESTED".equals(t.status())) {
                 return new TransferDetail(t, List.of());
@@ -653,19 +675,37 @@ public class TransferService {
         }
     }
 
-    private void requireEitherSchool(Waiting w) {
-        for (Long school : new Long[] {w.fromSchoolId(), w.toSchoolId()}) {
-            if (school == null) {
+    /** The caller must manage one of the two schools; {@code true} when it manages the sending school. */
+    private boolean requireEitherSchool(Waiting w) {
+        Long[] schools = {w.fromSchoolId(), w.toSchoolId()};
+        for (int i = 0; i < schools.length; i++) {
+            if (schools[i] == null) {
                 continue;
             }
             try {
-                guard.requireSchool(MANAGE, school);
-                return;
+                guard.requireSchool(MANAGE, schools[i]);
+                return i == 0;
             } catch (ApiException outside) {
                 // try the other school
             }
         }
         throw new ApiException(ErrorCode.NOT_FOUND);
+    }
+
+    /**
+     * 받는 학교가 보는 행: 거절·취소된 전학은 생년월일을 숨김.
+     * The row as the receiving school sees it: once a transfer was rejected or cancelled the student never came, so
+     * the date of birth is no longer shown (security review S7-SEC-01, rest).
+     */
+    // req: S7-SEC-01, PM 2026-12-10 (summary only until accepted)
+    static TransferRow receiverView(TransferRow r) {
+        if (!"REJECTED".equals(r.status()) && !"CANCELLED".equals(r.status())) {
+            return r;
+        }
+        return new TransferRow(r.id(), r.status(), r.transferType(), r.reason(), r.transferLetterNo(),
+                r.rejectReason(), r.requestedAt(), r.decidedAt(), r.version(), r.studentId(), r.studentCode(),
+                r.nameKh(), r.nameLatin(), r.gender(), null, r.gradeId(), r.fromSchoolId(), r.fromSchoolName(),
+                r.toSchoolId(), r.toSchoolName());
     }
 
     private TransferRow read(long id) {

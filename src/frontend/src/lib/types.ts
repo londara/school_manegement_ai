@@ -728,7 +728,7 @@ export type TransferRow = {
   nameKh: string;
   nameLatin: string | null;
   gender: "M" | "F";
-  dateOfBirth: string;
+  dateOfBirth: string | null;
   gradeId: number | null;
   fromSchoolId: string | null;
   fromSchoolName: string | null;
