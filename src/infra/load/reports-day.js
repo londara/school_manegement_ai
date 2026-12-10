@@ -120,6 +120,7 @@ if (transferSchools >= 2) {
   // two VUs per pair: B's director and B's admin, one round over the pair's transfers each, both at once
   scenarios.transfers = { executor: "per-vu-iterations", exec: "transfers", vus: transferSchools, iterations: 1, maxDuration: "5m" };
   thresholds["http_req_duration{name:accept}"] = ["p(95)<300", "p(99)<800"];   // NFR-PERF-03
+  thresholds["http_reqs{name:accept}"] = ["count>0"];
   thresholds.transfer_accepted = [`count==${(transferSchools / 2) * TRANSFERS}`];
   thresholds.transfer_wrong = ["count<1"];
 }
@@ -312,7 +313,7 @@ export function officers() {
 
 /** B's director (even VU) or admin (odd VU) accepts every transfer of the pair at once with the other. */
 export function transfers(data) {
-  const n = exec.vu.idInScenario - 1;
+  const n = exec.scenario.iterationInTest;     // 0 .. 2 × pairs − 1: one iteration per VU
   const pair = data.pairs[Math.floor(n / 2)];
   if (!pair) return;
   const who = `syn.s${pad(pair.b, 5)}.${n % 2 === 0 ? "director" : "admin"}`;
