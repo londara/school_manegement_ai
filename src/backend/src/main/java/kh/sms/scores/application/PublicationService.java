@@ -104,6 +104,10 @@ public class PublicationService {
         ClassInfo cls = results.classInfo(classId);
         CurrentUser user = guard.require(ResultService.APPROVE);
         guard.requireSchool(ResultService.APPROVE, cls.schoolId());
+        // MN-02: a queued calculation would later replace (and withdraw) what is published now, with no confirmation
+        if (results.calculating(cls.schoolId())) {
+            throw new ApiException(ErrorCode.CALCULATION_IN_PROGRESS);
+        }
         List<PeriodInfo> periods = results.neededPeriods(cls.yearId(), type, periodId, semesterId);
         Long period = type == ResultType.PERIOD ? periodId : null;
         Long semester = type == ResultType.SEMESTER ? semesterId : null;

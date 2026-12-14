@@ -136,9 +136,11 @@ public class ReportRefreshJob implements JobHandler {
         int done = 0;
         Instant lastBeat = clock.instant();
         int failed = 0;
+        int unreadable = 0;
         for (School school : schools) {
             try {
-                perSchool.executeWithoutResult(s -> refresh(school, yearId));
+                Integer u = perSchool.execute(s -> refresh(school, yearId));
+                unreadable += u == null ? 0 : u;
                 done++;
             } catch (RuntimeException e) {
                 failed++;
@@ -152,21 +154,29 @@ public class ReportRefreshJob implements JobHandler {
                 lastBeat = clock.instant();
                 int d = done;
                 int f = failed;
-                perSchool.executeWithoutResult(s -> jdbc.sql(
-                                "update report_refresh_runs set schools_done = ?, schools_failed = ? where id = ?")
-                        .param(d).param(f).param(runId).update());
+                int u = unreadable;
+                perSchool.executeWithoutResult(s -> jdbc.sql("""
+                                update report_refresh_runs set schools_done = ?, schools_failed = ?,
+                                       sensitive_unreadable = ? where id = ?""")
+                        .param(d).param(f).param(u).param(runId).update());
                 context.progress(schools.isEmpty() ? 100 : handled * 100 / schools.size(),
                         handled + " / " + schools.size());
             }
         }
         int d = done;
         int f = failed;
+        int u = unreadable;
+        if (u > 0) {
+            // MN-08: after a bad key rotation the ID Poor and disability counts would silently drop; the run fails
+            LOG.error("Report refresh: class S fields of {} students could not be read; run {} marked FAILED", u, runId);
+        }
         perSchool.executeWithoutResult(s -> jdbc.sql("""
-                        update report_refresh_runs set schools_done = ?, schools_failed = ?, finished_at = ?, status = ?
+                        update report_refresh_runs set schools_done = ?, schools_failed = ?, sensitive_unreadable = ?,
+                               finished_at = ?, status = ?
                         where id = ?""")
-                .param(d).param(f).param(Timestamp.from(clock.instant())).param(f == 0 ? "SUCCEEDED" : "FAILED")
-                .param(runId).update());
-        return JobResult.of(Map.of("schools", done, "failed", failed, "runId", runId));
+                .param(d).param(f).param(u).param(Timestamp.from(clock.instant()))
+                .param(f == 0 && u == 0 ? "SUCCEEDED" : "FAILED").param(runId).update());
+        return JobResult.of(Map.of("schools", done, "failed", failed, "unreadable", unreadable, "runId", runId));
     }
 
     /**
@@ -175,9 +185,11 @@ public class ReportRefreshJob implements JobHandler {
      *
      * @param school school
      * @param yearId year
+     * @return students whose class S fields could not be read (counted as neither ID Poor nor disabled, MN-08)
      */
-    // req: BR-060, BR-061
-    void refresh(School school, long yearId) {
+    // req: BR-060, BR-061, MN-08 (release review)
+    int refresh(School school, long yearId) {
+        int[] unreadable = {0};
         List<Enrolled> rows = jdbc.sql("""
                         select c.grade_id, e.student_id, s.gender, e.status, e.is_repeater, s.sensitive_enc,
                                s.sensitive_key_id
@@ -210,7 +222,7 @@ public class ReportRefreshJob implements JobHandler {
                         c.repeaters++;
                         c.repeatersFemale += female ? 1 : 0;
                     }
-                    Sensitive s = sensitive(e);
+                    Sensitive s = sensitive(e, unreadable);
                     if (s != null && Boolean.TRUE.equals(s.isIdPoor())) {
                         c.idPoor++;
                         c.idPoorFemale += female ? 1 : 0;
@@ -263,9 +275,10 @@ public class ReportRefreshJob implements JobHandler {
                     .param(c.transferredOut).param(c.classes).param(now)
                     .update();
         }
+        return unreadable[0];
     }
 
-    private Sensitive sensitive(Enrolled e) {
+    private Sensitive sensitive(Enrolled e, int[] unreadable) {
         if (e.sensitive() == null) {
             return null;
         }
@@ -274,6 +287,7 @@ public class ReportRefreshJob implements JobHandler {
         } catch (RuntimeException ex) {
             // counted as "not known"; the student ID only, never the content
             LOG.warn("Report refresh: class S fields of student {} could not be read", e.studentId());
+            unreadable[0]++;
             return null;
         }
     }

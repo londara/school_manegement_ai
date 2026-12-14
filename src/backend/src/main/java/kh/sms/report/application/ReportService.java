@@ -524,6 +524,31 @@ public class ReportService {
                 size, dropoutsOnly));
     }
 
+    /**
+     * 내보내기 범위의 가장 오래된 갱신 시각.
+     * The oldest refresh time of the rows an export uses, read once, so the Excel file can be written page by page
+     * with "data as of" in its title lines (CX-3-02). No rights check: see {@link #exportPage}.
+     *
+     * @param scope        the checked scope
+     * @param dropoutsOnly the dropout report
+     * @return ISO instant, or {@code null} when there are no rows
+     */
+    // req: API-RPT-06, CX-3-02 (release review)
+    public String exportDataAsOf(ExportScope scope, boolean dropoutsOnly) {
+        Area area = new Area(scope.level(), scope.areaId());
+        return readOnly.execute(s -> {
+            var sql = jdbc.sql("select min(r.refreshed_at) from report_school_grade_summary r where "
+                    + "r.academic_year_id = ? and " + filter(area) + (dropoutsOnly ? " and r.dropouts_total > 0" : ""))
+                    .param(scope.academicYearId());
+            if (area.id() != null) {
+                sql = sql.param(area.id());
+            }
+            // min() over no rows is one row holding null
+            List<Timestamp> oldest = sql.query((rs, n) -> rs.getTimestamp(1)).list();
+            return oldest.isEmpty() ? null : instant(oldest.get(0));
+        });
+    }
+
     private static String filter(Area area) {
         return switch (area.level()) {
             case "SCHOOL" -> "r.school_id = ?";

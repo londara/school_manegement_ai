@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 import java.util.Map;
+import kh.sms.shared.db.SystemScope;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,6 +29,8 @@ class AuditServiceTest {
     private TransactionTemplate tx;
     @Autowired
     private JdbcClient jdbc;
+    @Autowired
+    private AuditChainJob chainCheck;
 
     @Test
     void mustRunInsideTheBusinessTransaction() {
@@ -56,6 +59,12 @@ class AuditServiceTest {
         jdbc.sql("update audit_logs set new_data = '{\"score\":50}' where school_id = ? and table_name = 'scores'")
                 .param(school).update();
         assertThat(audit.verifyDay(today, school)).hasSize(1);
+
+        // SEC-06: the nightly check finds it among all chains of the day
+        AuditChainJob.Outcome outcome = SystemScope.run(() -> chainCheck.check(today));
+        assertThat(outcome.chains()).isGreaterThanOrEqualTo(1);
+        assertThat(outcome.broken()).containsKey(school);
+        assertThat(outcome.broken().get(school)).hasSize(1);
     }
 
     @Test

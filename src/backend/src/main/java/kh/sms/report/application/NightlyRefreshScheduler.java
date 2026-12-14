@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.Map;
+import kh.sms.audit.AuditChainJob;
 import kh.sms.jobs.JobQueue;
 import kh.sms.retention.RetentionJob;
 import kh.sms.shared.config.SchoolTime;
@@ -102,12 +103,12 @@ public class NightlyRefreshScheduler implements SmartLifecycle {
 
     /**
      * 오늘 밤 작업이 아직 없으면 대기열에 넣는다 (보고서 갱신, 보존 작업).
-     * Queues tonight's jobs — the report refresh and the retention job — when their time has passed and none was
-     * queued since.
+     * Queues tonight's jobs — the report refresh, the retention job and the audit chain check (SEC-06) — when
+     * their time has passed and none was queued since.
      *
      * @return {@code true} when a job was queued
      */
-    // req: FR-RPT-005, NFR-OPS-RET (S7-T09)
+    // req: FR-RPT-005, NFR-OPS-RET (S7-T09), ADR-005 #5 (SEC-06)
     public boolean queueIfDue() {
         Instant due = lastDue(clock.instant());
         return Boolean.TRUE.equals(SystemScope.run(() -> transaction.execute(status -> {
@@ -119,7 +120,8 @@ public class NightlyRefreshScheduler implements SmartLifecycle {
             boolean any = false;
             for (Map.Entry<String, Object> nightly : Map.<String, Object>of(
                     ReportRefreshJob.TYPE, new ReportRefreshJob.Payload(null),
-                    RetentionJob.TYPE, new RetentionJob.Payload()).entrySet()) {
+                    RetentionJob.TYPE, new RetentionJob.Payload(),
+                    AuditChainJob.TYPE, new AuditChainJob.Payload(null)).entrySet()) {
                 int queued = jdbc.sql("select count(*) from jobs where job_type = ? and created_at >= ?")
                         .param(nightly.getKey()).param(Timestamp.from(due)).query(Integer.class).single();
                 if (queued == 0) {

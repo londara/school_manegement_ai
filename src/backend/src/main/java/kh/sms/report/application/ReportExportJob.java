@@ -212,6 +212,9 @@ public class ReportExportJob implements JobHandler {
         Payload p = context.payload(Payload.class);
         boolean dropouts = p.report() == Report.DROPOUTS;
         ExportScope scope = new ExportScope(p.level(), p.areaId(), p.academicYearId(), 0);
+        if (p.format() == Format.XLSX) {
+            return store(context, p, streamXlsx(context, p, scope, dropouts));
+        }
         List<SchoolReport> schools = new ArrayList<>();
         long after = 0;
         while (true) {
@@ -227,12 +230,51 @@ public class ReportExportJob implements JobHandler {
             // the area grew between the request and the job (a refresh): still refuse rather than make a huge PDF
             throw new JobFailure(ErrorCode.REPORT_TOO_LARGE_FOR_PDF, Map.of("max", PDF_MAX_SCHOOLS), Map.of(), null);
         }
-        Document doc = readOnly.execute(s -> document(p, schools));
+        String asOf = schools.stream().map(SchoolReport::dataAsOf).filter(java.util.Objects::nonNull)
+                .min(String::compareTo).orElse(null);
+        Document doc = readOnly.execute(s -> document(p, schools, asOf));
         context.progress(70, "WRITE");
-        byte[] content = p.format() == Format.PDF ? renderer.render(html(doc)) : xlsx(doc);
+        return store(context, p, new Written(renderer.render(html(doc)), doc.yearName(), schools.size()));
+    }
+
+    /** A finished file: its bytes, the year's name (for the file name) and how many schools it holds. */
+    private record Written(byte[] content, String yearName, int schools) {
+    }
+
+    /**
+     * 엑셀을 페이지 단위로 쓴다 (CX-3-02).
+     * Writes the Excel file page by page: a national export never holds every school in memory, only one page and
+     * the running grand total (SXSSF keeps 100 rows; the rest goes to a compressed temporary file).
+     */
+    // req: API-RPT-06, CX-3-02 (release review)
+    private Written streamXlsx(JobContext context, Payload p, ExportScope scope, boolean dropouts) {
+        String asOf = reports.exportDataAsOf(scope, dropouts);
+        Document head = readOnly.execute(s -> document(p, List.of(), asOf));
+        try (XlsxReport book = new XlsxReport(head)) {
+            long after = 0;
+            int count = 0;
+            while (true) {
+                PageResponse<SchoolReport> page = reports.exportPage(scope, after, PAGE, dropouts);
+                for (SchoolReport school : page.items()) {
+                    book.add(school);
+                }
+                count += page.items().size();
+                if (!page.page().hasMore()) {
+                    break;
+                }
+                after = Cursor.decode(page.page().nextCursor());
+                context.progress(Math.min(85, 5 + count / 150), "WRITE");
+            }
+            return new Written(book.finish(), head.yearName(), count);
+        }
+    }
+
+    private JobResult store(JobContext context, Payload p, Written written) {
         context.progress(90, "STORE");
+        boolean dropouts = p.report() == Report.DROPOUTS;
+        byte[] content = written.content();
         String name = (dropouts ? "dropouts" : "enrollment") + "-" + p.level().toLowerCase(java.util.Locale.ROOT)
-                + (p.areaId() == null ? "" : "-" + p.areaId()) + "-" + doc.yearName()
+                + (p.areaId() == null ? "" : "-" + p.areaId()) + "-" + written.yearName()
                 + (p.format() == Format.PDF ? ".pdf" : ".xlsx");
         String type = p.format() == Format.PDF ? "application/pdf"
                 : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -240,12 +282,12 @@ public class ReportExportJob implements JobHandler {
         StoredFile file = files.saveGenerated(content, name, type, "EXPORT",
                 "SCHOOL".equals(p.level()) ? p.areaId() : null, context.requestedBy());
         Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("schools", schools.size());
+        summary.put("schools", written.schools());
         summary.put("format", p.format().name());
         return new JobResult(summary, Long.parseLong(file.id()));
     }
 
-    private Document document(Payload p, List<SchoolReport> schools) {
+    private Document document(Payload p, List<SchoolReport> schools, String dataAsOf) {
         String[] area = switch (p.level()) {
             case "SCHOOL" -> names("select name_kh, coalesce(name_en, name_kh) from schools where id = ?", p.areaId());
             case "DISTRICT" -> names("select name_kh, coalesce(name_en, name_kh) from districts where id = ?",
@@ -256,8 +298,7 @@ public class ReportExportJob implements JobHandler {
         };
         String year = jdbc.sql("select name from academic_years where id = ?").param(p.academicYearId())
                 .query(String.class).single();
-        String asOf = schools.stream().map(SchoolReport::dataAsOf).filter(java.util.Objects::nonNull).min(String::compareTo)
-                .map(t -> AS_OF.format(Instant.parse(t).atZone(CAMBODIA))).orElse("");
+        String asOf = dataAsOf == null ? "" : AS_OF.format(Instant.parse(dataAsOf).atZone(CAMBODIA));
         boolean dropouts = p.report() == Report.DROPOUTS;
         return new Document(dropouts ? "របាយការណ៍សិស្សបោះបង់ការសិក្សា" : "របាយការណ៍ចំនួនសិស្ស",
                 dropouts ? "Dropout report" : "Enrollment report", area[0], area[1], year, asOf, schools);
@@ -273,22 +314,27 @@ public class ReportExportJob implements JobHandler {
     // ---------------------------------------------------------------------------------------------
 
     /**
-     * 엑셀 문서.
-     * The workbook: title lines, a bilingual header, a row per school and grade, a total row per school and one
-     * for the area. Numbers are numbers (sums work in Excel).
-     *
-     * @param doc the report
-     * @return xlsx bytes
+     * 엑셀 문서 (페이지 단위로 쓰기).
+     * The workbook, written school by school: title lines, a bilingual header, a row per school and grade, a total
+     * row per school and one for the area. Numbers are numbers (sums work in Excel). Only the running grand total
+     * is kept; SXSSF keeps 100 rows in memory and writes the rest to a compressed temporary file (CX-3-02).
      */
-    static byte[] xlsx(Document doc) {
-        try (SXSSFWorkbook book = new SXSSFWorkbook(100)) {
+    // req: API-RPT-06, CX-3-02 (release review)
+    static final class XlsxReport implements AutoCloseable {
+
+        private final SXSSFWorkbook book = new SXSSFWorkbook(100);
+        private final Sheet sheet;
+        private final CellStyle strong;
+        private final int[] grand = new int[MEASURES.size()];
+        private int r;
+
+        XlsxReport(Document doc) {
             book.setCompressTempFiles(true);
-            Sheet sheet = book.createSheet(doc.titleEn());
+            sheet = book.createSheet(doc.titleEn());
             Font bold = book.createFont();
             bold.setBold(true);
-            CellStyle strong = book.createCellStyle();
+            strong = book.createCellStyle();
             strong.setFont(bold);
-            int r = 0;
             text(sheet.createRow(r++), 0, doc.titleKh() + " / " + doc.titleEn(), strong);
             text(sheet.createRow(r++), 0, doc.areaKh() + " / " + doc.areaEn(), null);
             text(sheet.createRow(r++), 0, "ឆ្នាំសិក្សា / Academic year: " + doc.yearName(), null);
@@ -302,33 +348,67 @@ public class ReportExportJob implements JobHandler {
             for (int m = 0; m < MEASURES.size(); m++) {
                 text(head, fixed.length + m, MEASURES.get(m).kh() + " / " + MEASURES.get(m).en(), strong);
             }
-            List<GradeRow> all = new ArrayList<>();
-            for (SchoolReport s : doc.schools()) {
-                for (GradeRow g : s.grades()) {
-                    Row row = sheet.createRow(r++);
-                    text(row, 0, s.schoolNameKh(), null);
-                    text(row, 1, s.emisCode(), null);
-                    row.createCell(2).setCellValue(g.gradeId());
-                    counts(row, g.totals(), null);
-                }
-                Row total = sheet.createRow(r++);
-                text(total, 0, s.schoolNameKh(), strong);
-                text(total, 1, s.emisCode(), strong);
-                text(total, 2, "សរុប / Total", strong);
-                counts(total, s.totals(), strong);
-                all.add(new GradeRow(0, s.totals()));
-            }
-            Row grand = sheet.createRow(r);
-            text(grand, 0, "សរុបរួម / Grand total", strong);
-            counts(grand, sum(all), strong);
             sheet.setColumnWidth(0, 40 * 256);
             sheet.setColumnWidth(1, 16 * 256);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            book.write(out);
+        }
+
+        /** Adds a school: its grade rows and its total row. */
+        void add(SchoolReport s) {
+            for (GradeRow g : s.grades()) {
+                Row row = sheet.createRow(r++);
+                text(row, 0, s.schoolNameKh(), null);
+                text(row, 1, s.emisCode(), null);
+                row.createCell(2).setCellValue(g.gradeId());
+                counts(row, g.totals(), null);
+            }
+            Row total = sheet.createRow(r++);
+            text(total, 0, s.schoolNameKh(), strong);
+            text(total, 1, s.emisCode(), strong);
+            text(total, 2, "សរុប / Total", strong);
+            counts(total, s.totals(), strong);
+            for (int m = 0; m < grand.length; m++) {
+                grand[m] += MEASURES.get(m).value().applyAsInt(s.totals());
+            }
+        }
+
+        /** Writes the grand total and returns the file. */
+        byte[] finish() {
+            Row row = sheet.createRow(r);
+            text(row, 0, "សរុបរួម / Grand total", strong);
+            int[] v = grand;
+            counts(row, new Totals(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12]),
+                    strong);
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                book.write(out);
+                return out.toByteArray();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void close() {
             book.dispose();
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            try {
+                book.close();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    /**
+     * 엑셀 문서 (한 번에).
+     * The whole workbook from a document in memory; used by the test.
+     *
+     * @param doc the report
+     * @return xlsx bytes
+     */
+    static byte[] xlsx(Document doc) {
+        try (XlsxReport book = new XlsxReport(doc)) {
+            doc.schools().forEach(book::add);
+            return book.finish();
         }
     }
 

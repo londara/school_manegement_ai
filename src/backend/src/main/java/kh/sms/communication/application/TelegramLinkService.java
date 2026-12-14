@@ -1,5 +1,6 @@
 package kh.sms.communication.application;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -104,6 +105,7 @@ public class TelegramLinkService {
     private final FastStore store;
     private final TelegramProperties telegram;
     private final Clock clock;
+    private final MeterRegistry meters;
 
     /**
      * 생성자.
@@ -115,15 +117,17 @@ public class TelegramLinkService {
      * @param store    reads the wrong-code count of a bot
      * @param telegram bot settings
      * @param clock    clock
+     * @param meters   metrics (the pause is counted, SEC-08)
      */
     public TelegramLinkService(JdbcClient jdbc, AuditService audit, RateLimiter limiter, FastStore store,
-            TelegramProperties telegram, Clock clock) {
+            TelegramProperties telegram, Clock clock, MeterRegistry meters) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.limiter = limiter;
         this.store = store;
         this.telegram = telegram;
         this.clock = clock;
+        this.meters = meters;
     }
 
     /**
@@ -252,6 +256,8 @@ public class TelegramLinkService {
         String wrongKey = "tg:link:wrong:" + bot;
         if (wrongGuesses(wrongKey) >= WRONG_PER_BOT_HOUR) {
             LOG.warn("Telegram bot {}: link codes paused, {} wrong codes this hour", bot, WRONG_PER_BOT_HOUR);
+            // SEC-08: operators alert on this counter (someone may be keeping parent linking switched off)
+            meters.counter("sms.telegram.link.paused", "bot", Integer.toString(bot)).increment();
             return new LinkResult(ErrorCode.CODE_ATTEMPTS_EXCEEDED.name(), null, null, null);
         }
         Timestamp now = DbTime.timestamp(clock);

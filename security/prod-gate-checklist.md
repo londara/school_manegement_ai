@@ -1,0 +1,42 @@
+# L3 prod-gate checklist: School Management System
+
+> **What this is**: the last security gate before a deploy to production (hook level L3, Skill 05 §3). It replaces the generic financial template for this project.
+> **Who signs**: the PM, who is the sole approver. Ops and security roles can be added later.
+> **When**: before every production deploy. A release that changes only the frontend may skip items 4–8 if they were checked on the previous deploy and nothing in the chart or the secrets changed.
+> **Source**: `security/audit-release-1.md` §11, extended with the round 2 fixes (SEC-03, SEC-06, SEC-08, MN-08).
+> **Bypass**: never. An item that cannot be met is either fixed or recorded as a PM risk acceptance with a target date (§3 below).
+
+## 1. Checklist
+
+| # | Item | How to check | ✓ |
+|---|------|--------------|---|
+| 1 | The G3 verdict, the security audit and its re-audit are APPROVE or CONDITIONAL APPROVE. There are 0 open findings with CVSS ≥ 7.0. CI, CodeQL and Trivy are green on the release commit | `reviews/verdict-release-N.md`; the GitHub Actions runs on the release SHA | ☐ |
+| 2 | All secrets are in the secret store: JWT key pair, `APP_CRYPTO_KEYS` and active key ID, file-signing key, S3 keys, DB `sms_app` and owner passwords, Redis password, Telegram token and webhook secret (at least 32 characters). Production keys differ from dev and staging | `kubectl get secret` key names only, never values; compare key IDs with staging | ☐ |
+| 3 | The bootstrap-admin password has been removed from the Secret after the first start (H-4) | The Secret has no `APP_BOOTSTRAP_ADMIN_PASSWORD` key | ☐ |
+| 4 | Swagger is off, `app.telegram.mock.enabled=false`, no `local` or `test` profile is active, and `secureCookie=true` | `helm get values`; `/v3/api-docs` returns 404 | ☐ |
+| 5 | NetworkPolicies are on (`networkPolicy.enabled`, `networkPolicy.workerEgress.enabled`). The worker reaches only DNS, the data stores and HTTPS outside private ranges (SEC-03). The data stores are reachable only from the api, worker and migrate pods. The management port is reachable only from monitoring | `kubectl get networkpolicy`; from a worker pod, a connection to the cloud metadata address must time out | ☐ |
+| 6 | The DB uses TLS (`sslmode=verify-full`), Redis uses AUTH, and `DB_URL` keeps `logServerErrorDetail=false` (SEC-07). Otherwise there is a recorded risk acceptance (H-3) | `helm get values`; the Redis `requirepass` is set | ☐ |
+| 7 | The TLS certificate is valid for more than 30 days, and HSTS is on in ingress-nginx | `curl -vI https://<host>` | ☐ |
+| 8 | Backups are encrypted, a restore has been rehearsed at least once (TM-011), and data stays in Cambodia (ADR-002) | The rehearsal record, with date | ☐ |
+| 9 | Only synthetic data is in non-production environments (TM-012). The production database starts empty apart from reference data | The seed scripts that were run | ☐ |
+| 10 | The nightly jobs are scheduled and alerting: report refresh (a `report_refresh_runs` row with status `FAILED`, including unreadable class S values, MN-08), retention, and the audit chain check (`AUDIT_CHAIN_CHECK` job; alert when `sms_audit_chain_broken_total` increases, SEC-06) | `select job_type, status, finished_at from jobs` for the last night; the alert rules in Prometheus | ☐ |
+| 11 | There is an alert on `sms_telegram_link_paused_total` increasing (SEC-08: someone may be keeping parent linking switched off) | The alert rules in Prometheus | ☐ |
+| 12 | Rollback plan: the previous image digest and the Flyway forward-fix plan are written down | The release note | ☐ |
+| 13 | Each developer PC has the L1 hook installed (`hooks/pre-commit-gitleaks.sh`), and L2 (`security.yml`, `codeql.yml`) ran on the release commit | `.git/hooks/pre-commit`; the Actions runs | ☐ |
+
+## 2. Sign-off
+
+| Release / commit | Date | PM | Notes |
+|---|---|---|---|
+| | | | |
+
+## 3. Risk acceptances (items not met)
+
+| Item | Why it is not met | Risk | Target date | PM |
+|---|---|---|---|---|
+| | | | | |
+
+## 4. Still to write (audit §11)
+
+- `security/runbook-key-rotation.md`: JWT every 90 days (two active keys, KM-1), the column key yearly with re-encryption, the file-signing, DB and Telegram keys.
+- `security/runbook-incident.md`: a child-data breach. Contain it; revoke sessions with `logout-all` and a permission-version bump; rotate keys; notify schools and parents.

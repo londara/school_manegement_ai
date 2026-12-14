@@ -312,7 +312,34 @@ class ResultApiIntegrationTest {
         post(director, "/api/v1/schools/" + school + "/results/calculate", body)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CALCULATION_IN_PROGRESS"));
+        // MN-02: nothing is published while a calculation waits (it would replace the published result)
+        publish(director).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CALCULATION_IN_PROGRESS"));
         worker.runPending();   // the first one finishes and frees the school
+        post(director, classUrl, body).andExpect(status().isAccepted());
+        worker.runPending();
+    }
+
+    // req: MN-03 (release review)
+    @Test
+    void aPeriodUnlockedBeforeTheJobRunsStopsTheCalculation() throws Exception {
+        lock(dec);
+        String classUrl = "/api/v1/classes/" + classA + "/results/calculate";
+        String body = "{\"resultType\":\"PERIOD\",\"assessmentPeriodId\":" + dec + "}";
+        String queued = post(director, classUrl, body).andExpect(status().isAccepted()).andReturn().getResponse()
+                .getContentAsString();
+        jdbc.sql("delete from assessment_period_locks where assessment_period_id = ? and school_id = ?")
+                .param(dec).param(school).update();
+        worker.runPending();
+        String job = mvc.perform(get("/api/v1/jobs/" + JsonPath.read(queued, "$.jobId")).cookie(director))
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(job, "$.status")).isEqualTo("FAILED");
+        assertThat((String) JsonPath.read(job, "$.error.code")).isEqualTo("PERIOD_NOT_LOCKED");
+        assertThat(publishedRows()).isZero();
+        assertThat(jdbc.sql("select count(*) from student_results where class_id = ?").param(classA)
+                .query(Long.class).single()).isZero();
+        // the school is free again: a final failure releases the calculation lock
+        lock(dec);
         post(director, classUrl, body).andExpect(status().isAccepted());
         worker.runPending();
     }

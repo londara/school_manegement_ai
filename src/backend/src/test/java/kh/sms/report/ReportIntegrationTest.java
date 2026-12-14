@@ -205,6 +205,15 @@ class ReportIntegrationTest {
         assertThat(jdbc.sql("select status from report_refresh_runs order by id desc limit 1").query(String.class)
                 .single()).isEqualTo("SUCCEEDED");
 
+        // MN-08: a class S value that cannot be decrypted (e.g. after a bad key rotation) is counted and fails the run
+        jdbc.sql("update students set sensitive_enc = ? where id = ?").param(new byte[] {1, 2, 3, 4}).param(poorGirl)
+                .update();
+        refresh();
+        assertThat(jdbc.sql("select status from report_refresh_runs order by id desc limit 1").query(String.class)
+                .single()).isEqualTo("FAILED");
+        assertThat(jdbc.sql("select sensitive_unreadable from report_refresh_runs order by id desc limit 1")
+                .query(Integer.class).single()).isEqualTo(1);
+
         // code review M-2: a school closed since the last run loses its rows, so nothing counts its old students
         jdbc.sql("update schools set is_active = false where id = ?").param(schoolA).update();
         refresh();
@@ -359,8 +368,12 @@ class ReportIntegrationTest {
             assertThat(scheduler.queueIfDue()).as("already queued tonight").isFalse();
             assertThat(jdbc.sql("select count(*) from jobs where job_type = 'REPORT_REFRESH' and status = 'QUEUED'")
                     .query(Long.class).single()).isEqualTo(1);
+            // SEC-06: the audit chain check is queued with it
+            assertThat(jdbc.sql("select count(*) from jobs where job_type = 'AUDIT_CHAIN_CHECK' and status = 'QUEUED'")
+                    .query(Long.class).single()).isEqualTo(1);
         } finally {
-            jdbc.sql("delete from jobs where job_type = 'REPORT_REFRESH' and status = 'QUEUED'").update();
+            jdbc.sql("delete from jobs where job_type in ('REPORT_REFRESH', 'AUDIT_CHAIN_CHECK') and status = 'QUEUED'")
+                    .update();
         }
     }
 

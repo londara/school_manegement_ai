@@ -15,6 +15,7 @@ public final class JobContext {
     private final Long requestedBy;
     private final String payload;
     private final int attempt;
+    private final int maxAttempts;
     private final JobRepository repository;
     private final JsonMapper json;
 
@@ -25,6 +26,7 @@ public final class JobContext {
         this.requestedBy = job.requestedBy();
         this.payload = job.payload();
         this.attempt = job.attempts();
+        this.maxAttempts = job.maxAttempts();
         this.repository = repository;
         this.json = json;
     }
@@ -77,6 +79,17 @@ public final class JobContext {
      */
     public int attempt() {
         return attempt;
+    }
+
+    /**
+     * 마지막 시도인지 (실패하면 재시도 없음).
+     * Whether this is the last attempt: if it fails, the job is FAILED and not retried.
+     *
+     * @return {@code true} on the last attempt
+     */
+    // req: MN-01 (release review)
+    public boolean isLastAttempt() {
+        return attempt >= maxAttempts;
     }
 
     /**

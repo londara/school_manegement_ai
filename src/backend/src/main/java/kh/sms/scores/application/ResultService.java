@@ -1,6 +1,7 @@
 package kh.sms.scores.application;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
@@ -41,6 +43,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -175,6 +180,7 @@ public class ResultService implements JobHandler {
     private final PeriodLockService locks;
     private final TransactionTemplate transaction;
     private final TransactionTemplate readOnly;
+    private final TransactionTemplate snapshot;
     private final AuditService audit;
     private final NotificationRepository outbox;
 
@@ -203,6 +209,10 @@ public class ResultService implements JobHandler {
         this.transaction = new TransactionTemplate(transactions);
         this.readOnly = new TransactionTemplate(transactions);
         this.readOnly.setReadOnly(true);
+        // MN-03: a class's lock check and its scores are read in one snapshot
+        this.snapshot = new TransactionTemplate(transactions);
+        this.snapshot.setReadOnly(true);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     @Override
@@ -293,6 +303,18 @@ public class ResultService implements JobHandler {
         String key = lockKey(schoolId);
         if (!store.putIfAbsent(key, "queued", LOCK_TTL)) {
             throw new ApiException(ErrorCode.CALCULATION_IN_PROGRESS);
+        }
+        // MN-01: if the enqueue or the commit fails, no job will ever release the key; drop it at once instead of
+        // leaving the director with CALCULATION_IN_PROGRESS for LOCK_TTL
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        store.delete(key);
+                    }
+                }
+            });
         }
         long jobId = jobs.enqueue(TYPE, schoolId, new Payload(classId, type, period, semester, yearId));
         store.put(key, String.valueOf(jobId), LOCK_TTL);
@@ -391,11 +413,28 @@ public class ResultService implements JobHandler {
             release(context);
             return JobResult.of(done);
         }
+        // MN-01: the key is released only on a final outcome; while the worker waits to retry, no second
+        // calculation of the school may start and race this one on student_results
+        Map<String, Object> summary;
         try {
-            return JobResult.of(calculate(context));
-        } finally {
+            summary = calculate(context);
+        } catch (JobFailure failed) {
             release(context);
+            throw failed;
+        } catch (ApiException e) {
+            // JobWorker retries only "busy"; any other business error ends the job
+            if (e.code() != ErrorCode.SERVICE_UNAVAILABLE || context.isLastAttempt()) {
+                release(context);
+            }
+            throw e;
+        } catch (RuntimeException e) {
+            if (context.isLastAttempt()) {
+                release(context);
+            }
+            throw e;
         }
+        release(context);
+        return JobResult.of(summary);
     }
 
     private Map<String, Object> calculate(JobContext context) {
@@ -407,13 +446,34 @@ public class ResultService implements JobHandler {
                 : readOnly.execute(s -> jdbc.sql("""
                                 select id from classes where school_id = ? and academic_year_id = ? order by grade_id, name""")
                         .param(schoolId).param(p.yearId()).query(Long.class).list());
+        List<PeriodInfo> needed = readOnly.execute(s -> neededPeriods(p.yearId(), p.resultType(), p.periodId(),
+                p.semesterId()));
         int calculated = 0;
         int students = 0;
         List<String> incomplete = new ArrayList<>();
+        List<String> unlocked = new ArrayList<>();
         for (int i = 0; i < classIds.size(); i++) {
             long classId = classIds.get(i);
             ClassInfo cls = readOnly.execute(s -> classInfo(classId));
-            ClassData data = readOnly.execute(s -> load(cls, p));
+            // MN-03: a period unlocked meanwhile is seen here (the class is skipped), and calculated_at is the time
+            // of this snapshot, so a score saved after it always counts as changed since the calculation
+            Snapshot snap = snapshot.execute(s -> {
+                Optional<PeriodInfo> open = needed.stream().filter(n -> !locks.isLocked(schoolId, n.id())).findFirst();
+                if (open.isPresent()) {
+                    return new Snapshot(null, null, open.get());
+                }
+                Timestamp at = jdbc.sql("select current_timestamp").query(Timestamp.class).single();
+                return new Snapshot(load(cls, p), at, null);
+            });
+            if (snap.unlocked() != null) {
+                String period = "km".equals(locale.getLanguage()) ? snap.unlocked().nameKh() : snap.unlocked().nameEn();
+                if (p.classId() != null) {
+                    throw new JobFailure(ErrorCode.PERIOD_NOT_LOCKED, Map.of("period", period), null, null);
+                }
+                unlocked.add(cls.name() + ": " + period);
+                continue;
+            }
+            ClassData data = snap.data();
             List<Ranked> ranked;
             try {
                 ranked = calc.rank(figures(calc, data, p), data.bands());
@@ -430,7 +490,7 @@ public class ResultService implements JobHandler {
                 continue;
             }
             transaction.execute(s -> {
-                write(cls, p, ranked);
+                write(cls, p, ranked, snap.readAt());
                 return null;
             });
             calculated++;
@@ -442,6 +502,7 @@ public class ResultService implements JobHandler {
         summary.put("calculated", calculated);
         summary.put("students", students);
         summary.put("incomplete", incomplete);
+        summary.put("unlocked", unlocked);
         transaction.execute(s -> {
             context.recordResult(summary);
             return null;
@@ -574,7 +635,11 @@ public class ResultService implements JobHandler {
         return out;
     }
 
-    private void write(ClassInfo cls, Payload p, List<Ranked> ranked) {
+    /** One class read in one snapshot: its data and the read time, or the period found unlocked. */
+    private record Snapshot(ClassData data, Timestamp readAt, PeriodInfo unlocked) {
+    }
+
+    private void write(ClassInfo cls, Payload p, List<Ranked> ranked, Timestamp readAt) {
         Long periodId = p.resultType() == ResultType.PERIOD ? p.periodId() : null;
         Long semesterId = p.resultType() == ResultType.SEMESTER ? p.semesterId() : null;
         // S5-T13: lock this result's rows first. A report book PDF job locks its row before linking a stored file
@@ -634,13 +699,14 @@ public class ResultService implements JobHandler {
                             insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type,
                                                          assessment_period_id, semester_id, total_score, average,
                                                          average_percent, class_rank, class_size, mention_rule_id,
-                                                         teacher_comment)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                                         teacher_comment, calculated_at)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                     .param(cls.yearId()).param(cls.schoolId()).param(cls.id()).param(r.enrollmentId())
                     .param(p.resultType().name()).param(periodId).param(semesterId).param(r.total()).param(r.average())
                     .param(r.percent()).param(r.rank()).param(r.classSize())
                     .param(r.mention() == null ? null : r.mention().id())
                     .param(comments.get(r.enrollmentId()))
+                    .param(readAt)
                     .update();
         }
     }
@@ -673,7 +739,26 @@ public class ResultService implements JobHandler {
         }
     }
 
-    private static String lockKey(long schoolId) {
+    /**
+     * 학교에서 성적 계산이 대기 중이거나 실행 중인지.
+     * Whether a calculation is queued or running for the school (MN-02: publishing waits for it).
+     *
+     * @param schoolId school
+     * @return {@code true} while one is queued or running
+     */
+    // req: MN-02 (release review), API-RES-02
+    boolean calculating(long schoolId) {
+        return store.get(lockKey(schoolId)).isPresent();
+    }
+
+    /**
+     * 학교의 성적 계산 잠금 키.
+     * The key that marks a calculation queued or running for the school (also read by publishing, MN-02).
+     *
+     * @param schoolId school
+     * @return the key
+     */
+    static String lockKey(long schoolId) {
         return "results:calculating:" + schoolId;
     }
 

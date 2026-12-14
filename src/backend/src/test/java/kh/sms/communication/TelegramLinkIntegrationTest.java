@@ -59,6 +59,8 @@ class TelegramLinkIntegrationTest {
     private TelegramSender sender;
     @Autowired
     private RecordingTelegramClient telegram;
+    @Autowired
+    private io.micrometer.core.instrument.MeterRegistry meters;
 
     private TestAccounts data;
     private long schoolA;
@@ -193,7 +195,10 @@ class TelegramLinkIntegrationTest {
 
         // at the hourly cap even the right code from a new chat is refused, and nothing is linked
         store.put("rl:tg:link:wrong:1", "300", Duration.ofHours(1));
+        double paused = meters.counter("sms.telegram.link.paused", "bot", "1").count();
         assertThat(chatSends(5561, code)).last().asString().contains("ច្រើនដងពេក");   // CODE_ATTEMPTS_EXCEEDED
+        // SEC-08: the pause is counted for the operators' alert
+        assertThat(meters.counter("sms.telegram.link.paused", "bot", "1").count()).isGreaterThan(paused);
         assertThat(chatOf(parentId)).isNull();
 
         store.clear();                       // the hour is over
