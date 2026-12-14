@@ -57,7 +57,7 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
       name: {{ $.Values.secrets.existingSecret }}
       key: DB_OWNER_PASSWORD
 {{- end }}
-{{- range $key := list "REDIS_PASSWORD" "APP_BOOTSTRAP_ADMIN_USERNAME" "APP_BOOTSTRAP_ADMIN_PASSWORD" }}
+{{- range $key := list "REDIS_PASSWORD" "APP_BOOTSTRAP_ADMIN_USERNAME" "APP_BOOTSTRAP_ADMIN_PASSWORD" "APP_SECURITY_JWT_KEY_ID" "APP_SECURITY_JWT_PREVIOUS_PUBLIC_KEY" "APP_SECURITY_JWT_PREVIOUS_KEY_ID" }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:

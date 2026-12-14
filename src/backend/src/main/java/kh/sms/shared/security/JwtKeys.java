@@ -20,12 +20,18 @@ import org.slf4j.LoggerFactory;
  * {@code app.security.jwt.generate-if-missing=true} (local and test profiles): tokens then die on restart
  * and differ between instances, so it must never be used on servers.
  *
- * @param keyId      key ID
- * @param privateKey private key
- * @param publicKey  public key
+ * <p>During a rotation (ADR-004: every 90 days, two active keys) the previous public key is also loaded, so
+ * access tokens it signed are still accepted until they expire (15 minutes); new tokens use the new key only.
+ *
+ * @param keyId             key ID
+ * @param privateKey        private key
+ * @param publicKey         public key
+ * @param previousKeyId     key ID of the key being rotated out, or {@code null}
+ * @param previousPublicKey public key being rotated out, or {@code null}
  */
-// req: NFR-SEC-AUTH, ADR-006 #2
-public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicKey) {
+// req: NFR-SEC-AUTH, ADR-006 #2, ADR-004 (key rotation, KM-1)
+public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicKey, String previousKeyId,
+        ECPublicKey previousPublicKey) {
 
     private static final Logger LOG = LoggerFactory.getLogger(JwtKeys.class);
 
@@ -45,7 +51,16 @@ public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicK
                 KeyFactory kf = KeyFactory.getInstance("EC");
                 ECPrivateKey priv = (ECPrivateKey) kf.generatePrivate(new PKCS8EncodedKeySpec(pem(jwt.privateKey())));
                 ECPublicKey pub = (ECPublicKey) kf.generatePublic(new X509EncodedKeySpec(pem(jwt.publicKey())));
-                return new JwtKeys(jwt.keyId(), priv, pub);
+                ECPublicKey previous = null;
+                if (jwt.previousPublicKey() != null && !jwt.previousPublicKey().isBlank()) {
+                    if (jwt.previousKeyId() == null || jwt.previousKeyId().isBlank()
+                            || jwt.previousKeyId().equals(jwt.keyId())) {
+                        throw new IllegalStateException("The previous JWT key needs its own key ID "
+                                + "(APP_SECURITY_JWT_PREVIOUS_KEY_ID), different from the current one");
+                    }
+                    previous = (ECPublicKey) kf.generatePublic(new X509EncodedKeySpec(pem(jwt.previousPublicKey())));
+                }
+                return new JwtKeys(jwt.keyId(), priv, pub, previous == null ? null : jwt.previousKeyId(), previous);
             }
             if (!jwt.generateIfMissing()) {
                 throw new IllegalStateException("No JWT signing key configured: set APP_SECURITY_JWT_PRIVATE_KEY and "
@@ -56,7 +71,7 @@ public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicK
             KeyPair pair = gen.generateKeyPair();
             LOG.warn("Using a generated JWT key (local/test only). Tokens become invalid on restart.");
             return new JwtKeys(jwt.keyId() + "-generated", (ECPrivateKey) pair.getPrivate(),
-                    (ECPublicKey) pair.getPublic());
+                    (ECPublicKey) pair.getPublic(), null, null);
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException("Invalid JWT key configuration", e);
         }

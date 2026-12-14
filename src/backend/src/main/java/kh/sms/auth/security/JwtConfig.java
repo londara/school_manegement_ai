@@ -3,11 +3,14 @@ package kh.sms.auth.security;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import java.util.ArrayList;
+import java.util.List;
 import kh.sms.shared.security.JwtKeys;
 import kh.sms.shared.security.SecurityProperties;
 import org.springframework.context.annotation.Bean;
@@ -64,10 +67,15 @@ public class JwtConfig {
      */
     @Bean
     public JwtDecoder jwtDecoder(JwtKeys keys, SecurityProperties props) {
-        ECKey publicJwk = new ECKey.Builder(Curve.P_256, keys.publicKey()).keyID(keys.keyId()).build();
+        // KM-1: during a rotation the previous public key verifies the tokens it signed (picked by kid)
+        List<JWK> verifying = new ArrayList<>();
+        verifying.add(new ECKey.Builder(Curve.P_256, keys.publicKey()).keyID(keys.keyId()).build());
+        if (keys.previousPublicKey() != null) {
+            verifying.add(new ECKey.Builder(Curve.P_256, keys.previousPublicKey()).keyID(keys.previousKeyId()).build());
+        }
         DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
         processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.ES256,
-                new ImmutableJWKSet<>(new JWKSet(publicJwk))));
+                new ImmutableJWKSet<>(new JWKSet(verifying))));
         processor.setJWTClaimsSetVerifier((claims, context) -> {
             // claims are validated by Spring's validators below
         });

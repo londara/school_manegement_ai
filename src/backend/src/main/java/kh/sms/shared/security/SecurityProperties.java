@@ -31,6 +31,9 @@ public record SecurityProperties(
      * @param issuer            token issuer
      * @param accessTtl         access token lifetime (15 minutes)
      * @param generateIfMissing create a throw-away key when none is configured (local / test only)
+     * @param previousPublicKey the key being rotated out, X.509 PEM: tokens it signed stay valid until they expire
+     *                          (two active keys during a rotation, ADR-004, KM-1); empty outside a rotation
+     * @param previousKeyId     its key ID ({@code kid})
      */
     public record Jwt(
             String privateKey,
@@ -38,7 +41,9 @@ public record SecurityProperties(
             @DefaultValue("sms-1") String keyId,
             @DefaultValue("school-sms") String issuer,
             @DefaultValue("15m") Duration accessTtl,
-            @DefaultValue("false") boolean generateIfMissing) {
+            @DefaultValue("false") boolean generateIfMissing,
+            String previousPublicKey,
+            String previousKeyId) {
     }
 
     /**

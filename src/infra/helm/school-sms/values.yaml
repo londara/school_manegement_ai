@@ -13,7 +13,9 @@ global:
 # Required keys: DB_PASSWORD, DB_OWNER_PASSWORD, APP_SECURITY_JWT_PRIVATE_KEY, APP_SECURITY_JWT_PUBLIC_KEY,
 #   APP_FILES_SIGNING_KEY (Base64, 32+ bytes), APP_FILES_S3_ACCESS_KEY, APP_FILES_S3_SECRET_KEY,
 #   APP_CRYPTO_KEYS ("1:<Base64 32 bytes>"; class S column key, ADR-004 §2.3 — rotate yearly by adding "2:..").
-# Optional keys: REDIS_PASSWORD, APP_BOOTSTRAP_ADMIN_USERNAME, APP_BOOTSTRAP_ADMIN_PASSWORD.
+# Optional keys: REDIS_PASSWORD, APP_BOOTSTRAP_ADMIN_USERNAME, APP_BOOTSTRAP_ADMIN_PASSWORD,
+#   APP_SECURITY_JWT_KEY_ID (default sms-1) and, during a JWT key rotation (KM-1, every 90 days, ADR-004),
+#   APP_SECURITY_JWT_PREVIOUS_PUBLIC_KEY + APP_SECURITY_JWT_PREVIOUS_KEY_ID; see security/runbook-key-rotation.md.
 secrets:
   existingSecret: school-sms-secrets
 
