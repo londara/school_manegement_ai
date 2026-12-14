@@ -49,7 +49,7 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
-      name: {{ $.Values.secrets.existingSecret }}
+      name: {{ $root.Values.secrets.existingSecret }}
       key: {{ $key }}
 {{- end }}
 {{- if .Values.migrations.enabled }}
@@ -60,7 +60,7 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
 - name: DB_OWNER_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ $.Values.secrets.existingSecret }}
+      name: {{ $root.Values.secrets.existingSecret }}
       key: DB_OWNER_PASSWORD
 {{- end }}
 {{- $optional := list "REDIS_PASSWORD" "APP_TELEGRAM_BOTS_0_TOKEN" "APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET" "APP_TELEGRAM_BOTS_0_USERNAME" }}
@@ -69,7 +69,7 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
-      name: {{ $.Values.secrets.existingSecret }}
+      name: {{ $root.Values.secrets.existingSecret }}
       key: {{ $key }}
       optional: true
 {{- end }}
