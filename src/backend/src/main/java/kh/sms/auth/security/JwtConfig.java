@@ -11,6 +11,7 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import java.util.ArrayList;
 import java.util.List;
+import kh.sms.shared.config.AppProperties;
 import kh.sms.shared.security.JwtKeys;
 import kh.sms.shared.security.SecurityProperties;
 import org.springframework.context.annotation.Bean;
@@ -36,11 +37,12 @@ public class JwtConfig {
      * Signing keys.
      *
      * @param props security settings
+     * @param app   process settings: the worker issues no tokens and gets no signing key (SEC-03)
      * @return the keys
      */
     @Bean
-    public JwtKeys jwtKeys(SecurityProperties props) {
-        return JwtKeys.from(props.jwt());
+    public JwtKeys jwtKeys(SecurityProperties props, AppProperties app) {
+        return JwtKeys.from(props.jwt(), app.process() != AppProperties.ProcessType.WORKER);
     }
 
     /**

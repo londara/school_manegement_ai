@@ -44,6 +44,20 @@ public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicK
      */
     // req: ADR-006 #2
     public static JwtKeys from(SecurityProperties.Jwt jwt) {
+        return from(jwt, true);
+    }
+
+    /**
+     * 설정에서 키를 읽는다. 토큰을 발급하지 않는 프로세스(워커)는 서명 키 없이 시작한다.
+     * Loads the keys; a process that never issues tokens (the worker) may start without the signing key, which
+     * then never reaches it (release review SEC-03).
+     *
+     * @param jwt   JWT settings
+     * @param signs whether this process issues tokens
+     * @return the keys
+     */
+    // req: ADR-006 #2, release review SEC-03
+    public static JwtKeys from(SecurityProperties.Jwt jwt, boolean signs) {
         boolean configured = jwt.privateKey() != null && !jwt.privateKey().isBlank()
                 && jwt.publicKey() != null && !jwt.publicKey().isBlank();
         try {
@@ -61,6 +75,15 @@ public record JwtKeys(String keyId, ECPrivateKey privateKey, ECPublicKey publicK
                     previous = (ECPublicKey) kf.generatePublic(new X509EncodedKeySpec(pem(jwt.previousPublicKey())));
                 }
                 return new JwtKeys(jwt.keyId(), priv, pub, previous == null ? null : jwt.previousKeyId(), previous);
+            }
+            if (!signs) {
+                // never used to sign: a throw-away pair only satisfies the encoder bean
+                KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+                gen.initialize(new ECGenParameterSpec("secp256r1"));
+                KeyPair pair = gen.generateKeyPair();
+                LOG.info("No JWT signing key in this process: it issues no tokens.");
+                return new JwtKeys(jwt.keyId() + "-unused", (ECPrivateKey) pair.getPrivate(),
+                        (ECPublicKey) pair.getPublic(), null, null);
             }
             if (!jwt.generateIfMissing()) {
                 throw new IllegalStateException("No JWT signing key configured: set APP_SECURITY_JWT_PRIVATE_KEY and "

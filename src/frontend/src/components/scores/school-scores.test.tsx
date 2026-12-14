@@ -160,7 +160,7 @@ describe("SchoolScoresView", () => {
       ["POST", "/api/v1/schools/9/results/calculate", () => json(202, { jobId: "j1" })],
       ["GET", "/api/v1/jobs/j1", () => json(200, {
         id: "j1", type: "RESULT_CALCULATION", status: "SUCCEEDED", progress: 100, progressMessage: null,
-        result: { classes: 2, calculated: 1, students: 40, incomplete: ["7B: Mathematics, Khmer"] },
+        result: { classes: 2, calculated: 1, students: 40, incomplete: ["7B: Mathematics, Khmer"], unlocked: ["7C: December test"] },
         resultFileId: null, error: null, createdAt: "2026-12-08T03:00:00Z", finishedAt: "2026-12-08T03:00:02Z",
       })],
     ]);
@@ -170,6 +170,9 @@ describe("SchoolScoresView", () => {
     const summary = await screen.findByTestId("calc-summary");
     expect(summary).toHaveTextContent("Results calculated for 1 of 2 classes (40 students).");
     expect(summary).toHaveTextContent("7B: Mathematics, Khmer");
+    // re-review N-04: a class skipped because its test was unlocked meanwhile is named, with the reason
+    expect(summary).toHaveTextContent("Not calculated (the test was unlocked again");
+    expect(summary).toHaveTextContent("7C: December test");
     expect(posts(fetch, "/api/v1/schools/9/results/calculate")).toEqual([{ resultType: "PERIOD", assessmentPeriodId: "7" }]);
   });
 

@@ -51,6 +51,14 @@ class JwtKeysTest {
         assertThatThrownBy(() -> JwtKeys.from(jwt(" ", "", false))).isInstanceOf(IllegalStateException.class);
     }
 
+    // req: release review SEC-03 (the worker pod gets no signing key)
+    @Test
+    void aProcessThatIssuesNoTokensStartsWithoutTheSigningKey() {
+        assertThat(JwtKeys.from(jwt(null, null, false), false).keyId()).isEqualTo("kid-1-unused");
+        // the API still refuses to start without it
+        assertThatThrownBy(() -> JwtKeys.from(jwt(null, null, false), true)).isInstanceOf(IllegalStateException.class);
+    }
+
     private static KeyPair pair() throws Exception {
         KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
         gen.initialize(new ECGenParameterSpec("secp256r1"));

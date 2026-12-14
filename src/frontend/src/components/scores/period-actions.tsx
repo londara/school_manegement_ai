@@ -143,7 +143,7 @@ export function LockControl({ schoolId, period }: { schoolId: string; period: As
   );
 }
 
-type Summary = { classes: number; calculated: number; students: number; incomplete: string[] };
+type Summary = { classes: number; calculated: number; students: number; incomplete: string[]; unlocked?: string[] };
 
 /** "Calculate results" for the whole school as a background job, with its progress and summary. */
 export function CalculateControl({ schoolId, yearId, period, semesterNumber, type, onType }: {
@@ -238,6 +238,12 @@ export function CalculateControl({ schoolId, yearId, period, semesterNumber, typ
               <>
                 <p className="mt-1 font-medium">{t("scores.calc.incomplete")}</p>
                 <ul className="list-disc pl-5">{summary.incomplete.map((x) => <li key={x}>{x}</li>)}</ul>
+              </>
+            )}
+            {(summary.unlocked?.length ?? 0) > 0 && (
+              <>
+                <p className="mt-1 font-medium">{t("scores.calc.unlocked")}</p>
+                <ul className="list-disc pl-5">{summary.unlocked?.map((x) => <li key={x}>{x}</li>)}</ul>
               </>
             )}
           </AlertDescription>

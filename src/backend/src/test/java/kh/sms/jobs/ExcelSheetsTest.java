@@ -65,4 +65,13 @@ class ExcelSheetsTest {
         // a code typed as a number but shown with leading zeros keeps them
         assertThat(last(sheet("General", 9, "00000", 123)).values()).containsEntry("code", "00123");
     }
+
+    // req: release re-review N-03
+    @Test
+    void aPercentOrCurrencyCellKeepsItsShownTextSoTheRowFailsValidation() throws Exception {
+        // 75 typed into a percent cell is stored as 0.75: never import 0.75 as the score
+        assertThat(last(sheet("0%", 0.75, "General", 1)).values()).containsEntry("score", "75%");
+        assertThat(last(sheet("0.00E+00", 75, "General", 1)).values().get("score")).isNotEqualTo("75");
+        assertThat(last(sheet("\"$\"#,##0.00", 7.5, "General", 1)).values().get("score")).startsWith("$");
+    }
 }

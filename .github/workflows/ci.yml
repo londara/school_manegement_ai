@@ -198,6 +198,11 @@ jobs:
           helm template sms . --set global.tag=ci -f values-dev.yaml > /dev/null
           # Without a tag the chart must refuse to render (never deploy "latest").
           if helm template sms . > /dev/null 2>&1; then echo "::error::chart rendered without global.tag"; exit 1; fi
+          # SEC-03: the worker (which runs Chromium) never gets the token signing key or the bootstrap password.
+          helm template sms . --set global.tag=ci -s templates/worker.yaml > worker.out
+          helm template sms . --set global.tag=ci -s templates/api.yaml > api.out
+          if grep -Eq "JWT_PRIVATE_KEY|BOOTSTRAP_ADMIN" worker.out; then echo "::error::worker gets a signing secret"; exit 1; fi
+          grep -q "APP_SECURITY_JWT_PRIVATE_KEY" api.out || { echo "::error::api lost its signing key"; exit 1; }
 
   e2e:
     name: e2e

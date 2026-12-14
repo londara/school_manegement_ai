@@ -88,6 +88,7 @@
       "running": "Calculating…",
       "done": "Results calculated for {calculated} of {classes} classes ({students} students).",
       "incomplete": "Not calculated (scores missing):",
+      "unlocked": "Not calculated (the test was unlocked again; lock it and calculate again):",
       "failed": "The calculation failed.",
       "republishTitle": "These results are already published",
       "republishBody": "Calculating again takes them back from parents and students until you publish them again. Teacher comments are kept. Old report book PDFs are deleted.",

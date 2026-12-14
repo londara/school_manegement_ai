@@ -296,13 +296,15 @@ public final class ExcelSheets {
         }
         // The display format can round (a cell formatted "0" shows 7.5 as "8") or add separators ("1,234"): use the
         // stored number unless the shown text is the same number (keeps codes like "00123"). Release review MJ-03.
+        // Any other format (percent, currency, scientific) changes what the number means: a 75 typed into a percent
+        // cell is stored as 0.75. Keep the shown text so the row fails validation instead. Re-review N-03.
         String stored = java.math.BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
-        try {
-            if (new java.math.BigDecimal(shown.trim()).compareTo(new java.math.BigDecimal(stored)) == 0) {
-                return shown;
-            }
-        } catch (NumberFormatException e) {
-            // shown text is not a plain number (separators, %, currency): the stored number is the truth
+        String plain = shown.trim().replaceAll("[,\\s\\u00a0\\u202f]", "");
+        if (!plain.matches("-?\\d+(\\.\\d+)?")) {
+            return shown;
+        }
+        if (new java.math.BigDecimal(plain).compareTo(new java.math.BigDecimal(stored)) == 0) {
+            return plain;   // same number: keep its digits ("00123", "7.50"), drop separators
         }
         return stored;
     }

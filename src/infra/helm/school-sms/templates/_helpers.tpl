@@ -34,12 +34,18 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
 {{- end -}}
 
 {{/* Environment shared by api and worker: settings from values + secrets from the existing Secret. */}}
+{{- /* Call with (list . "api") or (list . "worker"): the worker issues no tokens and starts no bootstrap admin, so it
+     never gets the JWT signing key or the bootstrap password (release review SEC-03). */}}
 {{- define "sms.backendEnv" -}}
+{{- $root := index . 0 }}{{- $worker := eq (index . 1) "worker" }}
+{{- with $root }}
 {{- range $k, $v := .Values.config }}
 - name: {{ $k }}
   value: {{ $v | quote }}
 {{- end }}
-{{- range $key := list "DB_PASSWORD" "APP_SECURITY_JWT_PRIVATE_KEY" "APP_SECURITY_JWT_PUBLIC_KEY" "APP_FILES_SIGNING_KEY" "APP_FILES_S3_ACCESS_KEY" "APP_FILES_S3_SECRET_KEY" "APP_CRYPTO_KEYS" }}
+{{- $required := list "DB_PASSWORD" "APP_FILES_SIGNING_KEY" "APP_FILES_S3_ACCESS_KEY" "APP_FILES_S3_SECRET_KEY" "APP_CRYPTO_KEYS" }}
+{{- if not $worker }}{{- $required = concat $required (list "APP_SECURITY_JWT_PRIVATE_KEY" "APP_SECURITY_JWT_PUBLIC_KEY") }}{{- end }}
+{{- range $key := $required }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
@@ -57,13 +63,16 @@ app.kubernetes.io/instance: {{ $root.Release.Name }}
       name: {{ $.Values.secrets.existingSecret }}
       key: DB_OWNER_PASSWORD
 {{- end }}
-{{- range $key := list "REDIS_PASSWORD" "APP_BOOTSTRAP_ADMIN_USERNAME" "APP_BOOTSTRAP_ADMIN_PASSWORD" "APP_SECURITY_JWT_KEY_ID" "APP_SECURITY_JWT_PREVIOUS_PUBLIC_KEY" "APP_SECURITY_JWT_PREVIOUS_KEY_ID" "APP_TELEGRAM_BOTS_0_TOKEN" "APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET" "APP_TELEGRAM_BOTS_0_USERNAME" }}
+{{- $optional := list "REDIS_PASSWORD" "APP_TELEGRAM_BOTS_0_TOKEN" "APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET" "APP_TELEGRAM_BOTS_0_USERNAME" }}
+{{- if not $worker }}{{- $optional = concat $optional (list "APP_BOOTSTRAP_ADMIN_USERNAME" "APP_BOOTSTRAP_ADMIN_PASSWORD" "APP_SECURITY_JWT_KEY_ID" "APP_SECURITY_JWT_PREVIOUS_PUBLIC_KEY" "APP_SECURITY_JWT_PREVIOUS_KEY_ID") }}{{- end }}
+{{- range $key := $optional }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
       name: {{ $.Values.secrets.existingSecret }}
       key: {{ $key }}
       optional: true
+{{- end }}
 {{- end }}
 {{- end -}}
 
