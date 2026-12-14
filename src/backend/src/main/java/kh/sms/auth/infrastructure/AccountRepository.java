@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import kh.sms.auth.domain.Account;
+import kh.sms.shared.redis.FastStore;
 import kh.sms.shared.security.RoleGrant;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -34,15 +35,31 @@ public class AccountRepository {
     }
 
     private final JdbcClient jdbc;
+    private final FastStore store;
 
     /**
      * 생성자.
      * Creates the repository.
      *
-     * @param jdbc JDBC client
+     * @param jdbc  JDBC client
+     * @param store fast store holding the login attempt counter
      */
-    public AccountRepository(JdbcClient jdbc) {
+    public AccountRepository(JdbcClient jdbc, FastStore store) {
         this.jdbc = jdbc;
+        this.store = store;
+    }
+
+    /**
+     * 로그인 시도 카운터 키.
+     * Key of the per-account login attempt counter. Counted before the password check, so parallel guesses can
+     * not slip past the lock (re-review N3-01). Cleared wherever the lock is cleared.
+     *
+     * @param userId user ID
+     * @return the key
+     */
+    // req: FR-AUTH-002, NFR-SEC-RATE, re-review N3-01
+    public static String attemptsKey(long userId) {
+        return "login:attempts:" + userId;
     }
 
     /**
@@ -169,6 +186,7 @@ public class AccountRepository {
                                temporary_password_expires_at = null,
                                failed_login_count = 0, locked_until = null, updated_at = current_timestamp where id = ?""")
                 .param(hash).param(mustChangePassword).param(userId).update();
+        store.delete(attemptsKey(userId));
     }
 
     /**
@@ -186,6 +204,7 @@ public class AccountRepository {
                                temporary_password_expires_at = ?,
                                failed_login_count = 0, locked_until = null, updated_at = current_timestamp where id = ?""")
                 .param(hash).param(Timestamp.from(expiresAt)).param(userId).update();
+        store.delete(attemptsKey(userId));
     }
 
     /**
@@ -197,6 +216,7 @@ public class AccountRepository {
     public void unlock(long userId) {
         jdbc.sql("update users set failed_login_count = 0, locked_until = null, updated_at = current_timestamp where id = ?")
                 .param(userId).update();
+        store.delete(attemptsKey(userId));
     }
 
     /**

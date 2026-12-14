@@ -353,10 +353,11 @@ class AuthFlowIntegrationTest {
     @Test
     void loginIsRateLimitedPerUsernameAndAddress() throws Exception {
         String u = TestAccounts.unique("teacher");
-        teacher(u, false);
+        long id = teacher(u, false);
         for (int i = 0; i < 10; i++) {
             TestAccounts.login(mvc, u, "wrong");
             jdbc.sql("update users set failed_login_count = 0, locked_until = null where username = ?").param(u).update();
+            store.delete(kh.sms.auth.infrastructure.AccountRepository.attemptsKey(id));
         }
         MvcResult limited = TestAccounts.login(mvc, u, TestAccounts.PASSWORD);
         assertThat(limited.getResponse().getStatus()).isEqualTo(429);
@@ -366,6 +367,34 @@ class AuthFlowIntegrationTest {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + u + "\",\"password\":\"" + TestAccounts.PASSWORD + "\"}"))
                 .andExpect(status().isOk());
+    }
+
+    // req: FR-AUTH-002, NFR-SEC-RATE, re-review N3-01 (parallel guesses from many addresses: at most 5 are checked)
+    @Test
+    void parallelGuessesFromManyAddressesAreCappedAtTheLockLimit() throws Exception {
+        String u = TestAccounts.unique("teacher");
+        long id = teacher(u, false);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(20);
+        try {
+            java.util.List<java.util.concurrent.Future<Integer>> answers = new java.util.ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                String address = "10.9.0." + (i + 1);
+                answers.add(pool.submit(() -> mvc.perform(post("/api/v1/auth/login").with(csrf())
+                                .with(r -> { r.setRemoteAddr(address); return r; })
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .content("{\"username\":\"" + u + "\",\"password\":\"guess-" + address + "\"}"))
+                        .andReturn().getResponse().getStatus()));
+            }
+            for (java.util.concurrent.Future<Integer> a : answers) {
+                assertThat(a.get()).isIn(401, 423);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.sql("select count(*) from login_history where user_id = ? and failure_reason = 'WRONG_PASSWORD'")
+                .param(id).query(Integer.class).single()).isLessThanOrEqualTo(5);
+        // and the right password is refused too until the lock period ends
+        assertThat(TestAccounts.login(mvc, u, TestAccounts.PASSWORD).getResponse().getStatus()).isEqualTo(423);
     }
 
     // req: NFR-SEC-RATE, PM decision P-4 (one school behind one address: 25 different users all log in)

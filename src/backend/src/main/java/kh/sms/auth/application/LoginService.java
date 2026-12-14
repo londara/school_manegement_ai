@@ -123,6 +123,15 @@ public class LoginService {
             return Outcome.locked(Duration.between(now, row.lockedUntil()));
         }
 
+        // N3-01: count the attempt atomically before checking the password. The lock above is read first and written
+        // only after a wrong password, so parallel guesses from many addresses would all be checked. This counter
+        // lets at most maxFailures guesses per account through in one lock period, however many arrive together.
+        String attemptsKey = AccountRepository.attemptsKey(row.id());
+        if (store.increment(attemptsKey, lockFor) > maxFailures) {
+            tx.executeWithoutResult(status -> history.record(row.id(), username, false, "LOCKED", ip, userAgent));
+            return Outcome.locked(store.timeToLive(attemptsKey));
+        }
+
         if (!passwords.matches(password, row.passwordHash())) {
             tx.executeWithoutResult(status -> {
                 accounts.recordFailure(row.id(), maxFailures, now.plus(lockFor));
@@ -152,6 +161,9 @@ public class LoginService {
             history.record(row.id(), username, true, null, ip, userAgent);
             return true;
         }));
+        if (unlocked) {
+            store.delete(attemptsKey);
+        }
         return unlocked ? Outcome.ok(row.id()) : Outcome.locked(lockFor);
     }
 }
