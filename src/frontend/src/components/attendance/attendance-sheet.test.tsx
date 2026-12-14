@@ -181,8 +181,9 @@ describe("AttendanceSheetView", () => {
     stub({ ...SHEET, students: [row("1", "សុខ ដារា", "Sok Dara", "ABSENT_NO_PERMISSION")] });
     renderWithProviders(<AttendanceSheetView classId="50" date="2026-12-08" />, "km");
     const list = await screen.findByRole("list", { name: "7A" });
-    expect(within(list).getByText("ឥតច្បាប់")).toBeInTheDocument();
-    expect(within(list).getByText("១")).toBeInTheDocument();
+    // drawn with CSS from data attributes (WCAG 2.5.3: the visible text of the button is the name)
+    expect(within(list).getByTestId("row-status")).toHaveAttribute("data-short", "ឥតច្បាប់");
+    expect(within(list).getByTestId("row-number")).toHaveAttribute("data-n", "១");
     expect(screen.getByTestId("sheet-summary")).toHaveTextContent("សិស្ស ១ · មាន ០ · យឺត ០ · អវត្តមាន ១");
   });
 });
