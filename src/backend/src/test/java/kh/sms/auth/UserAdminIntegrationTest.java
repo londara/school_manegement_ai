@@ -256,6 +256,31 @@ class UserAdminIntegrationTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
     }
 
+    // req: BR-052, re-review N3-02 (a higher role at another school gives no power here)
+    @Test
+    void aDirectorElsewhereIsStillOnlyASchoolAdminHere() throws Exception {
+        String both = TestAccounts.unique("adminhere");
+        long bothId = data.user(both, false, "SCHOOL_ADMIN", "SCHOOL", schoolA);
+        long directorRole = jdbc.sql("select id from roles where code = 'SCHOOL_DIRECTOR'").query(Long.class).single();
+        jdbc.sql("insert into user_roles (user_id, role_id, scope_type, school_id) values (?, ?, 'SCHOOL', ?)")
+                .param(bothId).param(directorRole).param(schoolB).update();
+        Cookie caller = TestAccounts.cookies(mvc, both)[0];
+
+        // a peer school admin at A: equal rank at A, so no reset
+        long peer = data.user(TestAccounts.unique("peer"), false, "SCHOOL_ADMIN", "SCHOOL", schoolA);
+        mvc.perform(post("/api/v1/users/" + peer + "/reset-password").with(csrf()).cookie(caller))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        // and no director role at A for anyone
+        long teacher = data.user(TestAccounts.unique("teacher"), false, "TEACHER", "SCHOOL", schoolA);
+        mvc.perform(post("/api/v1/users/" + teacher + "/roles").with(csrf()).cookie(caller)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json("{'roleCode':'SCHOOL_DIRECTOR','schoolId':'%d'}", schoolA)))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        // a teacher at A is still theirs to manage
+        mvc.perform(post("/api/v1/users/" + teacher + "/reset-password").with(csrf()).cookie(caller))
+                .andExpect(status().isOk());
+    }
+
     // req: BR-052, cross-validation CX-R2-01 (the super admin is the one exception to the strict rank rule)
     @Test
     void aSuperAdminCanStillResetAnotherSuperAdminAndADirectorCannotEvenSeeThem() throws Exception {

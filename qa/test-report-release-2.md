@@ -8,7 +8,7 @@
 
 | Suite | Result | Change since round 1 |
 |---|---|---|
-| Backend `mvnw verify` (H2 and PostgreSQL 18) | **362 tests, 0 failures**, 29 skipped locally (need the CI PostgreSQL) | +18 tests |
+| Backend `mvnw verify` (H2 and PostgreSQL 18) | **364 tests, 0 failures**, 29 skipped locally (need the CI PostgreSQL) | +20 tests |
 | Backend coverage (JaCoCo) | **93.0 % lines** (9,255 / 9,953), 77.0 % branches; CI gate 80 % / 70 % | about the same |
 | Frontend (Vitest) | **473 tests, 0 failures** in 99 files | Same count. Attendance and score-summary tests were changed |
 | Frontend coverage | **93.89 % lines**, 86.29 % branches, 92.41 % statements | about the same |
@@ -23,6 +23,8 @@
 | N-01 grace refresh after logout | `AuthFlowIntegrationTest.aJustRotatedTokenCannotReviveASessionAfterLogoutOrLogoutEverywhere` |
 | N-02 equal rank or other school | `UserAdminIntegrationTest.noTakeoverOfAnEqualRankOrOfSomeoneWhoAlsoWorksAtAnotherSchool` |
 | CX-R2-01 super-admin exception | `UserAdminIntegrationTest.aSuperAdminCanStillResetAnotherSuperAdminAndADirectorCannotEvenSeeThem` |
+| N3-01 parallel guesses | `AuthFlowIntegrationTest.parallelGuessesFromManyAddressesAreCappedAtTheLockLimit` (fails on the old code) |
+| N3-02 rank at another school | `UserAdminIntegrationTest.aDirectorElsewhereIsStillOnlyASchoolAdminHere` (fails on the old code) |
 | P-4 login limits | `AuthFlowIntegrationTest.loginIsRateLimitedPerUsernameAndAddress`, `aWholeSchoolBehindOneAddressCanLogIn` |
 | N-03 percent cells | `ExcelSheetsTest.aPercentOrCurrencyCellKeepsItsShownTextSoTheRowFailsValidation` |
 | N-04 skipped classes shown | `school-scores.test.tsx` (calculation summary) |

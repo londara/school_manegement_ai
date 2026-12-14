@@ -455,8 +455,15 @@ public class UserAdminService {
             throw new ApiException(ErrorCode.VALIDATION_FAILED, Map.of(),
                     List.of(FieldViolation.of("roleCode", FieldErrorCode.INVALID_VALUE)), Map.of());
         }
-        int callerRank = caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
-                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        if ("SCHOOL".equals(info.scopeType()) && role.schoolId() != null && !scope.all()) {
+            guard.requireSchoolInScope(scope, role.schoolId());   // a school outside the scope stays unseen (404)
+        }
+        // N3-02: only the caller's roles that cover the school being granted count (a school admin of X who is
+        // director of Y is still a school admin at X)
+        int callerRank = "SCHOOL".equals(info.scopeType()) && role.schoolId() != null
+                ? rankCovering(caller, List.of(schoolLocation(role.schoolId())))
+                : caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
+                        .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
         if (info.rank() > callerRank) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
         }
@@ -487,6 +494,64 @@ public class UserAdminService {
             return;
         }
         requireExists(type, role);
+    }
+
+    /** Where a role applies: a school, a district, a province, or everywhere (all null). */
+    private record Location(Long schoolId, Long districtId, Long provinceId) {
+    }
+
+    /** The places where the user holds a staff or officer role (personal roles such as parent do not count). */
+    private List<Location> targetLocations(long userId) {
+        return jdbc.sql("""
+                        select ur.school_id, coalesce(ur.district_id, s.district_id) as district_id,
+                               coalesce(ur.province_id, d.province_id, sd.province_id) as province_id
+                        from user_roles ur
+                        left join schools s on s.id = ur.school_id
+                        left join districts sd on sd.id = s.district_id
+                        left join districts d on d.id = ur.district_id
+                        where ur.user_id = ? and ur.scope_type <> 'SELF'""")
+                .param(userId)
+                .query((rs, n) -> new Location(rs.getObject("school_id", Long.class),
+                        rs.getObject("district_id", Long.class), rs.getObject("province_id", Long.class)))
+                .list();
+    }
+
+    private Location schoolLocation(long schoolId) {
+        return jdbc.sql("""
+                        select s.id, s.district_id, d.province_id from schools s
+                        join districts d on d.id = s.district_id where s.id = ?""")
+                .param(schoolId)
+                .query((rs, n) -> new Location(rs.getLong("id"), rs.getLong("district_id"), rs.getLong("province_id")))
+                .optional().orElse(new Location(schoolId, -1L, -1L));
+    }
+
+    /**
+     * 대상 위치를 모두 포함하는 호출자 역할의 최고 등급 (재검토 N3-02).
+     * The caller's highest rank among the roles whose scope covers every given place. A role at another school or
+     * district does not count, so being director of school Y gives no power over school X. Personal roles never
+     * count. A target with no staff role (empty list) is covered by every staff role.
+     */
+    // req: BR-052, re-review N3-02
+    private int rankCovering(CurrentUser caller, List<Location> places) {
+        RoleCatalog roles = catalog.load();
+        return caller.roles().stream()
+                .filter(g -> !"SELF".equals(g.scopeType()))
+                .filter(g -> places.stream().allMatch(p -> covers(g, p)))
+                .map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+    }
+
+    private static boolean covers(kh.sms.shared.security.RoleGrant grant, Location place) {
+        if (grant.nationwide()) {
+            return true;
+        }
+        Long id = grant.scopeId();
+        return switch (grant.scopeType()) {
+            case "PROVINCE" -> id != null && id.equals(place.provinceId());
+            case "DISTRICT" -> id != null && id.equals(place.districtId());
+            case "SCHOOL" -> id != null && id.equals(place.schoolId());
+            default -> false;
+        };
     }
 
     private void requireExists(String type, RoleSpec role) {
@@ -540,8 +605,7 @@ public class UserAdminService {
     // req: BR-052, FR-ADM-002, FR-AUTH-007, release review CR-01
     private void requireNotOutranked(CurrentUser caller, long userId) {
         RoleCatalog roles = catalog.load();
-        int callerRank = caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
-                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        int callerRank = rankCovering(caller, targetLocations(userId));
         int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
                 .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
                 .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
@@ -569,8 +633,7 @@ public class UserAdminService {
             return;
         }
         RoleCatalog roles = catalog.load();
-        int callerRank = caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
-                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        int callerRank = rankCovering(caller, targetLocations(userId));
         int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
                 .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
                 .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
