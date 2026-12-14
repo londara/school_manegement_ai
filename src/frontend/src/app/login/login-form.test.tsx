@@ -28,6 +28,17 @@ describe("safeNext", () => {
     expect(safeNext("//evil.example")).toBe("/");
     expect(safeNext("/\\evil.example")).toBe("/");
     expect(safeNext("/login")).toBe("/");
+    expect(safeNext("/reports?level=district#top")).toBe("/reports?level=district#top");
+  });
+
+  it("refuses paths the browser would turn into another site (SEC-02)", () => {
+    for (const trick of ["/\t/evil.example", "/\n/evil.example", "/%09/evil.example", "/\r//evil.example",
+      "/ /evil.example", "/\u0000/evil.example", "/login?x=1", "/change-password#a"]) {
+      const next = safeNext(trick);
+      expect(new URL(next, "https://sms.example").origin, trick).toBe("https://sms.example");
+      expect(next.startsWith("//"), trick).toBe(false);
+    }
+    expect(safeNext("/\t/evil.example")).toBe("/");
   });
 });
 

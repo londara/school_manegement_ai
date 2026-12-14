@@ -207,6 +207,55 @@ class UserAdminIntegrationTest {
                 .andExpect(status().isNoContent());
     }
 
+    // req: BR-052, release review CR-01 — a school admin cannot take over or lock out the director of their school
+    @Test
+    void aLowerRoleCannotManageAHigherRankedUser() throws Exception {
+        String clerk = TestAccounts.unique("schooladmin");
+        data.user(clerk, false, "SCHOOL_ADMIN", "SCHOOL", schoolA);
+        Cookie schoolAdmin = TestAccounts.cookies(mvc, clerk)[0];
+        long directorId = jdbc.sql("select max(user_id) from user_roles where school_id = ? and role_id = 5")
+                .param(schoolA).query(Long.class).single();
+        long directorRole = jdbc.sql("select min(id) from user_roles where user_id = ?").param(directorId)
+                .query(Long.class).single();
+        String before = jdbc.sql("select password_hash from users where id = ?").param(directorId)
+                .query(String.class).single();
+
+        mvc.perform(post("/api/v1/users/" + directorId + "/reset-password").with(csrf()).cookie(schoolAdmin))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.temporaryPassword").doesNotExist());
+        mvc.perform(patch("/api/v1/users/" + directorId).with(csrf()).cookie(schoolAdmin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"isActive\":false}"))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + directorId + "/unlock").with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + directorId + "/logout-all").with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + directorId + "/roles").with(csrf()).cookie(schoolAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json("{'roleCode':'TEACHER','schoolId':'%d'}", schoolA)))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(delete("/api/v1/users/" + directorId + "/roles/" + directorRole).with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        // the director is untouched: same password, still active, still director
+        assertThat(jdbc.sql("select password_hash from users where id = ? and is_active").param(directorId)
+                .query(String.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from user_roles where id = ?").param(directorRole)
+                .query(Integer.class).single()).isEqualTo(1);
+
+        // the school admin still manages a teacher of the school
+        long teacher = data.user(TestAccounts.unique("t"), false, "TEACHER", "SCHOOL", schoolA);
+        mvc.perform(post("/api/v1/users/" + teacher + "/reset-password").with(csrf()).cookie(schoolAdmin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.temporaryPassword").isNotEmpty());
+
+        // the director cannot reset a district officer who also teaches at the school (security audit SEC-01)
+        long officer = data.user(TestAccounts.unique("officer"), false, "TEACHER", "SCHOOL", schoolA);
+        long districtRole = jdbc.sql("select id from roles where code = 'DISTRICT_OFFICER'").query(Long.class).single();
+        jdbc.sql("insert into user_roles (user_id, role_id, scope_type, district_id) select ?, ?, 'DISTRICT', "
+                + "district_id from schools where id = ?").param(officer).param(districtRole).param(schoolA).update();
+        mvc.perform(post("/api/v1/users/" + officer + "/reset-password").with(csrf()).cookie(director))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+    }
+
     @Test
     void removeRole() throws Exception {
         long id = data.user(TestAccounts.unique("rm"), false, "TEACHER", "SCHOOL", schoolA);
@@ -308,15 +357,36 @@ class UserAdminIntegrationTest {
                         .header(IdempotencyFilter.HEADER, "key-0001-abcd").contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated()).andReturn();
+        // the answer holds a temporary password: a repeat does nothing and the password is never kept (MJ-02)
+        String temp = first.getResponse().getContentAsString()
+                .replaceAll(".*\"temporaryPassword\":\"([^\"]+)\".*", "$1");
+        long directorId = jdbc.sql("select max(user_id) from user_roles where school_id = ? and role_id = 5")
+                .param(schoolA).query(Long.class).single();
+        assertThat(store.get("idem:u" + directorId + ":key-0001-abcd")).get(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+                .contains("\"DONE\"").doesNotContain(temp)
+                .doesNotContain(java.util.Base64.getEncoder().encodeToString(first.getResponse().getContentAsByteArray()));
         mvc.perform(post("/api/v1/users").with(csrf()).cookie(director)
                         .header(IdempotencyFilter.HEADER, "key-0001-abcd").contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isCreated())
-                .andExpect(header().string(IdempotencyFilter.REPLAYED, "true"))
-                .andExpect(r -> assertThat(r.getResponse().getContentAsString())
-                        .isEqualTo(first.getResponse().getContentAsString()));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REQUEST_ALREADY_DONE"))
+                .andExpect(r -> assertThat(r.getResponse().getContentAsString()).doesNotContain(temp));
         assertThat(jdbc.sql("select count(*) from users where username = ?").param(u).query(Integer.class).single())
                 .isEqualTo(1);
+        // an answer without a secret is replayed as before
+        long teacher = data.user(TestAccounts.unique("t"), false, "TEACHER", "SCHOOL", schoolA);
+        String patchBody = "{\"version\":0,\"displayName\":\"Replayed\"}";
+        MvcResult changed = mvc.perform(patch("/api/v1/users/" + teacher).with(csrf()).cookie(director)
+                        .header(IdempotencyFilter.HEADER, "key-0002-abcd").contentType(MediaType.APPLICATION_JSON)
+                        .content(patchBody))
+                .andExpect(status().isOk()).andReturn();
+        mvc.perform(patch("/api/v1/users/" + teacher).with(csrf()).cookie(director)
+                        .header(IdempotencyFilter.HEADER, "key-0002-abcd").contentType(MediaType.APPLICATION_JSON)
+                        .content(patchBody))
+                .andExpect(status().isOk())
+                .andExpect(header().string(IdempotencyFilter.REPLAYED, "true"))
+                .andExpect(r -> assertThat(r.getResponse().getContentAsString())
+                        .isEqualTo(changed.getResponse().getContentAsString()));
         mvc.perform(post("/api/v1/users").with(csrf()).cookie(director)
                         .header(IdempotencyFilter.HEADER, "key-0001-abcd").contentType(MediaType.APPLICATION_JSON)
                         .content(body.replace(u, u + "x")))

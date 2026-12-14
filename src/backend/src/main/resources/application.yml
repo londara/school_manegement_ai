@@ -10,7 +10,7 @@ spring:
       enabled: true            # virtual threads for high concurrency (ADR-001)
   datasource:
     # The app connects through PgBouncer (transaction pooling) with the limited role sms_app.
-    url: ${DB_URL:jdbc:postgresql://localhost:6432/sms}
+    url: ${DB_URL:jdbc:postgresql://localhost:6432/sms?logServerErrorDetail=false}
     username: ${DB_USER:sms_app}
     password: ${DB_PASSWORD:}
     hikari:
@@ -18,7 +18,7 @@ spring:
       connection-timeout: 5000
   flyway:
     # Migrations run directly against PostgreSQL (not PgBouncer) as the owner role sms_owner.
-    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms}
+    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms?logServerErrorDetail=false}
     user: ${DB_OWNER_USER:sms_owner}
     password: ${DB_OWNER_PASSWORD:}
     locations: classpath:db/migration,classpath:db/seed

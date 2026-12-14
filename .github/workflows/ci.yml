@@ -261,9 +261,9 @@ jobs:
       - name: Start backend (api profile, throw-away signing key)
         env:
           SPRING_PROFILES_ACTIVE: api,local
-          DB_URL: jdbc:postgresql://localhost:5432/sms
+          DB_URL: jdbc:postgresql://localhost:5432/sms?logServerErrorDetail=false
           DB_USER: sms_app
-          DB_MIGRATION_URL: jdbc:postgresql://localhost:5432/sms
+          DB_MIGRATION_URL: jdbc:postgresql://localhost:5432/sms?logServerErrorDetail=false
           DB_OWNER_USER: sms_owner
           APP_BOOTSTRAP_ADMIN_USERNAME: e2e.admin
         run: |

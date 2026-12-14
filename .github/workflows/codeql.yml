@@ -4,7 +4,7 @@ name: CodeQL
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]   # dev too: release review found dev unscanned for 55 commits (SEC-04)
   schedule:
     - cron: "0 20 * * 0"   # every Monday 03:00 Phnom Penh time
   workflow_dispatch:

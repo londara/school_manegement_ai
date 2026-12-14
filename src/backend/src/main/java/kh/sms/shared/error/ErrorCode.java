@@ -26,6 +26,8 @@ public enum ErrorCode {
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
     MAINTENANCE(HttpStatus.SERVICE_UNAVAILABLE),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT),
+    /** A repeated request whose first answer held a temporary password: done, not shown again (review MJ-02). */
+    REQUEST_ALREADY_DONE(HttpStatus.CONFLICT),
 
     // A.3 Login and account
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED),

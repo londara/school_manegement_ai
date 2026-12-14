@@ -285,7 +285,21 @@ public final class ExcelSheets {
         if (cell.getCellType() == CellType.FORMULA) {
             return null;   // formulas are never trusted as input
         }
-        return formatter.formatCellValue(cell);
+        String shown = formatter.formatCellValue(cell);
+        if (cell.getCellType() != CellType.NUMERIC) {
+            return shown;
+        }
+        // The display format can round (a cell formatted "0" shows 7.5 as "8") or add separators ("1,234"): use the
+        // stored number unless the shown text is the same number (keeps codes like "00123"). Release review MJ-03.
+        String stored = java.math.BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        try {
+            if (new java.math.BigDecimal(shown.trim()).compareTo(new java.math.BigDecimal(stored)) == 0) {
+                return shown;
+            }
+        } catch (NumberFormatException e) {
+            // shown text is not a plain number (separators, %, currency): the stored number is the truth
+        }
+        return stored;
     }
 
     private static String normalize(String heading) {

@@ -3,9 +3,9 @@
 # Without PgBouncer the app connects directly to PostgreSQL on 5432.
 spring:
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/sms}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/sms?logServerErrorDetail=false}
   flyway:
-    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms}
+    url: ${DB_MIGRATION_URL:jdbc:postgresql://localhost:5432/sms?logServerErrorDetail=false}
   data:
     redis:
       # Local: the Windows Redis service on this PC (version 3.0.504, PM decision 2026-12-03).

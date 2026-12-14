@@ -19,9 +19,9 @@ secrets:
 
 # Non-secret settings shared by api and worker.
 config:
-  DB_URL: jdbc:postgresql://pgbouncer:6432/sms           # app traffic through PgBouncer (ADR-003)
+  DB_URL: jdbc:postgresql://pgbouncer:6432/sms?logServerErrorDetail=false           # app traffic through PgBouncer (ADR-003)
   DB_USER: sms_app
-  DB_MIGRATION_URL: jdbc:postgresql://postgres:5432/sms  # Flyway goes direct, as sms_owner
+  DB_MIGRATION_URL: jdbc:postgresql://postgres:5432/sms?logServerErrorDetail=false  # Flyway goes direct, as sms_owner
   DB_OWNER_USER: sms_owner
   DB_POOL_SIZE: "20"
   REDIS_HOST: redis

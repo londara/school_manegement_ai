@@ -53,6 +53,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     private static final Set<String> METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
     private static final Duration TTL = Duration.ofHours(24);
     private static final int MAX_BODY = 1024 * 1024;
+    /** JSON field of answers that are never stored for a replay. */
+    private static final String SECRET_FIELD = "\"temporaryPassword\"";
 
     /** Stored state of a key. */
     record Stored(String state, String hash, int status, String contentType, String body) {
@@ -114,8 +116,12 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         } finally {
             int status = wrapped.getStatus();
             if (completed && status < 500) {
+                // An answer with a temporary password (users, staff, parent and student logins): keep the key so a
+                // repeat cannot do the work twice, but never keep the password in the store (release review MJ-02).
+                boolean secret = new String(wrapped.getContentAsByteArray(), StandardCharsets.UTF_8)
+                        .contains(SECRET_FIELD);
                 Stored done = new Stored("DONE", hash, status, wrapped.getContentType(),
-                        Base64.getEncoder().encodeToString(wrapped.getContentAsByteArray()));
+                        secret ? null : Base64.getEncoder().encodeToString(wrapped.getContentAsByteArray()));
                 store.put(storeKey, json.writeValueAsString(done), TTL);
             } else {
                 store.delete(storeKey);
@@ -136,6 +142,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             problems.write(request, response, ErrorCode.IDEMPOTENCY_KEY_REUSED, Map.of(), Map.of());
         } else if (!"DONE".equals(s.state())) {
             problems.write(request, response, ErrorCode.REQUEST_IN_PROGRESS, Map.of(), Map.of());
+        } else if (s.body() == null) {
+            problems.write(request, response, ErrorCode.REQUEST_ALREADY_DONE, Map.of(), Map.of());
         } else {
             response.setStatus(s.status());
             if (s.contentType() != null) {

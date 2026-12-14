@@ -19,11 +19,24 @@ import { errorText } from "@/lib/errors";
 import { setLocale } from "@/lib/locale-store";
 import type { Me } from "@/lib/types";
 
-/** Only same-site paths are allowed as the page after login (no open redirect). */
+/**
+ * Only same-site paths are allowed as the page after login (no open redirect). The path is resolved the way the
+ * browser will resolve it, so tricks such as "/\t/evil.example" (the browser drops the tab) are refused too
+ * (release audit SEC-02).
+ */
 export function safeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/";
-  if (raw === "/login" || raw === "/change-password") return "/";
-  return raw;
+  // control characters and backslashes never belong in our paths
+  if (!raw || !raw.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(raw)) return "/";
+  const base = "https://same-origin.invalid";
+  let url: URL;
+  try {
+    url = new URL(raw, base);
+  } catch {
+    return "/";
+  }
+  if (url.origin !== base) return "/";
+  if (url.pathname === "/login" || url.pathname === "/change-password") return "/";
+  return url.pathname + url.search + url.hash;
 }
 
 export function LoginForm() {
