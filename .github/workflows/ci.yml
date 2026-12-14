@@ -478,7 +478,7 @@ jobs:
             --entrypoint restore.sh sms-backup "/backups/$(basename "$file")"
           count() {
             psql -h localhost -U postgres -d "$1" -tA -v ON_ERROR_STOP=1 -c "
-              select format('select %L, count(*) from %I.%I', c.relname, n.nspname, c.relname)
+              select format('select %L, count(*) from %I.%I;', c.relname, n.nspname, c.relname)
               from pg_class c join pg_namespace n on n.oid = c.relnamespace
               where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
               order by c.relname" | psql -h localhost -U postgres -d "$1" -tA -v ON_ERROR_STOP=1 -F ' ' > "$2"
