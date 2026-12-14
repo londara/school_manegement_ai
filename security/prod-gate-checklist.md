@@ -34,7 +34,10 @@
 
 | Item | Why it is not met | Risk | Target date | PM |
 |---|---|---|---|---|
-| | | | | |
+| P-2 National-scale (10,000-school) load test | Needs the data-center cluster, which does not exist yet. The PM decided on 2026-12-14 that it runs before production, not before G3 | Unknown behaviour above pilot and full-size scale | Before production (national rollout) | Decided 2026-12-14 |
+| P-3 / SEC-05 Cross-school staff assignment by civil-servant code | Accepted for the pilot (PM, 2026-12-14). Only 1–3 schools; every assignment is audited | A school can attach another school's staff member to itself | Before national rollout: require the other school's approval | Decided 2026-12-14 |
+| VS-003 Single L3 approver | The pilot team is one person: the PM signs as PM, security and operations | No separation of duties at the release gate | Before national rollout: add separate security and operations sign-off | ☐ to sign at G3 |
+| N-05 Chromium without sandbox in the worker | The pilot nodes may not allow user namespaces. The worker has no signing key and limited egress (SEC-03) | A Chromium exploit through a crafted page would run as the worker user | Try `pdfNoSandbox: false` on the pilot nodes before go-live | ☐ to sign at G3 |
 
 ## 4. Still to write (audit §11)
 

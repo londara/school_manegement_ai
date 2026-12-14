@@ -1,0 +1,27 @@
+# Harness project state, from templates/implementation/HARNESS-STATE.template.yaml (Skill 07 VS-005)
+# Rules: the files are the truth and this is a hint. Gate approvals are recorded by a person.
+# G1 and G2 below are copied from the PM's records in docs/design/DEV-PLAN.md §gates (lines 146 and 173), not
+# approved by the AI. G3 stays pending until the PM signs the G3 report.
+
+harness_version: "1.5"
+project: "School Management System (Phase 1 pilot)"
+current_step: "05"
+
+steps:
+  "01": { status: done, outputs_verified: true, at: 2026-12-03 }
+  "02": { status: done, outputs_verified: true, at: 2026-12-03 }
+  "03": { status: done, outputs_verified: true, at: 2026-12-03 }
+  "04": { status: done, outputs_verified: true, at: 2026-12-10 }   # Sprints 1-7, docs/sprints/
+  "05": { status: in_progress }                                    # Quality rounds 1-3, reviews/verdict-release-*.md
+  "06": { status: in_progress }                                    # drafted before G3 at the PM's choice, deliverables/INDEX.md
+
+gates:
+  G1: { status: approved, approver: "PM", at: 2026-12-03 }   # source: docs/design/DEV-PLAN.md:146
+  G2: { status: approved, approver: "PM", at: 2026-12-03 }   # source: docs/design/DEV-PLAN.md:173
+  G3: { status: pending }                                     # reviews/g3-report-release-1.md
+
+last_audit:
+  date: 2026-12-14
+  score: 86
+  verdict: WARN
+  report: reviews/standard-validation-20261214.md

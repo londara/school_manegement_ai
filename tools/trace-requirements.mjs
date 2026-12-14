@@ -9,13 +9,14 @@ const walk = (d, out=[]) => { for (const e of fs.readdirSync(d,{withFileTypes:tr
 const files = [...walk(path.join(root,'src/backend/src')), ...walk(path.join(root,'src/frontend/src')), ...walk(path.join(root,'src/frontend/e2e')), ...walk(path.join(root,'src/infra')), ...walk(path.join(root,'.github/workflows'))];
 const code = new Map(), test = new Map();
 // a tag may name a range like FR-ATT-001..004 or a family like FR-AUTH-*
-const expand = tok => { const m = tok.match(/^([A-Z]+(?:-[A-Z]+)+)-(\d{2,3})(?:\.\.|–|-)(\d{2,3})$/); if (m) { const out=[]; for (let i=+m[2]; i<=+m[3]; i++) out.push(`${m[1]}-${String(i).padStart(m[2].length,'0')}`); return out; } return [tok]; };
+// FR-ATT-001..004 / FR-ATT-001–004 is a range; FR-STU-006/007 and API-TRF-05/07/08 list more numbers of the same prefix
+const expand = tok => { const r = tok.match(/^([A-Z]+(?:-[A-Z]+)+)-(\d{2,3})(?:\.\.|–)(\d{2,3})$/); if (r) { const out=[]; for (let i=+r[2]; i<=+r[3]; i++) out.push(`${r[1]}-${String(i).padStart(r[2].length,'0')}`); return out; } const l = tok.match(/^([A-Z]+(?:-[A-Z]+)+)-(\d{2,3}(?:\/\d{2,3})+)$/); if (l) return l[2].split('/').map(n => `${l[1]}-${n}`); return [tok]; };
 for (const f of files) {
   const rel = path.relative(root, f).split(path.sep).join('/');
   const isTest = /(\/test\/|\.test\.|\/e2e\/|Test\.java$)/.test(rel);
   for (const line of fs.readFileSync(f,'utf8').split('\n')) {
     const i = line.indexOf('req:'); if (i < 0) continue;
-    for (const raw of line.slice(i+4).match(/[A-Z]+(?:-[A-Z0-9]+)+(?:(?:\.\.|–)\d{2,3})?/g) ?? []) for (const id of expand(raw)) {
+    for (const raw of line.slice(i+4).match(/[A-Z]+(?:-[A-Z0-9]+)+(?:(?:\.\.|–)\d{2,3}|(?:\/\d{2,3})+)?/g) ?? []) for (const id of expand(raw)) {
       if (!ids.has(id)) continue; const m = isTest ? test : code; if (!m.has(id)) m.set(id,new Set()); m.get(id).add(rel);
     }
   }
