@@ -1,6 +1,6 @@
 # ADR-012: L2 AI Security Audit Runs per Release, Not per Push
 
-> **Status**: PROPOSED (to be approved with G3)
+> **Status**: ACCEPTED (PM, 2026-12-14, in /08-harness audit)
 > **Date**: 2026-12-14
 > **Author**: security-auditor (Claude)
 > **Approver**: [PM name], PM

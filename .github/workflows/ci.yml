@@ -66,6 +66,12 @@ jobs:
       - name: Korean + English Javadoc on public declarations (MN-07)
         working-directory: .
         run: node tools/check-javadoc-korean.mjs
+      - name: Requirement trace is up to date (Skill 07 VS-007)
+        working-directory: .
+        run: |
+          node tools/trace-requirements.mjs > /dev/null
+          git diff --exit-code -- deliverables/04-implementation/requirements-code-trace.csv \
+            || { echo "::error::run node tools/trace-requirements.mjs and commit the CSV"; exit 1; }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

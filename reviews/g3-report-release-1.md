@@ -74,7 +74,7 @@ Skill 05 §4 says that when both scores are under 90, the work goes back to Skil
 
 | Decision | Date | PM | Notes |
 |---|---|---|---|
-| **B: hold G3** until P-1 (full-size load runs) has run and N3-02 is fixed, then an independent re-score | 2026-12-14 | PM | Signed now: SEC-10 risk acceptance. Still open: VS-003, N-05, ADR-012 |
+| **B: hold G3** until P-1 (full-size load runs) has run and N3-02 is fixed, then an independent re-score | 2026-12-14 | PM | Signed now: SEC-10 risk acceptance. Later the same day (/08-harness audit): ADR-012 approved and VS-003 signed. Still open: N-05 |
 
 ## 7. Evidence
 

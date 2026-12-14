@@ -20,6 +20,7 @@
 | Design | Test plan | [TEST-PLAN.md](../docs/design/TEST-PLAN.md) | md | QA | 2026-12-03 | PM | APPROVED (G2) |
 | Design | Architecture overview | [architecture-overview.md](../docs/design/architecture-overview.md) | md (Mermaid) | executives, new staff | 2026-12-03 | PM | APPROVED (G2) |
 | Design | ADRs (ADR-001 … ADR-011) | [adr/](../docs/design/adr/) | md | architects | 2026-12-03 … | PM | APPROVED (each in its file) |
+| Design | ADR-012 L2 AI audit per release | [ADR-012](../docs/design/adr/ADR-012-l2-ai-audit-per-release.md) | md | security, PM | 2026-12-14 | PM | APPROVED (PM, 2026-12-14) |
 | Design | Threat model (STRIDE) | [threat-model.md](../docs/design/threat-model.md) | md | security | 2026-12-03 | PM | APPROVED (G2) |
 | Design | Risk register | [risk-register.md](../docs/design/risk-register.md) | md | PM | ongoing | PM | Living document |
 | Design | API requirements | [API_REQUIREMENTS.md](../docs/plans/API_REQUIREMENTS.md) | md | integration teams | v0.2 | — | Input to G2 (draft v0.2). The code and OpenAPI are now the reference |
@@ -29,12 +30,13 @@
 | Implementation | Requirements ↔ code ↔ test trace | [TRACE.md](04-implementation/TRACE.md) · [requirements-code-trace.csv](04-implementation/requirements-code-trace.csv) | md + csv | audit | 2026-12-14 | PM | DRAFT |
 | Implementation | Sprint summary (logs and retros) | [SPRINT-SUMMARY.md](04-implementation/SPRINT-SUMMARY.md) | md | PM, team leader | 2026-12-14 | PM | DRAFT |
 | Implementation | Developer guides | [backend README](../src/backend/README.md) · [frontend README](../src/frontend/README.md) · [load tests](../src/infra/load/README.md) | md | developers | 2026-12 | — | Living documents |
-| Validation | QA test report (round 1) | [test-report-release-1.md](../qa/test-report-release-1.md) | md | PM | 2026-12-14 | PM | DRAFT |
-| Validation | Code reviews | [round 1](../reviews/code-review-release-1.md) · [round 2](../reviews/code-review-release-2.md) | md | developers | 2026-12-14 | PM | DRAFT |
-| Validation | Security audit | [audit-release-1.md](../security/audit-release-1.md) | md | security | 2026-12-14 | PM | DRAFT |
-| Validation | Cross-validation (Codex, CVSS) | [cross-validation-1.md](../reviews/cross-validation-1.md) | md | executives, security | 2026-12-14 | PM | DRAFT |
+| Validation | QA test reports | [round 1](../qa/test-report-release-1.md) · [rounds 2–3](../qa/test-report-release-2.md) | md | PM | 2026-12-14 | PM | DRAFT |
+| Validation | Code reviews | [round 1](../reviews/code-review-release-1.md) · [round 2](../reviews/code-review-release-2.md) · [round 3, independent](../reviews/code-review-release-3.md) | md | developers | 2026-12-14 | PM | DRAFT |
+| Validation | Security audits | [round 1](../security/audit-release-1.md) · [rounds 2–3](../security/audit-release-2.md) | md | security | 2026-12-14 | PM | DRAFT |
+| Validation | Cross-validation (Codex, CVSS) | [round 1](../reviews/cross-validation-1.md) · [round 2](../reviews/cross-validation-2.md) | md | executives, security | 2026-12-14 | PM | DRAFT |
 | Validation | Release verdicts | [round 1](../reviews/verdict-release-1.md) · [round 2](../reviews/verdict-release-2.md) | md | PM | 2026-12-14 | PM | DRAFT (G3 pending) |
-| Validation | Standard validation (Skill 07) | [standard-validation-20261214.md](../reviews/standard-validation-20261214.md) | md | PM, audit | 2026-12-14 | PM | DRAFT |
+| Validation | G3 release gate report | [g3-report-release-1.md](../reviews/g3-report-release-1.md) | md | PM | 2026-12-14 | PM | G3 ON HOLD (PM, 2026-12-14: until P-1) |
+| Validation | Standard validation (Skill 07) | [run 1](../reviews/standard-validation-20261214.md) · [run 2](../reviews/standard-validation-20261214-r2.md) | md | PM, audit | 2026-12-14 | PM | DRAFT |
 | Validation | Parity report | — | — | — | — | — | N/A (new build, not a migration) |
 | Operations | Runbook | [RUNBOOK.md](06-ops/RUNBOOK.md) | md | operations | 2026-12-14 | PM | DRAFT |
 | Operations | Cutover and rollback | [CUTOVER-ROLLBACK.md](06-ops/CUTOVER-ROLLBACK.md) | md | operations | 2026-12-14 | PM | DRAFT |
