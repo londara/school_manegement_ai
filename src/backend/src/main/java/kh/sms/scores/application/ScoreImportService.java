@@ -227,15 +227,13 @@ public class ScoreImportService implements JobHandler {
         check.failIfAny(COLUMNS, rows, files, target.schoolId(), context.requestedBy(),
                 "score-import-errors-" + context.id() + ".xlsx");
 
-        Map<Long, Entry> sheet = new LinkedHashMap<>(target.current());
-        entries.forEach(e -> sheet.put(e.enrollmentId(), e));
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("rows", entries.size());
         summary.put("scores", entries.stream().filter(e -> !e.isAbsent()).count());
         summary.put("absent", entries.stream().filter(Entry::isAbsent).count());
         try {
             transaction.execute(s -> {
-                scores.writeImport(target, List.copyOf(sheet.values()), context.requestedBy(),
+                scores.writeImport(target, List.copyOf(entries), context.requestedBy(),
                         "IMPORT job " + context.id());
                 context.recordResult(summary);
                 return null;

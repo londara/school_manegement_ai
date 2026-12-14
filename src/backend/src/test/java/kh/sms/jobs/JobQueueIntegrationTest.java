@@ -305,6 +305,23 @@ class JobQueueIntegrationTest {
         assertThat(statusOf(id)).isEqualTo("SUCCEEDED");
     }
 
+    // req: release review CX-3-01 — a stuck attempt claimed again by the same process cannot record its outcome
+    @Test
+    void anOldAttemptCannotFinishTheJobOfTheNewOne() {
+        long id = enqueueAsOwner("TEST_OK", Map.of("rows", 1));
+        JobRepository.ClaimedJob first = repository.claim("same-worker", 5).getFirst();
+        clock.advance(Duration.ofMinutes(6));
+        assertThat(worker.recoverStuck()).isEqualTo(1);                 // the first attempt looks dead
+        JobRepository.ClaimedJob second = repository.claim("same-worker", 5).getFirst();
+        assertThat(second.attempts()).isEqualTo(first.attempts() + 1);
+
+        // the first attempt wakes up and fails: it must not touch the job the second attempt is running
+        repository.fail(JobRepository.lockToken("same-worker", first.attempts()), id, "JOB_FAILED", null, null, null);
+        assertThat(statusOf(id)).isEqualTo("RUNNING");
+        repository.succeed(JobRepository.lockToken("same-worker", second.attempts()), id, null, null);
+        assertThat(statusOf(id)).isEqualTo("SUCCEEDED");
+    }
+
     @Test
     void parallelWorkersNeverTakeTheSameJob() throws Exception {
         for (int i = 0; i < 40; i++) {

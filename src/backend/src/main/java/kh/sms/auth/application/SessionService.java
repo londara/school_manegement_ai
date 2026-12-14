@@ -54,6 +54,11 @@ public class SessionService {
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    /**
+     * A refresh token replaced less than this long ago may be used once more without counting as theft: the answer
+     * carrying its successor can be lost on a weak mobile network, and two tabs can refresh together (MJ-01).
+     */
+    static final java.time.Duration REUSE_GRACE = java.time.Duration.ofSeconds(30);
 
     private final SessionRepository sessions;
     private final AccountRepository accounts;
@@ -111,7 +116,7 @@ public class SessionService {
      * @param userAgent  user agent
      * @return the outcome
      */
-    // req: FR-AUTH-004, TC-001-07
+    // req: FR-AUTH-004, TC-001-07, release review MJ-01
     @Transactional
     public RefreshOutcome refresh(String rawRefresh, String ip, String userAgent) {
         Optional<SessionRow> found = sessions.findByHash(sha256(rawRefresh));
@@ -119,14 +124,22 @@ public class SessionService {
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
         }
         SessionRow s = found.get();
+        Instant now = Instant.now();
         if (s.revokedAt() != null) {
-            if ("ROTATED".equals(s.revokeReason())) {
+            if (!"ROTATED".equals(s.revokeReason())) {
+                return new RefreshOutcome(null, ErrorCode.SESSION_REVOKED);
+            }
+            if (s.revokedAt().isBefore(now.minus(REUSE_GRACE))) {
+                // an old token used again long after it was replaced: treat as stolen (TM-002)
                 sessions.revokeFamily(s.familyId(), "REUSE_DETECTED");
                 versions.bump(Set.of(s.userId()));
+                return new RefreshOutcome(null, ErrorCode.SESSION_REVOKED);
             }
-            return new RefreshOutcome(null, ErrorCode.SESSION_REVOKED);
+            // Just replaced: the answer with the new token was lost on a weak network, or another tab refreshed at
+            // the same moment. Give this device a token again instead of logging it out (release review MJ-01).
+            // The other successor is not revoked: with two answers in flight the browser may keep either cookie.
         }
-        if (!s.expiresAt().isAfter(Instant.now())) {
+        if (!s.expiresAt().isAfter(now)) {
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
         }
         Account account = accounts.findAccount(s.userId()).orElse(null);
@@ -134,9 +147,11 @@ public class SessionService {
             sessions.revokeFamily(s.familyId(), "ACCOUNT_DISABLED");
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
         }
-        sessions.revoke(s.id(), "ROTATED");
+        if (s.revokedAt() == null) {
+            // 0 rows = another request rotated this token a moment ago: the same grace as above
+            sessions.revoke(s.id(), "ROTATED");
+        }
         String refresh = newRefreshToken();
-        Instant now = Instant.now();
         sessions.create(s.userId(), s.familyId(), sha256(refresh), deviceName(userAgent), ip, userAgent,
                 sessions.familyStart(s.familyId()), now.plus(props.session().refreshTtl()));
         return new RefreshOutcome(new Tokens(account, tokens.issue(account, s.familyId()), refresh, s.familyId()),

@@ -144,8 +144,22 @@ public class JobRepository {
      * @param limit    most jobs to claim
      * @return the claimed jobs (may be empty)
      */
+    /**
+     * 시도별 잠금 표시.
+     * The lock of one attempt, as {@link #claim} writes it to {@code locked_by}; pass it to the outcome updates.
+     *
+     * @param workerId the worker that claimed the job
+     * @param attempt  the attempt number after the claim
+     * @return the lock token
+     */
+    // req: ADR-007, release review CX-3-01
+    public static String lockToken(String workerId, int attempt) {
+        return workerId + "#" + attempt;
+    }
+
     // req: ADR-007 (SKIP LOCKED), NFR-SCALE
     public List<ClaimedJob> claim(String workerId, int limit) {
+        // locked_by is varchar(100): pid@host (host ≤ 63) + "-" + 8 + "#attempt" stays well inside
         if (limit <= 0) {
             return List.of();
         }
@@ -157,8 +171,12 @@ public class JobRepository {
             List<ClaimedJob> claimed = new ArrayList<>();
             for (Long id : ids) {
                 // Only a row that is still QUEUED is taken (safe even where SKIP LOCKED is missing, e.g. H2).
+                // locked_by names the attempt, not only the worker: a stuck attempt that was put back and claimed
+                // again by the same process can no longer record its outcome over the new one (review CX-3-01)
                 int taken = jdbc.sql("""
-                        update jobs set status = 'RUNNING', attempts = attempts + 1, locked_by = ?, locked_at = ?,
+                        update jobs set status = 'RUNNING', attempts = attempts + 1,
+                               locked_by = cast(? as varchar(80)) || '#' || cast(attempts + 1 as varchar(10)),
+                               locked_at = ?,
                                heartbeat_at = ?, started_at = coalesce(started_at, ?)
                         where id = ? and status = 'QUEUED'""").params(workerId, now, now, now, id).update();
                 if (taken == 0) {

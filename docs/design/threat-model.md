@@ -42,7 +42,7 @@ flowchart LR
 | ID | Component / flow | STRIDE | Threat | Impact | Mitigation | Linked ADR / REQ |
 |---|---|---|---|---|---|---|
 | TM-001 | Login (B1) | **S** | Password guessing / credential stuffing | High | Lockout 5 / 15 min, rate limits, Argon2id, generic errors | ADR-006, NFR-SEC-AUTH, NFR-SEC-RATE |
-| TM-002 | Session cookies (B1) | **S** | Stolen refresh token reused | High | Rotation + reuse detection, HttpOnly / Secure / `__Host-`, logout everywhere | ADR-006, FR-AUTH-004/005 |
+| TM-002 | Session cookies (B1) | **S** | Stolen refresh token reused | High | Rotation + reuse detection (a token replaced less than 30 s ago may be used once more, for answers lost on weak networks and two tabs: release review MJ-01, 2026-12-14), HttpOnly / Secure / `__Host-`, logout everywhere | ADR-006, FR-AUTH-004/005 |
 | TM-003 | Telegram webhook (B1) | **S** | Fake Telegram updates link a chat to another parent | High | Secret header, Telegram IP allow-list, one-time 6-digit code (hash, 10 min, 5 tries) | ADR-006, FR-PAR-001 |
 | TM-004 | Scores / results (B2–B3) | **T** | Teacher or attacker changes locked or other classes' scores | High | Assignment check, period lock, optimistic locking, audit hash chain | ADR-005, FR-SCO-002/004 |
 | TM-005 | Requests (B2) | **T** | CSRF on state-changing requests | Medium | SameSite cookies + CSRF token, same origin | ADR-006 |

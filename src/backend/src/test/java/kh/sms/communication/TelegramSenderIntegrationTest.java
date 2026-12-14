@@ -247,6 +247,18 @@ class TelegramSenderIntegrationTest {
         assertThat(telegram.sent()).isEmpty();
     }
 
+    // req: release review CX-3-03 — an account disabled after the message was queued gets nothing more
+    @Test
+    void nothingIsSentToADisabledAccount() {
+        queue(alice, null, MessageKind.RESULTS_READY, "results", "k-disabled", null);
+        jdbc.sql("update users set is_active = false where id = ?").param(alice).update();
+
+        sender.runPending();
+
+        assertThat(status("k-disabled")).isEqualTo("CANCELLED");
+        assertThat(telegram.sent()).isEmpty();
+    }
+
     @Test
     void aRejectedMessageFailsAtOnceAndCodesAreNotKept() {
         queue(alice, null, MessageKind.ANNOUNCEMENT, "x", "k-bad", null);

@@ -507,8 +507,15 @@ public class ClassService {
         if (to.id() == from.id()) {
             return students(toClassId);
         }
-        jdbc.sql("update enrollments set class_id = ?, version = version + 1, updated_at = current_timestamp where id = ?")
-                .param(toClassId).param(enrollmentId).update();
+        // only from the class and status read above: a move made meanwhile by someone else is a conflict, not
+        // silently overwritten with a wrong "from" in the audit (release review CX-4-01)
+        int moved = jdbc.sql("""
+                        update enrollments set class_id = ?, version = version + 1, updated_at = current_timestamp
+                        where id = ? and class_id = ? and status = 'ACTIVE'""")
+                .param(toClassId).param(enrollmentId).param(from.id()).update();
+        if (moved == 0) {
+            throw new ApiException(ErrorCode.VERSION_CONFLICT);
+        }
         audit.record(AuditEntry.of("UPDATE", "enrollments", enrollmentId, from.schoolId(),
                 Map.of("classId", from.id()), Map.of("classId", to.id())));
         evictAfterCommit(from.schoolId(), from.yearId());

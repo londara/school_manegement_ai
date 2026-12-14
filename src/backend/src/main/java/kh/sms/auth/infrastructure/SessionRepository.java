@@ -122,9 +122,10 @@ public class SessionRepository {
      *
      * @param sessionId session ID
      * @param reason    reason code
+     * @return 1 if this call revoked it, 0 if it was already revoked (e.g. a refresh at the same moment)
      */
-    public void revoke(long sessionId, String reason) {
-        jdbc.sql("update user_sessions set revoked_at = current_timestamp, revoke_reason = ? "
+    public int revoke(long sessionId, String reason) {
+        return jdbc.sql("update user_sessions set revoked_at = current_timestamp, revoke_reason = ? "
                 + "where id = ? and revoked_at is null").param(reason).param(sessionId).update();
     }
 

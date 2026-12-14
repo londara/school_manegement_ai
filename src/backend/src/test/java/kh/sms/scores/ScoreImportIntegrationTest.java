@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.Map;
 import kh.sms.jobs.JobWorker;
 import kh.sms.shared.redis.InMemoryFastStore;
@@ -66,6 +67,10 @@ class ScoreImportIntegrationTest {
     private InMemoryFastStore store;
     @Autowired
     private JobWorker worker;
+    @Autowired
+    private kh.sms.scores.application.ScoreService scoreService;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
 
     private long school;
     private long period;
@@ -243,6 +248,29 @@ class ScoreImportIntegrationTest {
             }
         }
         throw new AssertionError("no row for " + code);
+    }
+
+    // req: release review CX-2-01 — a score saved while the import job reads its file is not overwritten
+    @Test
+    void aScoreSavedDuringTheImportIsKept() throws Exception {
+        save("{\"scores\":[{\"enrollmentId\":" + enrollments.get(0) + ",\"score\":20}]}").andExpect(status().isOk());
+        // the job reads the sheet (student 1 = 20) ...
+        kh.sms.scores.application.ScoreService.ImportTarget target = new TransactionTemplate(transactions)
+                .execute(s -> scoreService.importTarget(classA, period, maths));
+        // ... the teacher corrects student 1 to 25 ...
+        String version = JsonPath.read(sheet().andReturn().getResponse().getContentAsString(), "$.version").toString();
+        save("{\"version\":" + version + ",\"scores\":[{\"enrollmentId\":" + enrollments.get(0) + ",\"score\":25}]}")
+                .andExpect(status().isOk());
+        // ... and the job writes its file, which only fills student 3
+        long importer = jdbc.sql("select max(user_id) from user_roles where school_id = ?").param(school)
+                .query(Long.class).single();
+        new TransactionTemplate(transactions).executeWithoutResult(s -> scoreService.writeImport(target,
+                List.of(new kh.sms.scores.application.ScoreService.Entry(enrollments.get(2), new java.math.BigDecimal("30"),
+                        false)), importer, "IMPORT test"));
+        sheet().andExpect(jsonPath("$.students[?(@.enrollmentId=='" + enrollments.get(0) + "')].score")
+                        .value(Matchers.contains(25.0)))
+                .andExpect(jsonPath("$.students[?(@.enrollmentId=='" + enrollments.get(2) + "')].score")
+                        .value(Matchers.contains(30.0)));
     }
 
     @Test

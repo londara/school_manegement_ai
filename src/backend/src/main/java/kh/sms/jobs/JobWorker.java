@@ -185,10 +185,12 @@ public class JobWorker implements SmartLifecycle {
     }
 
     void execute(JobRepository.ClaimedJob job) {
+        // this attempt's own lock: an older attempt of the same job in this process cannot record its outcome
+        String lock = JobRepository.lockToken(workerId, job.attempts());
         JobHandler handler = handlers.get(job.type());
         if (handler == null) {
             LOG.error("No handler for job {} of type {}", job.id(), job.type());
-            repository.fail(workerId, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
+            repository.fail(lock, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
             return;
         }
         JobContext context = new JobContext(job, repository, json);
@@ -202,29 +204,29 @@ public class JobWorker implements SmartLifecycle {
                     throw new JobExecutionException(e);
                 }
             });
-            repository.succeed(workerId, job.id(), result == null || result.summary() == null ? null
+            repository.succeed(lock, job.id(), result == null || result.summary() == null ? null
                     : json.writeValueAsString(result.summary()), result == null ? null : result.fileId());
         } catch (JobFailure f) {
-            repository.fail(workerId, job.id(), f.code().name(), json.writeValueAsString(f.args()),
+            repository.fail(lock, job.id(), f.code().name(), json.writeValueAsString(f.args()),
                     f.summary() == null ? null : json.writeValueAsString(f.summary()), f.fileId());
         } catch (ApiException e) {
             if (e.code() == ErrorCode.SERVICE_UNAVAILABLE && job.attempts() < job.maxAttempts()) {
                 // "busy" (e.g. no free password-hash slot, virus scanner down) is temporary: try again later
                 Instant next = clock.instant().plus(properties.retryDelay(job.attempts()));
                 LOG.warn("Job {} ({}) attempt {} busy; retry at {}", job.id(), job.type(), job.attempts(), next);
-                repository.retryLater(workerId, job.id(), next, e.code().name());
+                repository.retryLater(lock, job.id(), next, e.code().name());
             } else {
-                repository.fail(workerId, job.id(), e.code().name(), json.writeValueAsString(e.args()), null, null);
+                repository.fail(lock, job.id(), e.code().name(), json.writeValueAsString(e.args()), null, null);
             }
         } catch (RuntimeException e) {
             Throwable cause = e instanceof JobExecutionException ? e.getCause() : e;
             if (job.attempts() < job.maxAttempts()) {
                 Instant next = clock.instant().plus(properties.retryDelay(job.attempts()));
                 LOG.warn("Job {} ({}) attempt {} failed; retry at {}", job.id(), job.type(), job.attempts(), next, cause);
-                repository.retryLater(workerId, job.id(), next, ErrorCode.JOB_FAILED.name());
+                repository.retryLater(lock, job.id(), next, ErrorCode.JOB_FAILED.name());
             } else {
                 LOG.error("Job {} ({}) failed after {} attempts", job.id(), job.type(), job.attempts(), cause);
-                repository.fail(workerId, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
+                repository.fail(lock, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
             }
         }
     }

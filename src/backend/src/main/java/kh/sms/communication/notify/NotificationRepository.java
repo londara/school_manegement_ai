@@ -166,7 +166,7 @@ public class NotificationRepository {
                 claimed.add(jdbc.sql("""
                         select n.id, n.user_id,
                                case when n.user_id is null then n.chat_id
-                                    when u.telegram_bot = n.bot then u.telegram_chat_id end,
+                                    when u.telegram_bot = n.bot and u.is_active then u.telegram_chat_id end,
                                n.kind, n.message, n.attempts
                         from notifications n left join users u on u.id = n.user_id
                         where n.id = ?""").param(id)

@@ -208,11 +208,20 @@ class AuthFlowIntegrationTest {
         Cookie rotated = first.getResponse().getCookie(SessionCookies.REFRESH);
         assertThat(rotated.getValue()).isNotEqualTo(c[1].getValue());
 
-        // the old refresh token is used again → reuse detected, whole device session revoked
+        // the answer was lost on a weak network: the old token again, a moment later, still works (MJ-01) ...
+        MvcResult retried = mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(c[1]))
+                .andExpect(status().isOk()).andReturn();
+        Cookie again = retried.getResponse().getCookie(SessionCookies.REFRESH);
+        assertThat(again.getValue()).isNotEqualTo(rotated.getValue()).isNotEqualTo(c[1].getValue());
+
+        // ... but long after it was replaced it counts as stolen: the whole device session is revoked
+        long userId = jdbc.sql("select id from users where username = ?").param(u).query(Long.class).single();
+        jdbc.sql("update user_sessions set revoked_at = ? where user_id = ? and revoke_reason = 'ROTATED'")
+                .param(java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60))).param(userId).update();
         mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(c[1]))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
-        mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(rotated))
+        mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(again))
                 .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
     }
 

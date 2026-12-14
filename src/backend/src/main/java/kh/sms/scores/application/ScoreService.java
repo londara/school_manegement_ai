@@ -426,22 +426,32 @@ public class ScoreService {
 
     /**
      * 가져온 점수 저장 (작업용, 호출자의 트랜잭션 안).
-     * Writes imported scores as a whole-sheet save by {@code userId} (inside the caller's transaction): the
-     * entries must be the full sheet (current values with the file's changes). Corrections are audited with
-     * {@code reason}. The database trigger still refuses a locked period.
+     * Writes imported scores as a whole-sheet save by {@code userId} (inside the caller's transaction): the file's
+     * rows are laid over the sheet's values as they are NOW, read in this transaction, so a score a teacher saved
+     * while the job was reading the file is kept (release review CX-2-01); the sheet version read here still guards
+     * the write. Corrections are audited with {@code reason}. The database trigger still refuses a locked period.
      *
      * @param target  import target
-     * @param entries every row of the sheet
+     * @param entries the rows of the file (only those it changes)
      * @param userId  who imported
      * @param reason  audit reason (e.g. the job)
      */
-    // req: API-SCO-05, BR-031
+    // req: API-SCO-05, BR-031, release review CX-2-01
     public void writeImport(ImportTarget target, List<Entry> entries, long userId, String reason) {
         ClassInfo cls = classInfo(target.classId());
         Period period = period(target.periodId(), cls);
         Subject subject = curriculumSubject(cls, target.subjectId());
         SheetHead head = sheetHead(cls, period, subject);
-        write(cls, period, subject, userId, reason, head == null ? null : head.version(), entries,
+        Map<Long, Entry> sheet = new LinkedHashMap<>();
+        if (head != null) {
+            values(cls.yearId(), head.id()).forEach((enrollment, v) -> {
+                if (target.enrollments().containsValue(enrollment)) {
+                    sheet.put(enrollment, new Entry(enrollment, v.score(), v.absent()));
+                }
+            });
+        }
+        entries.forEach(e -> sheet.put(e.enrollmentId(), e));
+        write(cls, period, subject, userId, reason, head == null ? null : head.version(), List.copyOf(sheet.values()),
                 activeStudents(cls, period.end()));
     }
 
