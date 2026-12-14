@@ -38,10 +38,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>same key, still running → {@code REQUEST_IN_PROGRESS}</li>
  *   <li>same key, different request → {@code IDEMPOTENCY_KEY_REUSED}</li>
  * </ul>
- * Keys live 24 h, scoped to the user. 5xx responses are not stored so the client can retry.
+ * Keys live 1 h, scoped to the user: the app retries within seconds (`withRetry`, 4 tries), and a short life keeps
+ * stored answers with phone numbers and emails out of Redis sooner (review N-09; ADR-007 #5 amended). 5xx responses are not stored so the client can retry.
  * Database unique constraints remain the final guard.
  */
-// req: API §8, ADR-007 #5, TC-004-02
+// req: API §8, ADR-007 #5, TC-004-02, N-09
 public class IdempotencyFilter extends OncePerRequestFilter {
 
     /** Request header. */
@@ -51,7 +52,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z0-9-]{8,100}$");
     private static final Set<String> METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
-    private static final Duration TTL = Duration.ofHours(24);
+    /** How long a key and its stored answer live (N-09: was 24 h). */
+    static final Duration TTL = Duration.ofHours(1);
     private static final int MAX_BODY = 1024 * 1024;
     /** JSON field of answers that are never stored for a replay. */
     private static final String SECRET_FIELD = "\"temporaryPassword\"";

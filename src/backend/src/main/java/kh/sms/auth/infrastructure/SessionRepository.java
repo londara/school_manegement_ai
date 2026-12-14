@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import kh.sms.shared.db.DatabaseKind;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -47,16 +48,22 @@ public class SessionRepository {
             Instant lastUsedAt) {
     }
 
+    /** Advisory lock class of session families (the audit chain uses 7101). */
+    static final int FAMILY_LOCK_CLASS = 7102;
+
     private final JdbcClient jdbc;
+    private final DatabaseKind database;
 
     /**
      * 생성자.
      * Creates the repository.
      *
-     * @param jdbc JDBC client
+     * @param jdbc     JDBC client
+     * @param database database kind (advisory locks on PostgreSQL)
      */
-    public SessionRepository(JdbcClient jdbc) {
+    public SessionRepository(JdbcClient jdbc, DatabaseKind database) {
         this.jdbc = jdbc;
+        this.database = database;
     }
 
     /**
@@ -145,14 +152,23 @@ public class SessionRepository {
 
     /**
      * 기기 세션(가족) 잠금.
-     * Locks a device session (family) through its first row, so a refresh and a revocation of the same family run
-     * one after the other (release re-review N-01). Revocations lock before they update; in READ COMMITTED their
+     * Locks a device session (family) until the transaction ends, so a refresh and a revocation of the same family
+     * run one after the other (release re-review N-01). Revocations lock before they update; in READ COMMITTED their
      * update then also sees a token that the refresh made.
+     *
+     * <p>On PostgreSQL the lock is an advisory lock on the family ID, which no row deletion can take away. Locking
+     * the family's oldest row did not hold when the retention job deleted that row at the same moment (review
+     * N3-05). H2 (tests only) has no advisory locks and keeps the row lock.
      *
      * @param familyId family
      */
-    // req: TM-002, release re-review N-01
+    // req: TM-002, release re-review N-01, N3-05
     public void lockFamily(UUID familyId) {
+        if (database.postgres()) {
+            jdbc.sql("select 1 from (select pg_advisory_xact_lock(?, hashtext(?))) l")
+                    .param(FAMILY_LOCK_CLASS).param(familyId.toString()).query(Integer.class).single();
+            return;
+        }
         jdbc.sql("""
                         select id from user_sessions
                         where id = (select min(id) from user_sessions where family_id = ?) for update""")

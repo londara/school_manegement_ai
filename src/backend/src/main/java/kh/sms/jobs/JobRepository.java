@@ -41,7 +41,7 @@ public class JobRepository {
      * @param maxAttempts allowed attempts
      */
     public record ClaimedJob(long id, String type, Long schoolId, Long requestedBy, String payload, int attempts,
-            int maxAttempts) {
+            int maxAttempts, String lock) {
     }
 
     /**
@@ -165,20 +165,24 @@ public class JobRepository {
         }
         return inSystemTx(() -> {
             Timestamp now = now();
-            List<Long> ids = jdbc.sql("select id from jobs where status = 'QUEUED' and run_after <= ? "
+            List<long[]> rows = jdbc.sql("select id, attempts from jobs where status = 'QUEUED' and run_after <= ? "
                     + "order by run_after, id limit ? for update" + (db.postgres() ? " skip locked" : ""))
-                    .params(now, limit).query(Long.class).list();
+                    .params(now, limit).query((rs, n) -> new long[] {rs.getLong(1), rs.getInt(2)}).list();
             List<ClaimedJob> claimed = new ArrayList<>();
-            for (Long id : ids) {
-                // Only a row that is still QUEUED is taken (safe even where SKIP LOCKED is missing, e.g. H2).
+            for (long[] row : rows) {
+                long id = row[0];
+                int attempt = (int) row[1] + 1;
                 // locked_by names the attempt, not only the worker: a stuck attempt that was put back and claimed
-                // again by the same process can no longer record its outcome over the new one (review CX-3-01)
+                // again by the same process can no longer record its outcome over the new one (review CX-3-01).
+                // The token is made once, here, and handed to the attempt (N-08: it was built twice, in SQL and in
+                // Java, and the two had to agree). Only a row still QUEUED with the attempts just read is taken
+                // (safe even where SKIP LOCKED is missing, e.g. H2).
+                String lock = lockToken(workerId, attempt);
                 int taken = jdbc.sql("""
-                        update jobs set status = 'RUNNING', attempts = attempts + 1,
-                               locked_by = cast(? as varchar(80)) || '#' || cast(attempts + 1 as varchar(10)),
-                               locked_at = ?,
+                        update jobs set status = 'RUNNING', attempts = ?, locked_by = ?, locked_at = ?,
                                heartbeat_at = ?, started_at = coalesce(started_at, ?)
-                        where id = ? and status = 'QUEUED'""").params(workerId, now, now, now, id).update();
+                        where id = ? and status = 'QUEUED' and attempts = ?""")
+                        .params(attempt, lock, now, now, now, id, attempt - 1).update();
                 if (taken == 0) {
                     continue;
                 }
@@ -186,7 +190,7 @@ public class JobRepository {
                         select id, job_type, school_id, requested_by, payload, attempts, max_attempts
                         from jobs where id = ?""").param(id)
                         .query((rs, n) -> new ClaimedJob(rs.getLong(1), rs.getString(2), nullableLong(rs.getObject(3)),
-                                nullableLong(rs.getObject(4)), rs.getString(5), rs.getInt(6), rs.getInt(7)))
+                                nullableLong(rs.getObject(4)), rs.getString(5), rs.getInt(6), rs.getInt(7), lock))
                         .single());
             }
             return claimed;
@@ -194,17 +198,21 @@ public class JobRepository {
     }
 
     /**
-     * 진행률과 하트비트를 기록한다.
-     * Records progress and the heartbeat.
+     * 진행률과 하트비트를 기록한다 (이 시도의 잠금일 때만).
+     * Records progress and the heartbeat, only while the job is still locked by this attempt: an attempt that was
+     * declared stuck cannot keep the newer attempt's job looking alive or overwrite its progress (review N-08).
      *
      * @param id      job ID
+     * @param lock    this attempt's lock token ({@link ClaimedJob#lock()})
      * @param percent 0–100
      * @param message progress text
+     * @return {@code true} when recorded
      */
-    // req: FR-OPS-002
-    public void progress(long id, int percent, String message) {
-        inSystemTx(() -> jdbc.sql("update jobs set progress = ?, progress_message = ?, heartbeat_at = ? "
-                + "where id = ? and status = 'RUNNING'").params(percent, truncate(message, 200), now(), id).update());
+    // req: FR-OPS-002, N-08
+    public boolean progress(long id, String lock, int percent, String message) {
+        return inSystemTx(() -> jdbc.sql("update jobs set progress = ?, progress_message = ?, heartbeat_at = ? "
+                + "where id = ? and status = 'RUNNING' and locked_by = ?")
+                .params(percent, truncate(message, 200), now(), id, lock).update()) > 0;
     }
 
     /**

@@ -29,6 +29,7 @@ import kh.sms.scores.domain.ResultCalculator.Ranked;
 import kh.sms.scores.domain.ResultCalculator.Settings;
 import kh.sms.scores.domain.ResultCalculator.StudentMarks;
 import kh.sms.scores.domain.ResultCalculator.SubjectRule;
+import kh.sms.shared.db.AfterCommit;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -44,8 +45,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -306,16 +305,7 @@ public class ResultService implements JobHandler {
         }
         // MN-01: if the enqueue or the commit fails, no job will ever release the key; drop it at once instead of
         // leaving the director with CALCULATION_IN_PROGRESS for LOCK_TTL
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
-                        store.delete(key);
-                    }
-                }
-            });
-        }
+        AfterCommit.unlessCommitted(() -> store.delete(key));
         long jobId = jobs.enqueue(TYPE, schoolId, new Payload(classId, type, period, semester, yearId));
         store.put(key, String.valueOf(jobId), LOCK_TTL);
         return new Queued(String.valueOf(jobId));
@@ -438,6 +428,7 @@ public class ResultService implements JobHandler {
     }
 
     private Map<String, Object> calculate(JobContext context) {
+        hold(context);
         Payload p = context.payload(Payload.class);
         long schoolId = context.schoolId();
         Locale locale = localeOf(context.requestedBy());
@@ -496,6 +487,7 @@ public class ResultService implements JobHandler {
             calculated++;
             students += ranked.size();
             context.progress(5 + 90 * (i + 1) / classIds.size(), "CLASS " + (i + 1) + "/" + classIds.size());
+            hold(context);
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("classes", classIds.size());
@@ -724,24 +716,31 @@ public class ResultService implements JobHandler {
         List<Long> studentIds = jdbc.sql("select distinct student_id from enrollments where class_id = ?")
                 .param(classId).query(Long.class).list();
         Runnable forget = () -> studentIds.forEach(id -> ReportBookService.familySummaryKeys(id).forEach(store::delete));
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            forget.run();
-                        }
-                    });
-        } else {
-            forget.run();
-        }
+        AfterCommit.run(forget);
     }
 
+    // N-07: compare-and-delete. The key may have expired (a job that waited over LOCK_TTL in a long queue) and then
+    // been taken by a new calculation ("queued" or its job ID): only this job's own value is ever deleted.
     private void release(JobContext context) {
+        store.deleteIfEquals(lockKey(context.schoolId()), String.valueOf(context.id()));
+    }
+
+    /**
+     * 이 작업의 학교 잠금을 유지한다.
+     * Keeps this job's school lock alive (review N-07): renews its expiry, or takes the key back when it expired while
+     * the job waited in the queue. When another calculation holds the key, this attempt stops as "busy" and the
+     * worker tries again later, so two calculations never race on {@code student_results}.
+     *
+     * @param context job
+     */
+    // req: N-07, API-RES-02
+    private void hold(JobContext context) {
         String key = lockKey(context.schoolId());
-        if (store.get(key).map(v -> v.equals(String.valueOf(context.id())) || v.equals("queued")).orElse(false)) {
-            store.delete(key);
+        String mine = String.valueOf(context.id());
+        if (store.expireIfEquals(key, mine, LOCK_TTL) || store.putIfAbsent(key, mine, LOCK_TTL)) {
+            return;
         }
+        throw new ApiException(ErrorCode.SERVICE_UNAVAILABLE);
     }
 
     /**

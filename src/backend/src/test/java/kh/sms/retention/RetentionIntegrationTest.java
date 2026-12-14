@@ -116,6 +116,14 @@ class RetentionIntegrationTest {
         return jdbc.sql("select id from files where storage_key = ?").param(key).query(Long.class).single();
     }
 
+    private long seenUpdate(Timestamp seenAt) {
+        long updateId = System.nanoTime();
+        jdbc.sql("insert into telegram_seen_updates (bot, update_id, seen_at) values (9, ?, ?)").params(updateId, seenAt)
+                .update();
+        return jdbc.sql("select id from telegram_seen_updates where bot = 9 and update_id = ?").param(updateId)
+                .query(Long.class).single();
+    }
+
     private String keyOf(long fileId) {
         return jdbc.sql("select storage_key from files where id = ?").param(fileId).query(String.class).single();
     }
@@ -137,6 +145,8 @@ class RetentionIntegrationTest {
         long recentUpload = file("IMPORT_UPLOAD", ago(10), null);
         long template = file("TEMPLATE", ago(400), null);
         long expiredExport = file("EXPORT", ago(1), ago(0));
+        long oldUpdate = seenUpdate(ago(3));
+        long recentUpdate = seenUpdate(ago(1));
         // a finished export job that still points at its expired file
         long jobId = jobs.enqueueAt("RETENTION_TEST_HOLDER", null, new RetentionJob.Payload(), ahead(365).toInstant());
         jdbc.sql("update jobs set status = 'SUCCEEDED', result_file_id = ? where id = ?").params(expiredExport, jobId)
@@ -158,6 +168,8 @@ class RetentionIntegrationTest {
         assertThat(exists("files", recentUpload)).isTrue();
         assertThat(exists("files", template)).isTrue();
         assertThat(exists("files", expiredExport)).isFalse();
+        assertThat(exists("telegram_seen_updates", oldUpdate)).isFalse();      // CX-3-04: two days are kept
+        assertThat(exists("telegram_seen_updates", recentUpdate)).isTrue();
         assertThat(jdbc.sql("select count(*) from jobs where id = ? and result_file_id is null").param(jobId)
                 .query(Integer.class).single()).isEqualTo(1);
         // the stored content goes with the row
@@ -171,7 +183,7 @@ class RetentionIntegrationTest {
         // every rule is recorded as a count, the same count the job reports — no names, no IDs
         for (String[] rule : new String[][] {{"notifications", "notifications"}, {"login_history", "loginHistory"},
                 {"user_sessions", "sessions"}, {"verification_codes", "codes"}, {"files", "files"},
-                {"guardians", "guardianContacts"}}) {
+                {"guardians", "guardianContacts"}, {"telegram_seen_updates", "telegramUpdates"}}) {
             String logged = jdbc.sql("select cast(new_data as varchar) from audit_logs where action = 'RETENTION' "
                     + "and table_name = ? order by id desc limit 1").param(rule[0]).query(String.class).single();
             Integer reported = JsonPath.read(result, "$." + rule[1]);

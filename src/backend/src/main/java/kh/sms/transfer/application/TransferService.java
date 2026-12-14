@@ -15,6 +15,7 @@ import kh.sms.classes.application.ClassService;
 import kh.sms.scores.application.ReportBookService;
 import kh.sms.shared.config.SchoolTime;
 import kh.sms.shared.db.DbTime;
+import kh.sms.shared.db.Like;
 import kh.sms.shared.db.SystemReads;
 import kh.sms.shared.db.SystemWrites;
 import kh.sms.shared.error.ApiException;
@@ -597,20 +598,20 @@ public class TransferService {
      * @param q at least 2 characters
      * @return schools
      */
-    // req: API-TRF-01 (pick the receiving school), FR-TRF-001
+    // req: API-TRF-01 (pick the receiving school), FR-TRF-001, NT-03
     public List<SchoolOption> schools(String q) {
         userTx.executeWithoutResult(s -> guard.require(MANAGE));
         if (q == null || q.strip().length() < 2) {
             return List.of();
         }
         String text = q.strip();
-        String like = "%" + text.toLowerCase(Locale.ROOT) + "%";
+        String like = Like.containsLower(text);
         return systemReads.read(() -> jdbc.sql("""
                         select s.id, s.name_kh, s.name_en, s.emis_code, d.name_kh, p.name_kh
                         from schools s join districts d on d.id = s.district_id join provinces p on p.id = d.province_id
                         where s.is_active and (s.name_kh like ? or s.name_en ilike ? or s.emis_code = ?)
                         order by s.name_kh, s.id fetch first 20 rows only""")
-                .params("%" + text + "%", like, text.toUpperCase(Locale.ROOT))
+                .params(Like.contains(text), like, text.toUpperCase(Locale.ROOT))
                 .query((rs, n) -> new SchoolOption(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getString(6)))
                 .list());

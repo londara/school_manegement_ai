@@ -12,8 +12,10 @@ import kh.sms.shared.db.SystemScope;
 import kh.sms.shared.redis.FastStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,12 +43,15 @@ public class TelegramWebhookController {
     private static final Logger LOG = LoggerFactory.getLogger(TelegramWebhookController.class);
     private static final String SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token";
     private static final int MAX_TEXT = 64;
+    /** How long Redis answers a resend without asking the database (Telegram gives up after 24 h). */
+    private static final Duration SEEN_FOR = Duration.ofHours(24);
 
     private final TelegramProperties telegram;
     private final JobQueue jobs;
     private final FastStore store;
     private final JsonMapper json;
     private final TransactionTemplate tx;
+    private final JdbcClient jdbc;
 
     /**
      * 생성자.
@@ -57,14 +62,16 @@ public class TelegramWebhookController {
      * @param store     seen update IDs
      * @param json      JSON mapper
      * @param txManager transaction manager
+     * @param jdbc      JDBC client (seen update IDs, CX-3-04)
      */
     public TelegramWebhookController(TelegramProperties telegram, JobQueue jobs, FastStore store, JsonMapper json,
-            PlatformTransactionManager txManager) {
+            PlatformTransactionManager txManager, JdbcClient jdbc) {
         this.telegram = telegram;
         this.jobs = jobs;
         this.store = store;
         this.json = json;
         this.tx = new TransactionTemplate(txManager);
+        this.jdbc = jdbc;
     }
 
     /**
@@ -76,7 +83,7 @@ public class TelegramWebhookController {
      * @param body   update JSON
      * @return 200 (also for updates the bot ignores, so Telegram does not resend them); 401 for a wrong secret
      */
-    // req: API-COM-08
+    // req: API-COM-08, CX-3-04
     @PostMapping("/api/v1/integrations/telegram/webhook/{bot}")
     public ResponseEntity<Void> update(@PathVariable int bot,
             @RequestHeader(value = SECRET_HEADER, required = false) String secret,
@@ -89,18 +96,26 @@ public class TelegramWebhookController {
         if (update == null) {
             return ResponseEntity.ok().build();
         }
-        // Telegram resends an update until it gets 200: each update ID is handled once (24 h)
+        // Telegram resends an update until it gets 200: each update ID is handled once. The database is the record
+        // (CX-3-04): the ID and the job are saved in one transaction, so a crash in between loses neither. Redis only
+        // answers a resend quickly, and is set after the commit.
         String seen = "tg:update:" + bot + ":" + update.updateId();
-        if (!store.putIfAbsent(seen, "1", Duration.ofHours(24))) {
+        if (store.get(seen).isPresent()) {
             return ResponseEntity.ok().build();
         }
-        try {
-            SystemScope.run(() -> tx.execute(s -> jobs.enqueueAt(TelegramUpdateJob.TYPE, null, update, null)));
-        } catch (RuntimeException e) {
-            // not queued (database down): forget the ID, so Telegram's resend is handled (code review minor 5)
-            store.delete(seen);
-            throw e;
-        }
+        Boolean queued = SystemScope.run(() -> tx.execute(s -> {
+            try {
+                jdbc.sql("insert into telegram_seen_updates (bot, update_id) values (?, ?)")
+                        .param(bot).param(update.updateId()).update();
+            } catch (DuplicateKeyException already) {
+                s.setRollbackOnly();
+                return false;
+            }
+            jobs.enqueueAt(TelegramUpdateJob.TYPE, null, update, null);
+            return true;
+        }));
+        // a resend of a handled update, or the first time: either way Telegram may stop sending it
+        store.put(seen, Boolean.TRUE.equals(queued) ? "1" : "dup", SEEN_FOR);
         return ResponseEntity.ok().build();
     }
 

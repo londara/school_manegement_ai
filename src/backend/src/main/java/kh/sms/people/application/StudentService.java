@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.shared.db.Like;
 import kh.sms.shared.db.SystemReads;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
@@ -225,8 +226,8 @@ public class StudentService {
         }
         if (filter.q() != null && filter.q().length() >= 2) {
             sql.append(" and (s.name_kh like ? or s.name_latin ilike ? or s.student_code = ?)");
-            params.add("%" + filter.q() + "%");
-            params.add("%" + filter.q() + "%");
+            params.add(Like.contains(filter.q()));
+            params.add(Like.contains(filter.q()));
             params.add(filter.q().toUpperCase(Locale.ROOT));
         }
         sql.append(" order by s.id limit ?");

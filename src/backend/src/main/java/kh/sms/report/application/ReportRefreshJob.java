@@ -43,6 +43,13 @@ public class ReportRefreshJob implements JobHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(ReportRefreshJob.class);
 
+    /** Unreadable class S values a run may have and still end PARTIAL, in percent of the students counted (N-06). */
+    static final int UNREADABLE_LIMIT_PERCENT = 1;
+
+    /** One school's refresh: students counted and class S values that could not be read. */
+    record Refreshed(int students, int unreadable) {
+    }
+
     /**
      * 작업 입력.
      * Job input.
@@ -137,10 +144,12 @@ public class ReportRefreshJob implements JobHandler {
         Instant lastBeat = clock.instant();
         int failed = 0;
         int unreadable = 0;
+        int counted = 0;
         for (School school : schools) {
             try {
-                Integer u = perSchool.execute(s -> refresh(school, yearId));
-                unreadable += u == null ? 0 : u;
+                Refreshed r = perSchool.execute(s -> refresh(school, yearId));
+                unreadable += r == null ? 0 : r.unreadable();
+                counted += r == null ? 0 : r.students();
                 done++;
             } catch (RuntimeException e) {
                 failed++;
@@ -166,29 +175,52 @@ public class ReportRefreshJob implements JobHandler {
         int d = done;
         int f = failed;
         int u = unreadable;
+        String status = status(f, u, counted);
         if (u > 0) {
-            // MN-08: after a bad key rotation the ID Poor and disability counts would silently drop; the run fails
-            LOG.error("Report refresh: class S fields of {} students could not be read; run {} marked FAILED", u, runId);
+            // MN-08 / N-06: the affected schools kept their previous ID Poor and disability counts; a few unreadable
+            // values make the run PARTIAL, many (a bad key rotation) make it FAILED. Never silently lower counts.
+            LOG.error("Report refresh: class S fields of {} of {} students could not be read; run {} marked {}", u,
+                    counted, runId, status);
         }
         perSchool.executeWithoutResult(s -> jdbc.sql("""
                         update report_refresh_runs set schools_done = ?, schools_failed = ?, sensitive_unreadable = ?,
                                finished_at = ?, status = ?
                         where id = ?""")
                 .param(d).param(f).param(u).param(Timestamp.from(clock.instant()))
-                .param(f == 0 && u == 0 ? "SUCCEEDED" : "FAILED").param(runId).update());
+                .param(status).param(runId).update());
         return JobResult.of(Map.of("schools", done, "failed", failed, "unreadable", unreadable, "runId", runId));
     }
 
     /**
+     * 실행 결과 상태.
+     * The status of a finished run (review N-06): FAILED when a school failed or more than
+     * {@link #UNREADABLE_LIMIT_PERCENT} % of the students had unreadable class S values; PARTIAL when some (fewer)
+     * were unreadable; otherwise SUCCEEDED.
+     *
+     * @param failedSchools schools that could not be refreshed
+     * @param unreadable    students whose class S values could not be read
+     * @param students      students counted
+     * @return SUCCEEDED, PARTIAL or FAILED
+     */
+    // req: MN-08, N-06 (release reviews)
+    static String status(int failedSchools, int unreadable, int students) {
+        if (failedSchools > 0 || (long) unreadable * 100 > (long) students * UNREADABLE_LIMIT_PERCENT) {
+            return "FAILED";
+        }
+        return unreadable > 0 ? "PARTIAL" : "SUCCEEDED";
+    }
+
+    /**
      * 학교 하나 갱신.
-     * Recounts one school's year and replaces its rows.
+     * Recounts one school's year and replaces its rows. When some class S values cannot be read, the school keeps
+     * its previous ID Poor and disability counts per grade (review N-06), so a bad value never lowers them.
      *
      * @param school school
      * @param yearId year
-     * @return students whose class S fields could not be read (counted as neither ID Poor nor disabled, MN-08)
+     * @return students counted, and those whose class S fields could not be read (MN-08)
      */
-    // req: BR-060, BR-061, MN-08 (release review)
-    int refresh(School school, long yearId) {
+    // req: BR-060, BR-061, MN-08 (release review), N-06
+    Refreshed refresh(School school, long yearId) {
         int[] unreadable = {0};
         List<Enrolled> rows = jdbc.sql("""
                         select c.grade_id, e.student_id, s.gender, e.status, e.is_repeater, s.sensitive_enc,
@@ -257,6 +289,9 @@ public class ReportRefreshJob implements JobHandler {
                 .query((rs, n) -> grades.computeIfAbsent(rs.getInt(1), g -> new Counts()).classes = rs.getInt(2))
                 .list();
 
+        if (unreadable[0] > 0) {
+            keepPreviousSensitiveCounts(school.id(), yearId, grades);
+        }
         jdbc.sql("delete from report_school_grade_summary where school_id = ? and academic_year_id = ?")
                 .param(school.id()).param(yearId).update();
         Timestamp now = Timestamp.from(clock.instant());
@@ -275,7 +310,25 @@ public class ReportRefreshJob implements JobHandler {
                     .param(c.transferredOut).param(c.classes).param(now)
                     .update();
         }
-        return unreadable[0];
+        int counted = grades.values().stream().mapToInt(c -> c.total).sum();
+        return new Refreshed(counted, unreadable[0]);
+    }
+
+    /** N-06: the previous run's ID Poor and disability counts replace the new (too low) ones, per grade. */
+    private void keepPreviousSensitiveCounts(long schoolId, long yearId, Map<Integer, Counts> grades) {
+        jdbc.sql("""
+                        select grade_id, id_poor_total, id_poor_female, disability_total, disability_female
+                        from report_school_grade_summary where school_id = ? and academic_year_id = ?""")
+                .param(schoolId).param(yearId)
+                .query(rs -> {
+                    Counts c = grades.get(rs.getInt(1));
+                    if (c != null) {
+                        c.idPoor = rs.getInt(2);
+                        c.idPoorFemale = rs.getInt(3);
+                        c.disability = rs.getInt(4);
+                        c.disabilityFemale = rs.getInt(5);
+                    }
+                });
     }
 
     private Sensitive sensitive(Enrolled e, int[] unreadable) {

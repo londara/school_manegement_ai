@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -318,6 +319,41 @@ class ResultApiIntegrationTest {
         worker.runPending();   // the first one finishes and frees the school
         post(director, classUrl, body).andExpect(status().isAccepted());
         worker.runPending();
+    }
+
+    // req: N-07, MN-01 (release review)
+    @Test
+    void aJobWhoseLockExpiredNeverFreesTheNextCalculation() throws Exception {
+        lock(dec);
+        String body = "{\"resultType\":\"PERIOD\",\"assessmentPeriodId\":" + dec + "}";
+        String queued = post(director, "/api/v1/classes/" + classA + "/results/calculate", body)
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        String jobId = JsonPath.read(queued, "$.jobId");
+        String key = "results:calculating:" + school;
+        assertThat(store.get(key)).contains(jobId);
+        // the job waits in a long queue past the lock's life; the key expires and a new calculation takes it
+        store.delete(key);
+        store.put(key, "queued", Duration.ofMinutes(30));
+        worker.runPending();
+        // the old job neither runs beside the new one nor deletes its key: it waits as "busy" and keeps the school
+        // lock untouched during the retry (MN-01)
+        assertThat(store.get(key)).contains("queued");
+        assertThat(jobStatus(jobId)).isEqualTo("QUEUED");
+        assertThat(jdbc.sql("select count(*) from student_results where class_id = ?").param(classA)
+                .query(Long.class).single()).isZero();
+        // the other calculation ends; on its next try the waiting job takes the key back, finishes and frees it
+        store.delete(key);
+        // the queue reads the test clock, which other tests move: any time in the past is due
+        jdbc.sql("update jobs set run_after = timestamp '2000-01-01 00:00:00' where id = ?")
+                .param(Long.parseLong(jobId)).update();
+        worker.runPending();
+        assertThat(jobStatus(jobId)).isEqualTo("SUCCEEDED");
+        assertThat(store.get(key)).isEmpty();
+    }
+
+    private String jobStatus(String jobId) throws Exception {
+        return JsonPath.read(mvc.perform(get("/api/v1/jobs/" + jobId).cookie(director)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.status");
     }
 
     // req: MN-03 (release review)

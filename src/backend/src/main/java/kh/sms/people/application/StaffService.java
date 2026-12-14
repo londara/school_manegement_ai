@@ -10,11 +10,12 @@ import java.util.Optional;
 import java.util.Set;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
-import kh.sms.classes.application.ClassService;
-import kh.sms.auth.application.UserAdminService;
 import kh.sms.auth.application.UserAdminService.RoleSpec;
 import kh.sms.auth.application.UserAdminService.WithPassword;
+import kh.sms.auth.application.UserAdminService;
 import kh.sms.auth.security.PermissionVersions;
+import kh.sms.classes.application.ClassService;
+import kh.sms.shared.db.Like;
 import kh.sms.shared.db.SystemReads;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
@@ -213,8 +214,8 @@ public class StaffService {
         }
         if (q != null && q.length() >= 2) {
             sql.append(" and (s.name_kh like ? or s.name_latin ilike ? or s.staff_code = ?)");
-            params.add("%" + q + "%");
-            params.add("%" + q + "%");
+            params.add(Like.contains(q));
+            params.add(Like.contains(q));
             params.add(q);
         }
         sql.append(" order by ss.id limit ?");

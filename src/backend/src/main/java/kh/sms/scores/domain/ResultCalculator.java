@@ -54,8 +54,8 @@ public final class ResultCalculator {
      * @param semesterWeights monthly-average weight and exam weight
      * @param yearWeights    semester 1 weight and semester 2 weight
      */
-    public record Settings(int decimals, boolean absentAsZero, TieRule ties, BigDecimal[] semesterWeights,
-            BigDecimal[] yearWeights) {
+    public record Settings(int decimals, boolean absentAsZero, TieRule ties, Weights semesterWeights,
+            Weights yearWeights) {
 
         /**
          * 기본 설정: 소수 2자리, 결시 = 0, 동점 SKIP, 같은 가중치.
@@ -64,8 +64,7 @@ public final class ResultCalculator {
          * @return the default settings
          */
         public static Settings defaults() {
-            return new Settings(2, true, TieRule.SKIP, new BigDecimal[] {BigDecimal.ONE, BigDecimal.ONE},
-                    new BigDecimal[] {BigDecimal.ONE, BigDecimal.ONE});
+            return new Settings(2, true, TieRule.SKIP, Weights.EQUAL, Weights.EQUAL);
         }
 
         /**
@@ -89,17 +88,44 @@ public final class ResultCalculator {
                     yearWeights == null ? d.yearWeights() : weights(yearWeights));
         }
 
-        private static BigDecimal[] weights(String text) {
+        private static Weights weights(String text) {
             String[] parts = text.split(",");
             if (parts.length != 2) {
                 throw new IllegalArgumentException("weights must look like 1,1: " + text);
             }
-            BigDecimal a = new BigDecimal(parts[0].strip());
-            BigDecimal b = new BigDecimal(parts[1].strip());
-            if (a.signum() < 0 || b.signum() < 0 || a.add(b).signum() <= 0) {
-                throw new IllegalArgumentException("weights must be >= 0 with a positive sum: " + text);
+            try {
+                return new Weights(new BigDecimal(parts[0].strip()), new BigDecimal(parts[1].strip()));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(e.getMessage() + ": " + text, e);
             }
-            return new BigDecimal[] {a, b};
+        }
+    }
+
+    /**
+     * 두 값의 가중치 (불변).
+     * Weights of two parts: monthly average and exam, or semester 1 and semester 2. A record of two values, not an
+     * array, so settings stay immutable and compare by value (review NT-01).
+     *
+     * @param first  weight of the first part (&gt;= 0)
+     * @param second weight of the second part (&gt;= 0)
+     */
+    // req: NT-01, BR-035
+    public record Weights(BigDecimal first, BigDecimal second) {
+
+        /** Equal weights (1, 1). */
+        public static final Weights EQUAL = new Weights(BigDecimal.ONE, BigDecimal.ONE);
+
+        /**
+         * 검증: 둘 다 0 이상이고 합이 양수.
+         * Checks both are &gt;= 0 with a positive sum.
+         *
+         * @param first  weight of the first part
+         * @param second weight of the second part
+         */
+        public Weights {
+            if (first.signum() < 0 || second.signum() < 0 || first.add(second).signum() <= 0) {
+                throw new IllegalArgumentException("weights must be >= 0 with a positive sum");
+            }
         }
     }
 
@@ -277,13 +303,13 @@ public final class ResultCalculator {
             return new Figures(enrollmentId, exam.total(), exam.average(), exam.percent());
         }
         BigDecimal n = BigDecimal.valueOf(monthly.size());
-        BigDecimal[] w = settings.semesterWeights();
+        Weights w = settings.semesterWeights();
         return combine(enrollmentId,
                 new Figures(enrollmentId,
                         sum(monthly, Figures::total).divide(n, WORK_SCALE, RoundingMode.HALF_UP),
                         sum(monthly, Figures::average).divide(n, WORK_SCALE, RoundingMode.HALF_UP),
                         sum(monthly, Figures::percent).divide(n, WORK_SCALE, RoundingMode.HALF_UP)),
-                exam, w[0], w[1]);
+                exam, w.first(), w.second());
     }
 
     /**
@@ -299,8 +325,8 @@ public final class ResultCalculator {
         if (first == null || second == null) {
             return null;
         }
-        BigDecimal[] w = settings.yearWeights();
-        return combine(enrollmentId, first, second, w[0], w[1]);
+        Weights w = settings.yearWeights();
+        return combine(enrollmentId, first, second, w.first(), w.second());
     }
 
     /**

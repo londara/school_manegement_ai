@@ -274,7 +274,7 @@ Used by: result calculation, report book PDFs, Excel import, exports, year-end p
 
 | Rule | Requirement |
 |---|---|
-| Idempotency | All `POST` endpoints that create or start something accept `Idempotency-Key: <uuid>`. The same key within 24 h returns the first result instead of doing it twice (stored in Redis). Needed for weak mobile internet and retries |
+| Idempotency | All `POST` endpoints that create or start something accept `Idempotency-Key: <uuid>`. The same key within 1 h (was 24 h; ADR-007 amended for review N-09) returns the first result instead of doing it twice (stored in Redis). Needed for weak mobile internet and retries |
 | Optimistic locking | Editable records return `version`. Updates send `If-Match: "<version>"` or `version` in the body. If someone else changed it first → `409 VERSION_CONFLICT` |
 | Bulk saves | Attendance and score sheets are saved as **one transaction per sheet**: all rows succeed or none |
 | Audit | Every create / update / delete of students, enrollments, scores, results, roles and transfers writes an `audit_logs` row with before and after values |

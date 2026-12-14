@@ -16,6 +16,7 @@ public final class JobContext {
     private final String payload;
     private final int attempt;
     private final int maxAttempts;
+    private final String lock;
     private final JobRepository repository;
     private final JsonMapper json;
 
@@ -27,6 +28,7 @@ public final class JobContext {
         this.payload = job.payload();
         this.attempt = job.attempts();
         this.maxAttempts = job.maxAttempts();
+        this.lock = job.lock();
         this.repository = repository;
         this.json = json;
     }
@@ -113,7 +115,7 @@ public final class JobContext {
      */
     // req: FR-OPS-002
     public void progress(int percent, String message) {
-        repository.progress(id, Math.max(0, Math.min(100, percent)), message);
+        repository.progress(id, lock, Math.max(0, Math.min(100, percent)), message);
     }
 
     /**

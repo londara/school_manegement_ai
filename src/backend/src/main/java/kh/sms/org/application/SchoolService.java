@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
+import kh.sms.shared.db.Like;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -166,8 +167,8 @@ public class SchoolService {
         }
         if (filter.q() != null && filter.q().length() >= 2) {
             sql.append(" and (s.name_kh like ? or lower(coalesce(s.name_en, '')) like ? or s.emis_code = ?)");
-            params.add("%" + filter.q() + "%");
-            params.add("%" + filter.q().toLowerCase(java.util.Locale.ROOT) + "%");
+            params.add(Like.contains(filter.q()));
+            params.add(Like.containsLower(filter.q()));
             params.add(filter.q());
         }
         if (filter.active() != null) {

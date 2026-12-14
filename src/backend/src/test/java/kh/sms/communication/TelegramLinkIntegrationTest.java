@@ -77,6 +77,7 @@ class TelegramLinkIntegrationTest {
         store.clear();
         telegram.reset();
         jdbc.sql("delete from jobs").update();
+        jdbc.sql("delete from telegram_seen_updates").update();
         data = new TestAccounts(jdbc, passwords);
         long district = data.district();
         schoolA = data.school(district);
@@ -271,6 +272,12 @@ class TelegramLinkIntegrationTest {
         webhook(SECRET, 4, 5555, "private", "hello").andExpect(status().isOk());
         webhook(SECRET, 4, 5555, "private", "hello").andExpect(status().isOk());
         assertThat(jdbc.sql("select count(*) from jobs").query(Long.class).single()).isEqualTo(1);
+        // CX-3-04: the database is the record, so a resend after Redis lost its keys is still handled once
+        store.clear();
+        webhook(SECRET, 4, 5555, "private", "hello").andExpect(status().isOk());
+        assertThat(jdbc.sql("select count(*) from jobs").query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from telegram_seen_updates where bot = 1 and update_id = 4")
+                .query(Long.class).single()).isEqualTo(1);
         worker.runPending();
         sender.runPending();
         assertThat(telegram.sent()).singleElement().extracting(SentMessage::text).asString().contains("លេខកូដ ៨ ខ្ទង់");

@@ -16,6 +16,7 @@ import kh.sms.scores.domain.ResultCalculator.Settings;
 import kh.sms.scores.domain.ResultCalculator.StudentMarks;
 import kh.sms.scores.domain.ResultCalculator.SubjectRule;
 import kh.sms.scores.domain.ResultCalculator.TieRule;
+import kh.sms.scores.domain.ResultCalculator.Weights;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -78,7 +79,7 @@ class ResultCalculatorTest {
     @Test
     void absentLeftOutWhenTheSettingSaysSo() {
         ResultCalculator calc = new ResultCalculator(new Settings(2, false, TieRule.SKIP,
-                new BigDecimal[] {d("1"), d("1")}, new BigDecimal[] {d("1"), d("1")}));
+                Weights.EQUAL, Weights.EQUAL));
         // Khmer left out: (50×2 + 50) ÷ (2+1) = 50.00; 150 ÷ (50×3) = 100.00 %
         assertThat(calc.period(CURRICULUM, List.of(marks(2, KHM, "A", MATH, "50", SCI, "50"))).getFirst())
                 .isEqualTo(new Figures(2, d("150.00"), d("50.00"), d("100.00")));
@@ -187,7 +188,9 @@ class ResultCalculatorTest {
         assertThat(s.decimals()).isEqualTo(2);
         assertThat(s.absentAsZero()).isFalse();
         assertThat(s.ties()).isEqualTo(TieRule.DENSE);
-        assertThat(s.semesterWeights()).containsExactly(d("1"), d("2"));
+        assertThat(s.semesterWeights()).isEqualTo(new Weights(d("1"), d("2")));
+        // NT-01: settings compare by value, so two reads of the same text are equal
+        assertThat(Settings.parse("2", "false", "DENSE", "1,2", "3,1")).isEqualTo(s).hasSameHashCodeAs(s);
         assertThat(Settings.parse(null, null, null, null, null).ties()).isEqualTo(TieRule.SKIP);
         assertThatThrownBy(() -> Settings.parse("2", "true", "SKIP", "1", "1,1"))
                 .isInstanceOf(IllegalArgumentException.class);

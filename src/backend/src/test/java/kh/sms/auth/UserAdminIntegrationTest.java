@@ -367,6 +367,9 @@ class UserAdminIntegrationTest {
                 .andExpect(jsonPath("$.items[0].username").value(u));
         mvc.perform(get("/api/v1/users").param("q", u).cookie(admin))
                 .andExpect(jsonPath("$.items[0].username").value(u));
+        // NT-03: "_" in the search text is a letter, not "any character"
+        mvc.perform(get("/api/v1/users").param("q", "__").cookie(admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(get("/api/v1/users/999999999").cookie(admin)).andExpect(status().isNotFound());
 
         // super admin gives district / province roles; unknown district is rejected
@@ -438,6 +441,9 @@ class UserAdminIntegrationTest {
         assertThat(store.get("idem:u" + directorId + ":key-0001-abcd")).get(org.assertj.core.api.InstanceOfAssertFactories.STRING)
                 .contains("\"DONE\"").doesNotContain(temp)
                 .doesNotContain(java.util.Base64.getEncoder().encodeToString(first.getResponse().getContentAsByteArray()));
+        // N-09: a stored answer may hold phone numbers and emails, so it lives one hour, not a day
+        assertThat(store.timeToLive("idem:u" + directorId + ":key-0001-abcd"))
+                .isPositive().isLessThanOrEqualTo(java.time.Duration.ofHours(1));
         mvc.perform(post("/api/v1/users").with(csrf()).cookie(director)
                         .header(IdempotencyFilter.HEADER, "key-0001-abcd").contentType(MediaType.APPLICATION_JSON)
                         .content(body))

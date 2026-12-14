@@ -2,11 +2,10 @@ package kh.sms.auth.security;
 
 import java.time.Duration;
 import java.util.Collection;
+import kh.sms.shared.db.AfterCommit;
 import kh.sms.shared.redis.FastStore;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 사용자별 권한 버전: 바뀌면 이전 액세스 토큰은 거부된다.
@@ -72,15 +71,6 @@ public class PermissionVersions {
                     + " where id = ?").param(id).update();
         }
         Runnable evict = () -> userIds.forEach(id -> store.delete(key(id)));
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    evict.run();
-                }
-            });
-        } else {
-            evict.run();
-        }
+        AfterCommit.run(evict);
     }
 }

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import kh.sms.shared.db.AfterCommit;
 import kh.sms.shared.db.DatabaseKind;
 import kh.sms.shared.db.DbTime;
 import kh.sms.shared.db.SystemScope;
@@ -13,8 +14,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -277,16 +276,7 @@ public class NotificationRepository {
                         update notifications set status = 'CANCELLED', last_error = :reason
                         where related_type = :type and related_id in (:ids) and status = 'PENDING'""")
                 .param("reason", truncate(reason)).param("type", relatedType).param("ids", ids).update()));
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    cancel.run();
-                }
-            });
-        } else {
-            cancel.run();
-        }
+        AfterCommit.run(cancel);
     }
 
     private <T> T inSystemTx(Supplier<T> work) {

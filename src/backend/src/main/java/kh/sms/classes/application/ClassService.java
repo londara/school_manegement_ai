@@ -12,6 +12,7 @@ import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.shared.cache.CacheSpec;
 import kh.sms.shared.config.SchoolTime;
+import kh.sms.shared.db.AfterCommit;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -26,8 +27,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 학급·등록: 학교·학년도별 학급, 학생 등록(동시에 ACTIVE 1개), 반 이동, 중퇴(사유 필수).
@@ -611,16 +610,7 @@ public class ClassService {
             return;
         }
         String key = schoolId + ":" + yearId;
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    safeEvict(cache, key);
-                }
-            });
-        } else {
-            safeEvict(cache, key);
-        }
+        AfterCommit.run(() -> safeEvict(cache, key));
     }
 
     // Redis problems never fail a request: reads fall back to the database, writes stay committed (NFR-AVAIL-04).

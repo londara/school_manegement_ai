@@ -29,6 +29,16 @@ public class RedisFastStore implements FastStore {
             if v == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
             return v""", Long.class);
 
+    /** Compare-and-delete (N-07). EVAL exists since Redis 2.6, so the local Redis 3.0 has it (RISK-021). */
+    private static final DefaultRedisScript<Long> DELETE_IF_EQUALS = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+            return 0""", Long.class);
+
+    /** Compare-and-expire (N-07). */
+    private static final DefaultRedisScript<Long> EXPIRE_IF_EQUALS = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+            return 0""", Long.class);
+
     private final StringRedisTemplate redis;
     private final InMemoryFastStore fallback;
     private final AtomicLong lastWarn = new AtomicLong();
@@ -112,6 +122,31 @@ public class RedisFastStore implements FastStore {
         } catch (RuntimeException e) {
             warn(e);
             return fallback.timeToLive(key);
+        }
+    }
+
+    @Override
+    public boolean deleteIfEquals(String key, String expected) {
+        boolean deleted;
+        try {
+            Long n = redis.execute(DELETE_IF_EQUALS, List.of(key), expected);
+            deleted = n != null && n > 0;
+        } catch (RuntimeException e) {
+            warn(e);
+            deleted = false;
+        }
+        // the key may have been written to memory while Redis was down
+        return fallback.deleteIfEquals(key, expected) || deleted;
+    }
+
+    @Override
+    public boolean expireIfEquals(String key, String expected, Duration ttl) {
+        try {
+            Long n = redis.execute(EXPIRE_IF_EQUALS, List.of(key), expected, Long.toString(ttl.toMillis()));
+            return n != null && n > 0;
+        } catch (RuntimeException e) {
+            warn(e);
+            return fallback.expireIfEquals(key, expected, ttl);
         }
     }
 }

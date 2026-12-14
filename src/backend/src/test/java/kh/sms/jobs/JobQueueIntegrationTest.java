@@ -314,6 +314,15 @@ class JobQueueIntegrationTest {
         assertThat(worker.recoverStuck()).isEqualTo(1);                 // the first attempt looks dead
         JobRepository.ClaimedJob second = repository.claim("same-worker", 5).getFirst();
         assertThat(second.attempts()).isEqualTo(first.attempts() + 1);
+        // N-08: one token, made once, is what the row holds
+        assertThat(second.lock()).isEqualTo(JobRepository.lockToken("same-worker", second.attempts()));
+        assertThat(jdbc.sql("select locked_by from jobs where id = ?").param(id).query(String.class).single())
+                .isEqualTo(second.lock());
+        // N-08: the old attempt's heartbeat neither keeps the job alive nor overwrites the new attempt's progress
+        assertThat(repository.progress(id, first.lock(), 10, "old attempt")).isFalse();
+        assertThat(repository.progress(id, second.lock(), 20, "new attempt")).isTrue();
+        assertThat(jdbc.sql("select progress_message from jobs where id = ?").param(id).query(String.class).single())
+                .isEqualTo("new attempt");
 
         // the first attempt wakes up and fails: it must not touch the job the second attempt is running
         repository.fail(JobRepository.lockToken("same-worker", first.attempts()), id, "JOB_FAILED", null, null, null);

@@ -24,7 +24,7 @@
 2. **Workers:** same Spring Boot code base, `worker` profile, separate Deployment; consumer groups per job type (`ranking`, `pdf`, `import`, `export`, `promotion`, `telegram`, `retention`, `summaries`).
 3. **Locks:** Redis lock per school for ranking (`CALCULATION_IN_PROGRESS`), with a PostgreSQL advisory-lock fallback.
 4. **Retries:** 3–5 attempts with exponential back-off + jitter; then status `FAILED` and a dead-letter entry with an ops alert.
-5. **Idempotency:** `Idempotency-Key` stored in Redis for 24 h with request hash and response; same key + same body → same response; same key + different body → 422; key in progress → `REQUEST_IN_PROGRESS`. Database unique constraints are the final guard (e.g. one attendance per class per day).
+5. **Idempotency:** `Idempotency-Key` stored in Redis for 1 h (amended 2026-12-14 from 24 h, review N-09: the app retries within seconds, and stored answers can carry phone numbers and emails) with request hash and response; same key + same body → same response; same key + different body → 422; key in progress → `REQUEST_IN_PROGRESS`. Database unique constraints are the final guard (e.g. one attendance per class per day).
 6. **Telegram:** priority queues (absence alerts > results ready > announcements); global rate limiter per bot; failed messages kept in `notifications` with status.
 7. **Scheduling:** nightly jobs (summaries, retention, audit chain check) via a scheduler with a Redis / DB lock so only one pod runs each job.
 

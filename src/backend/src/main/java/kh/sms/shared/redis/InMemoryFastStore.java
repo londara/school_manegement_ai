@@ -76,6 +76,28 @@ public class InMemoryFastStore implements FastStore {
         return Duration.ofNanos(Math.max(0, e.expiresAtNanos() - System.nanoTime()));
     }
 
+    @Override
+    public boolean deleteIfEquals(String key, String expected) {
+        Entry e = live(key);
+        return e != null && e.value().equals(expected) && entries.remove(key, e);
+    }
+
+    @Override
+    public boolean expireIfEquals(String key, String expected, Duration ttl) {
+        boolean[] done = {false};
+        entries.computeIfPresent(key, (k, e) -> {
+            if (e.expired(System.nanoTime())) {
+                return null;
+            }
+            if (!e.value().equals(expected)) {
+                return e;
+            }
+            done[0] = true;
+            return new Entry(e.value(), deadline(ttl));
+        });
+        return done[0];
+    }
+
     /** 테스트용 초기화. Clears everything (tests). */
     public void clear() {
         entries.clear();

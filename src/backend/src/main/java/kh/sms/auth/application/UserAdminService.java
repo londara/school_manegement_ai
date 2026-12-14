@@ -11,6 +11,7 @@ import kh.sms.audit.AuditEntry;
 import kh.sms.audit.AuditService;
 import kh.sms.auth.infrastructure.AccountRepository;
 import kh.sms.auth.security.PermissionVersions;
+import kh.sms.shared.db.Like;
 import kh.sms.shared.error.ApiException;
 import kh.sms.shared.error.ErrorCode;
 import kh.sms.shared.error.FieldErrorCode;
@@ -204,7 +205,7 @@ public class UserAdminService {
         }
         if (filter.q() != null && filter.q().length() >= 2) {
             sql.append(" and (lower(u.username) like ? or lower(u.display_name) like ?)");
-            String like = "%" + filter.q().toLowerCase(java.util.Locale.ROOT) + "%";
+            String like = Like.containsLower(filter.q());
             params.add(like);
             params.add(like);
         }
@@ -462,8 +463,7 @@ public class UserAdminService {
         // director of Y is still a school admin at X)
         int callerRank = "SCHOOL".equals(info.scopeType()) && role.schoolId() != null
                 ? rankCovering(caller, List.of(schoolLocation(role.schoolId())))
-                : caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
-                        .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+                : highestRank(caller);
         if (info.rank() > callerRank) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
         }
@@ -498,6 +498,50 @@ public class UserAdminService {
 
     /** Where a role applies: a school, a district, a province, or everywhere (all null). */
     private record Location(Long schoolId, Long districtId, Long provinceId) {
+    }
+
+    /**
+     * 호출자의 최고 등급 (모든 역할).
+     * The caller's highest rank over all their roles. Used when the role being given has no school; the scope checks
+     * that follow then decide (a caller without nationwide scope gives school roles only).
+     *
+     * @param caller the signed-in user
+     * @return the rank, 0 without roles
+     */
+    // req: BR-052, re-review N3-07
+    private int highestRank(CurrentUser caller) {
+        RoleCatalog roles = catalog.load();
+        return caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+    }
+
+    /**
+     * 대상 사용자에 대한 호출자의 등급 (대상의 모든 위치를 포함하는 역할만).
+     * The caller's rank over a user: only the caller's roles that cover every place where the user works count
+     * (re-review N3-02). One helper for every account check (re-review N3-07).
+     *
+     * @param caller the signed-in user
+     * @param userId the user being managed
+     * @return the rank, 0 when no role covers the user
+     */
+    // req: BR-052, re-review N3-02, N3-07
+    private int callerRankOver(CurrentUser caller, long userId) {
+        return rankCovering(caller, targetLocations(userId));
+    }
+
+    /**
+     * 대상 사용자의 최고 등급 (모든 역할).
+     * The user's highest rank over all their roles.
+     *
+     * @param userId user
+     * @return the rank, 0 without roles
+     */
+    // req: BR-052, re-review N3-07
+    private int targetRank(long userId) {
+        RoleCatalog roles = catalog.load();
+        return jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
+                .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
     }
 
     /** The places where the user holds a staff or officer role (personal roles such as parent do not count). */
@@ -604,11 +648,8 @@ public class UserAdminService {
      */
     // req: BR-052, FR-ADM-002, FR-AUTH-007, release review CR-01
     private void requireNotOutranked(CurrentUser caller, long userId) {
-        RoleCatalog roles = catalog.load();
-        int callerRank = rankCovering(caller, targetLocations(userId));
-        int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
-                .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
-                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        int callerRank = callerRankOver(caller, userId);
+        int targetRank = targetRank(userId);
         if (targetRank > callerRank) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
         }
@@ -632,11 +673,8 @@ public class UserAdminService {
         if (userId == caller.userId()) {
             return;
         }
-        RoleCatalog roles = catalog.load();
-        int callerRank = rankCovering(caller, targetLocations(userId));
-        int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
-                .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
-                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        int callerRank = callerRankOver(caller, userId);
+        int targetRank = targetRank(userId);
         boolean superAdmin = caller.roles().stream().anyMatch(g -> "SUPER_ADMIN".equals(g.roleCode()));
         if (!superAdmin && targetRank >= callerRank) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);

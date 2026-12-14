@@ -213,6 +213,9 @@ class ReportIntegrationTest {
                 .single()).isEqualTo("FAILED");
         assertThat(jdbc.sql("select sensitive_unreadable from report_refresh_runs order by id desc limit 1")
                 .query(Integer.class).single()).isEqualTo(1);
+        // N-06: the school keeps its previous ID Poor count instead of losing the girl it can no longer read
+        assertThat(jdbc.sql("select sum(id_poor_total) from report_school_grade_summary where school_id = ? and "
+                + "academic_year_id = ?").params(schoolA, yearId).query(Integer.class).single()).isEqualTo(1);
 
         // code review M-2: a school closed since the last run loses its rows, so nothing counts its old students
         jdbc.sql("update schools set is_active = false where id = ?").param(schoolA).update();

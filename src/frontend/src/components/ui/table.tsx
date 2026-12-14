@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useTranslations } from "next-intl"
 import { cn } from "cn"
 
 /**
@@ -23,15 +24,18 @@ function useScrolls(ref: React.RefObject<HTMLDivElement | null>) {
   return scrolls
 }
 
-// req: NFR-USE-02, QA C-2 (WCAG 2.1 AA: a scrolling table can be reached with the keyboard)
+// req: NFR-USE-02, QA C-2 (WCAG 2.1 AA: a scrolling table can be reached with the keyboard), N-10 (the tab stop has a name)
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   const ref = React.useRef<HTMLDivElement>(null)
   const scrolls = useScrolls(ref)
+  const t = useTranslations("common")
   return (
     <div
       ref={ref}
       data-slot="table-container"
       tabIndex={scrolls ? 0 : undefined}
+      role={scrolls ? "region" : undefined}
+      aria-label={scrolls ? (props["aria-label"] ?? t("scrollTable")) : undefined}
       className="focus-visible:ring-ring/50 relative w-full overflow-x-auto outline-none focus-visible:ring-3"
     >
       <table

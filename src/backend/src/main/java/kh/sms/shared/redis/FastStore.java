@@ -70,4 +70,27 @@ public interface FastStore {
      * @return remaining time, {@link Duration#ZERO} when missing or without expiry
      */
     Duration timeToLive(String key);
+
+    /**
+     * 값이 같을 때만 지운다 (원자적).
+     * Deletes the key only while it still holds the expected value, in one step: an owner never deletes a key that
+     * expired and was then taken by someone else (review N-07).
+     *
+     * @param key      key
+     * @param expected the owner's value
+     * @return {@code true} when deleted
+     */
+    boolean deleteIfEquals(String key, String expected);
+
+    /**
+     * 값이 같을 때만 만료 시간을 다시 건다 (원자적).
+     * Sets a new expiry only while the key still holds the expected value, in one step: an owner keeps its key
+     * alive while it works (review N-07).
+     *
+     * @param key      key
+     * @param expected the owner's value
+     * @param ttl      new expiry
+     * @return {@code true} when the key held the value
+     */
+    boolean expireIfEquals(String key, String expected, Duration ttl);
 }

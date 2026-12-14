@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,7 +20,10 @@ import kh.sms.shared.redis.InMemoryFastStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -34,6 +39,7 @@ class TelegramWebhookControllerTest {
 
     private final JobQueue jobs = mock(JobQueue.class);
     private final InMemoryFastStore store = new InMemoryFastStore();
+    private final JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
     private TelegramWebhookController controller;
 
     @BeforeEach
@@ -42,8 +48,10 @@ class TelegramWebhookControllerTest {
         TelegramProperties.Bot bot = mock(TelegramProperties.Bot.class);
         when(bot.webhookSecret()).thenReturn(SECRET);
         when(properties.bot(1)).thenReturn(Optional.of(bot));
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         controller = new TelegramWebhookController(properties, jobs, store, JsonMapper.builder().build(),
-                mock(PlatformTransactionManager.class));
+                transactions, jdbc);
     }
 
     @Test
@@ -65,5 +73,16 @@ class TelegramWebhookControllerTest {
         // a third copy after success is ignored
         controller.update(1, SECRET, UPDATE);
         verify(jobs, times(2)).enqueueAt(anyString(), isNull(), any(), isNull());
+    }
+
+    // req: CX-3-04
+    @Test
+    void anUpdateTheDatabaseHasSeenIsNotQueuedAgainEvenWhenRedisForgotIt() {
+        // Redis lost the key (restart), but the database recorded the update with its job
+        when(jdbc.sql(anyString()).param(any()).param(any()).update())
+                .thenThrow(new DuplicateKeyException("uq_telegram_seen_updates"));
+        assertThat(controller.update(1, SECRET, UPDATE).getStatusCode().value()).isEqualTo(200);
+        verify(jobs, never()).enqueueAt(anyString(), isNull(), any(), isNull());
+        assertThat(store.get("tg:update:1:77")).contains("dup");
     }
 }

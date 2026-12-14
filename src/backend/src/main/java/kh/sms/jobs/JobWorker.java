@@ -186,7 +186,7 @@ public class JobWorker implements SmartLifecycle {
 
     void execute(JobRepository.ClaimedJob job) {
         // this attempt's own lock: an older attempt of the same job in this process cannot record its outcome
-        String lock = JobRepository.lockToken(workerId, job.attempts());
+        String lock = job.lock();
         JobHandler handler = handlers.get(job.type());
         if (handler == null) {
             LOG.error("No handler for job {} of type {}", job.id(), job.type());

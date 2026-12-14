@@ -48,6 +48,8 @@ public class RetentionJob implements JobHandler {
     public static final String TYPE = "RETENTION";
 
     private static final Logger LOG = LoggerFactory.getLogger(RetentionJob.class);
+    /** Seen Telegram update IDs kept (CX-3-04): Telegram resends for at most 24 h. */
+    static final Duration TELEGRAM_SEEN = Duration.ofDays(2);
 
     /**
      * 작업 입력 (없음).
@@ -138,6 +140,9 @@ public class RetentionJob implements JobHandler {
                 before(now, properties.codes()))));
         counts.put("files", record("files", files(now)));
         counts.put("guardianContacts", record("guardians", guardianContacts(now)));
+        // CX-3-04: Telegram stops resending after 24 h, so two days of seen update IDs are enough
+        counts.put("telegramUpdates", record("telegram_seen_updates", deleteInBatches("telegram_seen_updates",
+                "seen_at < ?", before(now, TELEGRAM_SEEN))));
         if (database.postgres()) {
             tx.executeWithoutResult(s -> jdbc.sql("select 1 from (select app_ensure_partitions()) p")
                     .query(Integer.class).single());

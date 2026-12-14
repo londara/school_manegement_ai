@@ -58,6 +58,12 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
     private JobWorker worker;
     @Autowired
     private JobQueue jobs;
+    @Autowired
+    private kh.sms.auth.infrastructure.SessionRepository sessions;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired
+    private JdbcClient appJdbc;
 
     private JdbcClient owner;
     private TestAccounts data;
@@ -650,6 +656,44 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
 
     // req: S7-T09, NFR-OPS-RET — the app role cannot delete login history (append-only): V81's function does it;
     // partitions are made ahead; the audit view reads under RLS as the app role.
+    // req: N3-05, release re-review N-01
+    @Test
+    void aSessionFamilyLockDoesNotDependOnAnyRowStillExisting() throws Exception {
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        // a family without rows: the retention job may have deleted the row the old lock relied on
+        java.util.UUID family = java.util.UUID.randomUUID();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> SystemScope.run(() -> tx.execute(s -> {
+            sessions.lockFamily(family);
+            held.countDown();
+            try {
+                done.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return null;
+        })));
+        holder.start();
+        assertThat(held.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> SystemScope.run(() -> tx.execute(s -> {
+                appJdbc.sql("set local lock_timeout = '300ms'").update();
+                sessions.lockFamily(family);
+                return null;
+            }))).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        } finally {
+            done.countDown();
+            holder.join(10_000);
+        }
+        // once the first transaction ends, the family can be locked again
+        SystemScope.run(() -> tx.execute(s -> {
+            sessions.lockFamily(family);
+            return null;
+        }));
+    }
+
     @Test
     void retentionRemovesOldLoginHistoryAndTheAuditViewReadsAsTheAppRole() throws Exception {
         long userId = data.user(TestAccounts.unique("pg.ret"), false, null, null, null);
