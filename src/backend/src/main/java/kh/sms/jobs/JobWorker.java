@@ -1,5 +1,6 @@
 package kh.sms.jobs;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.lang.management.ManagementFactory;
 import java.time.Clock;
 import java.time.Instant;
@@ -45,6 +46,12 @@ public class JobWorker implements SmartLifecycle {
     private final Clock clock;
     private final boolean enabled;
     private final String workerId;
+    private final MeterRegistry meters;
+
+    /** Metric of finished attempts: {@code sms_jobs_finished_total{type, outcome}} (alerts on nightly jobs). */
+    static final String FINISHED = "sms.jobs.finished";
+    /** Outcomes of an attempt. */
+    static final List<String> OUTCOMES = List.of("succeeded", "failed", "retry");
 
     private volatile boolean running;
     private Thread poller;
@@ -61,10 +68,12 @@ public class JobWorker implements SmartLifecycle {
      * @param app        process type
      * @param json       JSON mapper
      * @param clock      clock
+     * @param meters     metrics (finished attempts per type and outcome)
      */
     public JobWorker(JobRepository repository, List<JobHandler> handlers, JobProperties properties, AppProperties app,
-            JsonMapper json, Clock clock) {
+            JsonMapper json, Clock clock, MeterRegistry meters) {
         this.repository = repository;
+        this.meters = meters;
         this.handlers = handlers.stream().collect(Collectors.toMap(JobHandler::type, Function.identity()));
         this.properties = properties;
         this.json = json;
@@ -72,6 +81,13 @@ public class JobWorker implements SmartLifecycle {
         this.enabled = properties.enabled() != null ? properties.enabled()
                 : app.process() == AppProperties.ProcessType.WORKER;
         this.workerId = ManagementFactory.getRuntimeMXBean().getName() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        // every series exists from the start at 0, so Prometheus' increase() also sees each type's first run
+        this.handlers.keySet().forEach(type -> OUTCOMES.forEach(outcome -> finished(type, outcome, 0)));
+    }
+
+    // req: NFR-OPS-MON (alert when a nightly job did not succeed), RUNBOOK §6
+    private void finished(String type, String outcome, int n) {
+        meters.counter(FINISHED, "type", type, "outcome", outcome).increment(n);
     }
 
     @Override
@@ -191,6 +207,7 @@ public class JobWorker implements SmartLifecycle {
         if (handler == null) {
             LOG.error("No handler for job {} of type {}", job.id(), job.type());
             repository.fail(lock, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
+            finished(job.type(), "failed", 1);
             return;
         }
         JobContext context = new JobContext(job, repository, json);
@@ -206,17 +223,21 @@ public class JobWorker implements SmartLifecycle {
             });
             repository.succeed(lock, job.id(), result == null || result.summary() == null ? null
                     : json.writeValueAsString(result.summary()), result == null ? null : result.fileId());
+            finished(job.type(), "succeeded", 1);
         } catch (JobFailure f) {
             repository.fail(lock, job.id(), f.code().name(), json.writeValueAsString(f.args()),
                     f.summary() == null ? null : json.writeValueAsString(f.summary()), f.fileId());
+            finished(job.type(), "failed", 1);
         } catch (ApiException e) {
             if (e.code() == ErrorCode.SERVICE_UNAVAILABLE && job.attempts() < job.maxAttempts()) {
                 // "busy" (e.g. no free password-hash slot, virus scanner down) is temporary: try again later
                 Instant next = clock.instant().plus(properties.retryDelay(job.attempts()));
                 LOG.warn("Job {} ({}) attempt {} busy; retry at {}", job.id(), job.type(), job.attempts(), next);
                 repository.retryLater(lock, job.id(), next, e.code().name());
+                finished(job.type(), "retry", 1);
             } else {
                 repository.fail(lock, job.id(), e.code().name(), json.writeValueAsString(e.args()), null, null);
+                finished(job.type(), "failed", 1);
             }
         } catch (RuntimeException e) {
             Throwable cause = e instanceof JobExecutionException ? e.getCause() : e;
@@ -224,9 +245,11 @@ public class JobWorker implements SmartLifecycle {
                 Instant next = clock.instant().plus(properties.retryDelay(job.attempts()));
                 LOG.warn("Job {} ({}) attempt {} failed; retry at {}", job.id(), job.type(), job.attempts(), next, cause);
                 repository.retryLater(lock, job.id(), next, ErrorCode.JOB_FAILED.name());
+                finished(job.type(), "retry", 1);
             } else {
                 LOG.error("Job {} ({}) failed after {} attempts", job.id(), job.type(), job.attempts(), cause);
                 repository.fail(lock, job.id(), ErrorCode.JOB_FAILED.name(), null, null, null);
+                finished(job.type(), "failed", 1);
             }
         }
     }

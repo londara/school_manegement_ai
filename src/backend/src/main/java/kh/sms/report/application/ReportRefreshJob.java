@@ -1,5 +1,6 @@
 package kh.sms.report.application;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -42,6 +43,11 @@ public class ReportRefreshJob implements JobHandler {
     public static final String TYPE = "REPORT_REFRESH";
 
     private static final Logger LOG = LoggerFactory.getLogger(ReportRefreshJob.class);
+
+    /** Metric of finished runs by status (alerts: FAILED is critical, PARTIAL a warning). */
+    static final String RUNS = "sms.report.refresh.runs";
+
+    private final MeterRegistry meters;
 
     /** Unreadable class S values a run may have and still end PARTIAL, in percent of the students counted (N-06). */
     static final int UNREADABLE_LIMIT_PERCENT = 1;
@@ -96,10 +102,14 @@ public class ReportRefreshJob implements JobHandler {
      * @param students     decrypts class S fields
      * @param transactions transaction manager
      * @param clock        clock
+     * @param meters       metrics ({@code sms_report_refresh_runs_total{status}})
      */
     public ReportRefreshJob(JdbcClient jdbc, StudentService students, PlatformTransactionManager transactions,
-            Clock clock) {
+            Clock clock, MeterRegistry meters) {
         this.jdbc = jdbc;
+        this.meters = meters;
+        // all three series from the start, so an alert sees the first FAILED or PARTIAL run
+        List.of("SUCCEEDED", "PARTIAL", "FAILED").forEach(s -> meters.counter(RUNS, "status", s));
         this.students = students;
         this.perSchool = new TransactionTemplate(transactions);
         this.perSchool.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -188,6 +198,7 @@ public class ReportRefreshJob implements JobHandler {
                         where id = ?""")
                 .param(d).param(f).param(u).param(Timestamp.from(clock.instant()))
                 .param(status).param(runId).update());
+        meters.counter(RUNS, "status", status).increment();
         return JobResult.of(Map.of("schools", done, "failed", failed, "unreadable", unreadable, "runId", runId));
     }
 

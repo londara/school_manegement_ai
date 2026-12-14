@@ -167,6 +167,8 @@ class JobQueueIntegrationTest {
     private JobRepository repository;
     @Autowired
     private MutableClock clock;
+    @Autowired
+    private io.micrometer.core.instrument.MeterRegistry meters;
 
     private long ownerId;
     private Cookie owner;
@@ -225,6 +227,19 @@ class JobQueueIntegrationTest {
         // someone else's job: 404, no hint that it exists
         mvc.perform(get("/api/v1/jobs/" + id).cookie(other))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // req: NFR-OPS-MON (alert when a nightly job did not succeed)
+    @Test
+    void finishedAttemptsAreCountedPerTypeAndOutcome() {
+        // every handler's series exists from the start, so increase() in an alert also sees the first run
+        assertThat(meters.find(JobWorker.FINISHED).tags("type", "RETENTION", "outcome", "succeeded").counter())
+                .isNotNull();
+        double before = meters.counter(JobWorker.FINISHED, "type", "TEST_OK", "outcome", "succeeded").count();
+        enqueueAsOwner("TEST_OK", Map.of("rows", 1));
+        assertThat(worker.runPending()).isEqualTo(1);
+        assertThat(meters.counter(JobWorker.FINISHED, "type", "TEST_OK", "outcome", "succeeded").count())
+                .isEqualTo(before + 1);
     }
 
     @Test

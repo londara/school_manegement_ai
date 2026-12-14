@@ -1,0 +1,17 @@
+{{- /* req: NFR-OPS-MON, RUNBOOK §6 item 3 — the alert rules of files/alerts.yaml (checked with promtool in CI) for
+     the Prometheus Operator. Without the operator, load files/alerts.yaml into Prometheus' rule_files instead. */ -}}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "sms.fullname" . }}-alerts
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $rules := .Files.Get "files/alerts.yaml" | fromYaml }}
+  groups:
+    {{- toYaml $rules.groups | nindent 4 }}
+{{- end }}

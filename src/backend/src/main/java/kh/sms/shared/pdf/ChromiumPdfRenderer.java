@@ -39,6 +39,8 @@ public class ChromiumPdfRenderer implements PdfRenderer {
 
     private final PdfProperties properties;
     private final Semaphore slots;
+    /** Whether this process was made non-dumpable before an unsandboxed render (N-05); set once. */
+    private volatile Boolean parentProtected;
 
     /**
      * 생성자.
@@ -57,6 +59,7 @@ public class ChromiumPdfRenderer implements PdfRenderer {
         if (binary == null || binary.isBlank() || !Files.isExecutable(Path.of(binary))) {
             throw new ApiException(ErrorCode.PDF_UNAVAILABLE);
         }
+        requireProtectedParent();
         long waitMillis = properties.timeout().toMillis();
         boolean acquired;
         try {
@@ -97,6 +100,38 @@ public class ChromiumPdfRenderer implements PdfRenderer {
         } finally {
             slots.release();
             delete(dir);
+        }
+    }
+
+    /**
+     * 샌드박스 없이 실행할 때 부모 프로세스 보호 (N-05).
+     * Without Chromium's sandbox, a renderer exploit runs as the worker's user. On Linux the worker is therefore made
+     * non-dumpable before the first such render, so the child cannot read the worker's secrets from {@code /proc}
+     * (re-review N3-04). If that fails, no unsandboxed Chromium is started at all: PDFs are unavailable (the screen
+     * report book still works) rather than unprotected.
+     */
+    // req: N-05, re-review N3-04, ADR-009 #3
+    void requireProtectedParent() {
+        if (!properties.noSandbox() || !NonDumpable.supported()) {
+            return;
+        }
+        Boolean done = parentProtected;
+        if (done == null) {
+            synchronized (this) {
+                done = parentProtected;
+                if (done == null) {
+                    done = NonDumpable.apply();
+                    parentProtected = done;
+                    if (done) {
+                        LOG.info("PDF: Chromium runs without its sandbox; the worker is non-dumpable (N-05)");
+                    } else {
+                        LOG.error("PDF: could not make the worker non-dumpable; PDFs are off while the sandbox is off");
+                    }
+                }
+            }
+        }
+        if (!done) {
+            throw new ApiException(ErrorCode.PDF_UNAVAILABLE);
         }
     }
 

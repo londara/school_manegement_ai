@@ -40,6 +40,9 @@ jobs:
             target: worker
           - name: school-sms-web
             context: src/frontend
+          # daily encrypted database backup (pg_dump + age) to the second Cambodian site (NFR-OPS-BACKUP)
+          - name: school-sms-backup
+            context: src/infra/backup
     outputs:
       tag: ${{ steps.vars.outputs.tag }}
     steps:

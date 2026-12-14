@@ -209,6 +209,24 @@ jobs:
           helm template sms . --set global.tag=ci -s templates/api.yaml > api.out
           if grep -Eq "JWT_PRIVATE_KEY|BOOTSTRAP_ADMIN" worker.out; then echo "::error::worker gets a signing secret"; exit 1; fi
           grep -q "APP_SECURITY_JWT_PRIVATE_KEY" api.out || { echo "::error::api lost its signing key"; exit 1; }
+          # Backups and alerts (NFR-OPS-BACKUP, NFR-OPS-MON): both render when switched on; the backup job never gets
+          # an application secret beyond the owner password, and the rule file reaches the PrometheusRule unchanged.
+          helm template sms . --set global.tag=ci --set backup.enabled=true --set monitoring.prometheusRule.enabled=true \
+            -s templates/backup-cronjob.yaml -s templates/prometheusrule.yaml > ops.out
+          grep -q "name: sms-school-sms-db-backup" ops.out || { echo "::error::backup CronJob missing"; exit 1; }
+          if grep -Eq "APP_CRYPTO_KEYS|JWT_PRIVATE_KEY|APP_FILES_S3_SECRET_KEY" ops.out; then echo "::error::backup gets an app secret"; exit 1; fi
+          grep -q "alert: SmsAuditChainBroken" ops.out || { echo "::error::alert rules missing"; exit 1; }
+
+      # The alert rules are valid and fire when they should (promtool, pinned Prometheus image)
+      - name: Alert rules — promtool check and unit tests
+        working-directory: src/infra/helm/school-sms/files
+        run: |
+          image=prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          docker run --rm -v "$PWD:/rules:ro" -w /rules --entrypoint promtool "$image" check rules alerts.yaml
+          docker run --rm -v "$PWD:/rules:ro" -w /rules --entrypoint promtool "$image" test rules alerts.test.yaml
+
+      - name: Backup scripts — shellcheck
+        run: shellcheck src/infra/backup/backup.sh src/infra/backup/restore.sh
 
   e2e:
     name: e2e
@@ -410,8 +428,8 @@ jobs:
             -e SCHOOLS=10 -e TEACHERS=3 -e RATE=5 -e DURATION=30s \
             src/infra/load/scores-month-end.js
 
-      # Last: its setup locks, calculates and publishes the first test of each synthetic school (the scores smoke
-      # above needs that test still open). No Chromium in this job, so no PDF timing (PDF_CLASSES=0).
+      # Last load smoke: its setup locks, calculates and publishes the first test of each synthetic school (the scores
+      # smoke above needs that test still open). No Chromium in this job, so no PDF timing (PDF_CLASSES=0).
       - name: Load smoke — results day, 30 parents at 5 home screens/s (S5-T11, NFR-PERF-01/02)
         run: |
           "$RUNNER_TEMP/k6" run -q --no-color -e BASE_URL=http://localhost:8080 -e SYNTH_PASSWORD="$SYNTH_PW" \
@@ -437,6 +455,38 @@ jobs:
             -e ADMIN_USERNAME=e2e.admin -e ADMIN_PASSWORD="$ADMIN_NOW" \
             -e SCHOOLS=10 -e RATE=5 -e DURATION=30s -e PAIRS=2 -e TRANSFERS=3 \
             src/infra/load/reports-day.js
+
+      # NFR-OPS-BACKUP, TM-011: a real restore drill on every run. The database the tests just filled is backed up with
+      # the backup image (pg_dump + age), restored into a new database, and every table is compared row for row count.
+      - name: Backup and restore drill (backup image, encrypted dump, restore, compare)
+        run: |
+          pkill -f school-management-backend || true          # nothing writes while the dump is taken
+          docker build -q -t sms-backup src/infra/backup
+          mkdir -p "$RUNNER_TEMP/backups" "$RUNNER_TEMP/keys" && chmod 777 "$RUNNER_TEMP/backups" "$RUNNER_TEMP/keys"
+          docker run --rm --entrypoint age-keygen sms-backup > "$RUNNER_TEMP/keys/age.key" 2>/dev/null
+          chmod 644 "$RUNNER_TEMP/keys/age.key"
+          recipient=$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/keys/age.key")
+          docker run --rm --network host -e PGHOST=localhost -e PGUSER=sms_owner -e PGPASSWORD="$OWNER_PW" \
+            -e PGDATABASE=sms -e AGE_RECIPIENT="$recipient" -e BACKUP_TARGET=/backups \
+            -v "$RUNNER_TEMP/backups:/backups" sms-backup
+          file=$(ls "$RUNNER_TEMP/backups"/*.dump.age | head -1)
+          # the backup is encrypted: no table name is readable in it
+          if grep -aq "student_guardians" "$file"; then echo "::error::backup is not encrypted"; exit 1; fi
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -q -c "create database sms_restore owner sms_owner"
+          docker run --rm --network host -e PGHOST=localhost -e PGUSER=postgres -e PGDATABASE=sms_restore \
+            -e AGE_IDENTITY_FILE=/keys/age.key -v "$RUNNER_TEMP/backups:/backups" -v "$RUNNER_TEMP/keys:/keys:ro" \
+            --entrypoint restore.sh sms-backup "/backups/$(basename "$file")"
+          count() {
+            psql -h localhost -U postgres -d "$1" -tA -v ON_ERROR_STOP=1 -c "
+              select format('select %L, count(*) from %I.%I', c.relname, n.nspname, c.relname)
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
+              order by c.relname" | psql -h localhost -U postgres -d "$1" -tA -v ON_ERROR_STOP=1 -F ' ' > "$2"
+          }
+          count sms "$RUNNER_TEMP/before.txt"
+          count sms_restore "$RUNNER_TEMP/after.txt"
+          diff "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt" || { echo "::error::restored row counts differ"; exit 1; }
+          echo "restored $(wc -l < "$RUNNER_TEMP/after.txt") tables; students: $(grep '^students ' "$RUNNER_TEMP/after.txt")"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

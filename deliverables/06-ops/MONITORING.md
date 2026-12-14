@@ -25,24 +25,37 @@ Scraped from the management port 8081 (`/actuator/prometheus`) of api and worker
 | `jvm_*`, `hikaricp_*` | Memory, threads, DB pool |
 | `sms.audit.chain.checked` | Days of audit log checked by the nightly job |
 | `sms.audit.chain.broken` | Days whose hash chain is broken. **Any value above 0 is an incident** |
+| `sms.audit.anchor.mismatch` | Days whose audit rows no longer match the daily anchor kept in object storage (`audit-anchors/<day>.json`): rows deleted, or a chain recomputed. **Any value above 0 is an incident** (SEC-06) |
+| `sms.jobs.finished{type,outcome}` | Job attempts finished, by job type and outcome (`succeeded`, `failed`, `retry`) |
+| `sms.report.refresh.runs{status}` | Nightly report refresh runs by status (`SUCCEEDED`, `PARTIAL`, `FAILED`) |
 | `sms.telegram.messages` | Telegram messages sent |
 | `sms.telegram.link.paused{bot}` | Times a bot was paused because Telegram refused it |
 
-## 3. Alerts (to build before go-live)
+Every metric carries `app=school-management` and `process=api` or `worker`. `http.server.requests` also has histogram buckets from 50 ms to 5 s, so p95 can be computed in Prometheus. The `sms.*` counters start at 0, so the first event is seen by `increase()`.
 
-None of these exist yet. They should go to the Telegram ops group and to email.
+## 3. Alerts (rules in the repo)
+
+The rules are in `src/infra/helm/school-sms/files/alerts.yaml`, with unit tests in `files/alerts.test.yaml`. CI checks them with `promtool check rules` and `promtool test rules`. With the Prometheus Operator, set `monitoring.prometheusRule.enabled: true` and the chart installs them as a `PrometheusRule`. Otherwise load the file into Prometheus.
+
+**Still to do in the data center:** route the alerts in Alertmanager to the Telegram ops group and to email. The disk, restart and backup rules need kube-state-metrics and kubelet metrics; the certificate rule needs cert-manager metrics.
 
 | Alert | Condition | Severity |
 |---|---|---|
-| Server errors | 5xx share > 1 % for 5 min | Critical |
-| Slow | p95 > 500 ms for 10 min in school hours | Warning |
-| Pods restarting | > 3 restarts in 15 min | Warning |
-| Nightly jobs | No SUCCEEDED `REPORT_REFRESH`, `RETENTION` or `AUDIT_CHAIN_CHECK` by 06:00 | Warning |
-| Audit chain | `sms.audit.chain.broken` > 0 | Critical |
-| Telegram paused | `sms.telegram.link.paused` increases | Warning |
-| Disk | PostgreSQL or SeaweedFS volume > 80 % | Warning |
-| Backups | Last successful backup > 26 h old, or WAL archive lag > 5 min | Critical |
-| Certificate | TLS certificate expires in < 14 days | Warning |
+| `SmsServerErrors` | 5xx share > 1 % for 5 min | Critical |
+| `SmsSlowRequests` | p95 > 500 ms for 10 min in school hours (07:00–17:00 Cambodian time) | Warning |
+| `SmsPodsRestarting` | > 3 restarts in 15 min | Warning |
+| `SmsWorkerNotReporting` | No worker metrics for 15 min | Critical |
+| `SmsNightlyReportRefreshMissing`, `SmsNightlyRetentionMissing`, `SmsNightlyAuditCheckMissing` | No succeeded `REPORT_REFRESH`, `RETENTION` or `AUDIT_CHAIN_CHECK` job in 26 h | Warning |
+| `SmsJobsFailing` | > 5 failed jobs of one type in 1 h | Warning |
+| `SmsReportRefreshFailed` / `SmsReportRefreshPartial` | A refresh run ended `FAILED` / `PARTIAL` | Critical / Warning |
+| `SmsAuditChainBroken` | `sms.audit.chain.broken` increases | Critical |
+| `SmsAuditAnchorMismatch` | `sms.audit.anchor.mismatch` increases | Critical |
+| `SmsTelegramLinkPaused` | `sms.telegram.link.paused` increases | Warning |
+| `SmsVolumeAlmostFull` | A volume of the release > 80 % full | Warning |
+| `SmsBackupTooOld` | No successful `db-backup` CronJob run in 26 h | Critical |
+| `SmsCertificateExpiring` | TLS certificate expires in < 14 days | Warning |
+
+There is no WAL-lag alert: continuous WAL archiving is not built yet (RUNBOOK §6 item 2).
 
 ## 4. Logs
 

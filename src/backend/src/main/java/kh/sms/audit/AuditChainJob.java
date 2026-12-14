@@ -32,8 +32,11 @@ public class AuditChainJob implements JobHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(AuditChainJob.class);
     private static final int IDS_SHOWN = 20;
+    /** Earlier days whose anchors are compared with the database each night (SEC-06). */
+    static final int ANCHOR_DAYS = 7;
 
     private final AuditService audit;
+    private final AuditAnchors anchors;
     private final JdbcClient jdbc;
     private final MeterRegistry meters;
     private final Clock clock;
@@ -54,8 +57,10 @@ public class AuditChainJob implements JobHandler {
      * @param day    the day
      * @param chains chains checked (schools with records that day, and the system-wide one)
      * @param broken broken record IDs per chain (school ID, or 0 for the system-wide chain); empty when intact
+     * @param anchorMismatches chains that differ from the anchor kept outside the database, per day (SEC-06)
      */
-    public record Outcome(LocalDate day, int chains, Map<Long, List<Long>> broken) {
+    public record Outcome(LocalDate day, int chains, Map<Long, List<Long>> broken,
+            Map<LocalDate, List<Long>> anchorMismatches) {
     }
 
     /**
@@ -63,12 +68,18 @@ public class AuditChainJob implements JobHandler {
      * Creates the job.
      *
      * @param audit  audit service (the chain recomputation)
+     * @param anchors daily anchors outside the database (SEC-06)
      * @param jdbc   JDBC client
      * @param meters metrics
      * @param clock  clock
      */
-    public AuditChainJob(AuditService audit, JdbcClient jdbc, MeterRegistry meters, Clock clock) {
+    public AuditChainJob(AuditService audit, AuditAnchors anchors, JdbcClient jdbc, MeterRegistry meters,
+            Clock clock) {
         this.audit = audit;
+        this.anchors = anchors;
+        // at 0 from the start: an alert on increase() must also see the first broken chain
+        meters.counter("sms.audit.chain.broken");
+        meters.counter("sms.audit.anchor.mismatch");
         this.jdbc = jdbc;
         this.meters = meters;
         this.clock = clock;
@@ -89,6 +100,7 @@ public class AuditChainJob implements JobHandler {
         summary.put("day", day.toString());
         summary.put("chains", outcome.chains());
         summary.put("broken", outcome.broken().size());
+        summary.put("anchorMismatches", outcome.anchorMismatches().values().stream().mapToInt(List::size).sum());
         return JobResult.of(summary);
     }
 
@@ -120,9 +132,45 @@ public class AuditChainJob implements JobHandler {
             }
         }
         meters.counter("sms.audit.chain.checked").increment(keys.size());
-        if (broken.isEmpty()) {
+        Map<LocalDate, List<Long>> mismatches = checkAnchors(day);
+        if (broken.isEmpty() && mismatches.isEmpty()) {
             LOG.info("Audit chain intact: day {}, {} chains", day, keys.size());
         }
-        return new Outcome(day, keys.size(), broken);
+        return new Outcome(day, keys.size(), broken, mismatches);
+    }
+
+    /**
+     * 앵커 확인: 그날의 앵커를 쓰고, 이전 날들의 앵커를 데이터베이스와 비교한다.
+     * Writes the day's anchor outside the database (or, when one exists, compares with it) and compares the anchors
+     * of the {@link #ANCHOR_DAYS} days before with what the database holds now. A whole day of one school deleted, or
+     * a chain recomputed after an edit, no longer passes unseen (SEC-06).
+     *
+     * @param day the day just checked
+     * @return day → chain keys that differ from their anchor
+     */
+    // req: SEC-06 (anchor outside the database), ADR-005 #5
+    Map<LocalDate, List<Long>> checkAnchors(LocalDate day) {
+        Map<LocalDate, List<Long>> mismatches = new LinkedHashMap<>();
+        Map<Long, AuditAnchors.Link> today = anchors.current(day);
+        if (!anchors.write(day, today)) {
+            compare(day, anchors.stored(day).orElseThrow(), today, mismatches);
+        }
+        for (int back = 1; back <= ANCHOR_DAYS; back++) {
+            LocalDate earlier = day.minusDays(back);
+            anchors.stored(earlier).ifPresent(anchor -> compare(earlier, anchor, anchors.current(earlier), mismatches));
+        }
+        return mismatches;
+    }
+
+    private void compare(LocalDate day, Map<Long, AuditAnchors.Link> anchor, Map<Long, AuditAnchors.Link> now,
+            Map<LocalDate, List<Long>> mismatches) {
+        List<Long> differ = AuditAnchors.differences(anchor, now);
+        if (!differ.isEmpty()) {
+            mismatches.put(day, differ);
+            // chain keys (school IDs) only: never the audited values
+            LOG.error("Audit anchor mismatch: day {}, chains {}", day,
+                    new ArrayList<>(differ.subList(0, Math.min(IDS_SHOWN, differ.size()))));
+            meters.counter("sms.audit.anchor.mismatch").increment(differ.size());
+        }
     }
 }

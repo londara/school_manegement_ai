@@ -18,6 +18,8 @@ global:
 #   APP_SECURITY_JWT_PREVIOUS_PUBLIC_KEY + APP_SECURITY_JWT_PREVIOUS_KEY_ID; see security/runbook-key-rotation.md.
 #   Telegram bot (H-2): APP_TELEGRAM_BOTS_0_TOKEN, APP_TELEGRAM_BOTS_0_WEBHOOK_SECRET (32+ characters),
 #   APP_TELEGRAM_BOTS_0_USERNAME. Without them nothing is sent and the webhook answers 401.
+#   Backups (backup.enabled): BACKUP_AGE_RECIPIENT (the public "age1..." key; its private key stays offline),
+#   BACKUP_S3_ACCESS_KEY, BACKUP_S3_SECRET_KEY (write-only access to the backup site's bucket).
 secrets:
   existingSecret: school-sms-secrets
 
@@ -61,6 +63,31 @@ migrations:
     limits: { memory: 1Gi }
 
 # Namespace of the ingress controller and of Prometheus, for the NetworkPolicies.
+# Daily encrypted database backup to the second Cambodian site (NFR-OPS-BACKUP, ADR-002; src/infra/backup).
+# Off until the backup site exists. Prod-gate checklist item 8: on, and one restore drill done, before go-live.
+backup:
+  enabled: false
+  image: school-sms-backup
+  schedule: "30 2 * * *"      # 02:30 Cambodian time, after the nightly jobs
+  host: postgres              # straight to PostgreSQL, not PgBouncer (pg_dump holds one long transaction)
+  port: "5432"
+  database: sms
+  target: s3://sms-backups/db/
+  s3Endpoint: https://backup-site.example.kh
+  s3Region: us-east-1
+  timeoutSeconds: 7200
+  tmpSize: 8Gi                # the dump and its encrypted copy, deleted at the end
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# Alert rules (files/alerts.yaml) as a PrometheusRule for the Prometheus Operator; routing is Alertmanager's
+# (critical: Telegram ops group + email, warning: Telegram ops group). deliverables/06-ops/MONITORING.md §3.
+monitoring:
+  prometheusRule:
+    enabled: false
+    labels: {}                # e.g. { release: kube-prometheus-stack } so the operator picks the rules up
+
 networkPolicy:
   enabled: true
   ingressControllerNamespace: ingress-nginx
@@ -112,12 +139,15 @@ worker:
   replicas: 1
   managementPort: 8081
   # Java gets half the memory: up to 2 Chromium renders (app.pdf.max-concurrent) run in the same container
-  javaOptions: "-XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+  # --enable-native-access: the worker calls prctl to make itself non-dumpable before an unsandboxed render (N-05)
+  javaOptions: "-XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp --enable-native-access=ALL-UNNAMED"
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { memory: 2Gi }
   # Chromium's own sandbox cannot start under this pod's settings (non-root, read-only root, no capabilities,
   # RuntimeDefault seccomp); those settings and the page itself (our escaped HTML, no scripts, a CSP that blocks
-  # every load) are the isolation (ADR-009 #3)
+  # every load) are the isolation (ADR-009 #3). Before the first unsandboxed render the worker makes itself
+  # non-dumpable, so a compromised Chromium (same user) cannot read the worker's secrets from /proc; if that fails,
+  # PDFs stay off (N-05). Set false on nodes that allow unprivileged user namespaces to use Chromium's own sandbox.
   pdfNoSandbox: true
   tmpSize: 512Mi              # Chromium profile + page + PDF per render, deleted afterwards

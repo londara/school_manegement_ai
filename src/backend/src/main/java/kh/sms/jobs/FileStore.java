@@ -36,4 +36,13 @@ public interface FileStore {
      * @param key object key
      */
     void delete(String key);
+
+    /**
+     * 내용이 있는지.
+     * Whether {@code key} exists.
+     *
+     * @param key object key
+     * @return {@code true} when stored
+     */
+    boolean exists(String key);
 }

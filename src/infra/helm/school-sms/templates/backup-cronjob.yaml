@@ -1,0 +1,87 @@
+{{- /* req: NFR-OPS-BACKUP, TM-011, ADR-002 — daily encrypted database backup to the second Cambodian site.
+     The image is src/infra/backup (pg_dump + age). Only the public age key is in the cluster; the private key that
+     can read the backups stays offline with the operators (src/infra/backup/README.md). The alert SmsBackupTooOld
+     watches this CronJob by name (*-db-backup). */ -}}
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "sms.fullname" . }}-db-backup
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+    {{- include "sms.selector" (list . "db-backup") | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  timeZone: Asia/Phnom_Penh
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: {{ .Values.backup.timeoutSeconds }}
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            {{- include "sms.selector" (list . "db-backup") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "sms.fullname" . }}
+          automountServiceAccountToken: false
+          {{- with .Values.global.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.podSecurity | nindent 12 }}
+          containers:
+            - name: backup
+              image: {{ include "sms.image" (list . .Values.backup.image) }}
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                {{- toYaml .Values.containerSecurity | nindent 16 }}
+              env:
+                - { name: PGHOST, value: {{ .Values.backup.host | quote }} }
+                - { name: PGPORT, value: {{ .Values.backup.port | quote }} }
+                - { name: PGUSER, value: {{ .Values.config.DB_OWNER_USER | quote }} }
+                - { name: PGDATABASE, value: {{ .Values.backup.database | quote }} }
+                - { name: BACKUP_TARGET, value: {{ .Values.backup.target | quote }} }
+                - { name: S3_ENDPOINT, value: {{ .Values.backup.s3Endpoint | quote }} }
+                - { name: S3_REGION, value: {{ .Values.backup.s3Region | quote }} }
+                - { name: TMPDIR, value: /tmp }
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: DB_OWNER_PASSWORD }
+                - name: AGE_RECIPIENT
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: BACKUP_AGE_RECIPIENT }
+                - name: S3_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: BACKUP_S3_ACCESS_KEY }
+                - name: S3_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: BACKUP_S3_SECRET_KEY }
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: { sizeLimit: {{ .Values.backup.tmpSize }} }
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sms.fullname" . }}-db-backup
+  labels:
+    {{- include "sms.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sms.selector" (list . "db-backup") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress: []                 # nothing connects to a backup pod
+{{- end }}
+{{- end }}

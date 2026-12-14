@@ -60,7 +60,7 @@ The reviewer's own projection after the round 3 fixes: about **89.15** with N3-0
 | C-3 | Approve ADR-012 (L2 AI audit per release) | PM | With this decision |
 | C-4 | Build backups (pgBackRest and a restore drill), alert rules and the data-center cluster ([RUNBOOK](../deliverables/06-ops/RUNBOOK.md) §6) | Team and operations | Before the first school goes live |
 | C-5 | Tick all 14 prod-gate items | PM | Before the first school goes live |
-| C-6 | Backlog (N3-02 fixed 2026-12-14): N3-05, N-06..N-10, SEC-06 anchor, CX-3-04, NT-01/03/04, MN-01 rollback test | Team | Pilot support (weeks 24–26) |
+| C-6 | Backlog (N3-02 fixed 2026-12-14): N3-05, N-06..N-10, SEC-06 anchor, CX-3-04, NT-01/03/04, MN-01 rollback test. **All fixed 2026-12-14**, together with the N-05 mitigation, alert rules and encrypted backups ([audit §2](../security/audit-release-2.md)) | Team | Done |
 
 ## 6. PM decision
 

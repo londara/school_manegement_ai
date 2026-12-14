@@ -54,7 +54,9 @@ RUN apt-get update \
  && fc-cache -f
 USER 10001
 # Chromium and fontconfig write their caches under HOME: /tmp is the pod's writable emptyDir (read-only root).
+# --enable-native-access: the worker makes itself non-dumpable (prctl) before an unsandboxed render (N-05)
 ENV APP_PDF_CHROMIUM_PATH=/opt/chrome-headless-shell-linux64/chrome-headless-shell \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp --enable-native-access=ALL-UNNAMED" \
     HOME=/tmp \
     XDG_CACHE_HOME=/tmp/.cache
 

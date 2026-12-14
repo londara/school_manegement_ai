@@ -1,0 +1,138 @@
+# req: NFR-OPS-MON, NFR-PERF-01, NFR-OPS-BACKUP, SEC-06, SEC-08, MN-08, N-06, RUNBOOK §6 item 3
+# Prometheus alert rules for the school system. The same file is loaded by the Helm chart as a PrometheusRule when
+# monitoring.prometheusRule.enabled is true, and checked with `promtool check rules` in CI.
+# Routing (Alertmanager, not in this file): critical → Telegram ops group + email at once; warning → Telegram ops group.
+# Application metrics carry app="school-management" and process="api"|"worker" (MetricsConfig). Cluster metrics come
+# from kube-state-metrics, the kubelet and cert-manager.
+groups:
+  - name: school-sms-api
+    rules:
+      - alert: SmsServerErrors
+        expr: |
+          sum(rate(http_server_requests_seconds_count{app="school-management",process="api",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{app="school-management",process="api"}[5m])) > 0.01
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 1 % of API requests fail with a server error
+          runbook: deliverables/06-ops/RUNBOOK.md §4
+
+      - alert: SmsSlowRequests
+        # school hours in Cambodia (07:00-17:00, UTC+7) are 00:00-10:00 UTC
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{app="school-management",process="api"}[10m])))
+            > 0.5
+          and on() hour() < 10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: API p95 above 500 ms during school hours (NFR-PERF-01)
+          runbook: deliverables/06-ops/RUNBOOK.md §4
+
+      - alert: SmsPodsRestarting
+        expr: increase(kube_pod_container_status_restarts_total{container=~"api|worker|web"}[15m]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.pod }} restarted more than 3 times in 15 minutes"
+
+  - name: school-sms-jobs
+    rules:
+      # A worker that stops reporting cannot raise the job alerts below
+      - alert: SmsWorkerNotReporting
+        expr: absent(sms_jobs_finished_total{app="school-management",process="worker"})
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: No worker metrics for 15 minutes; nightly jobs, PDFs and Telegram messages are not running
+
+      - alert: SmsNightlyReportRefreshMissing
+        expr: |
+          (sum(increase(sms_jobs_finished_total{type="REPORT_REFRESH",outcome="succeeded"}[26h])) or vector(0)) < 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: The nightly report refresh has not succeeded in 26 hours; district and province reports are stale
+
+      - alert: SmsNightlyRetentionMissing
+        expr: |
+          (sum(increase(sms_jobs_finished_total{type="RETENTION",outcome="succeeded"}[26h])) or vector(0)) < 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: The nightly retention job has not succeeded in 26 hours (personal data kept past its period)
+
+      - alert: SmsNightlyAuditCheckMissing
+        expr: |
+          (sum(increase(sms_jobs_finished_total{type="AUDIT_CHAIN_CHECK",outcome="succeeded"}[26h])) or vector(0)) < 1
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: The nightly audit chain check has not run in 26 hours (SEC-06)
+
+      - alert: SmsJobsFailing
+        expr: sum by (type) (increase(sms_jobs_finished_total{outcome="failed"}[1h])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5 {{ $labels.type }} jobs failed in the last hour"
+
+      - alert: SmsReportRefreshFailed
+        expr: sum(increase(sms_report_refresh_runs_total{status="FAILED"}[26h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: A report refresh run FAILED (a school failed, or many class S values could not be read, MN-08)
+          runbook: deliverables/06-ops/RUNBOOK.md §5
+
+      - alert: SmsReportRefreshPartial
+        expr: sum(increase(sms_report_refresh_runs_total{status="PARTIAL"}[26h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: A report refresh run was PARTIAL; some schools kept yesterday's ID Poor and disability counts (N-06)
+
+  - name: school-sms-security
+    rules:
+      - alert: SmsAuditChainBroken
+        expr: sum(increase(sms_audit_chain_broken_total[26h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: The audit hash chain is broken; audit records were changed (SEC-06). Treat as an incident.
+          runbook: deliverables/06-ops/RUNBOOK.md §5
+
+      - alert: SmsAuditAnchorMismatch
+        expr: sum(increase(sms_audit_anchor_mismatch_total[26h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Audit records differ from the daily anchor kept outside the database (deleted or recomputed, SEC-06)
+          runbook: deliverables/06-ops/RUNBOOK.md §5
+
+      - alert: SmsTelegramLinkPaused
+        expr: sum by (bot) (increase(sms_telegram_link_paused_total[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Telegram bot {{ $labels.bot }} paused parent linking (SEC-08); check who and why"
+
+  - name: school-sms-platform
+    rules:
+      - alert: SmsVolumeAlmostFull
+        expr: |
+          kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.8
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Volume {{ $labels.persistentvolumeclaim }} is more than 80 % full"
+
+      - alert: SmsBackupTooOld
+        expr: |
+          time() - max(kube_cronjob_status_last_successful_time{cronjob=~".*-db-backup"}) > 26 * 3600
+          or absent(kube_cronjob_status_last_successful_time{cronjob=~".*-db-backup"})
+        for: 30m
+        labels: { severity: critical }
+        annotations:
+          summary: No successful database backup in 26 hours (NFR-OPS-BACKUP)
+          runbook: src/infra/backup/README.md
+
+      - alert: SmsCertificateExpiring
+        expr: certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
+        labels: { severity: warning }
+        annotations:
+          summary: "TLS certificate {{ $labels.name }} expires in less than 14 days"

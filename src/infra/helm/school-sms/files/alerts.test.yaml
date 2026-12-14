@@ -1,0 +1,83 @@
+# req: NFR-OPS-MON, SEC-06, N-06 — `promtool test rules alerts.test.yaml` (CI): the alerts fire when they should
+rule_files:
+  - alerts.yaml
+evaluation_interval: 1m
+tests:
+  # a nightly job that stops succeeding is noticed; one that runs every night is not
+  - interval: 1h
+    input_series:
+      - series: 'sms_jobs_finished_total{app="school-management",process="worker",type="REPORT_REFRESH",outcome="succeeded"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+      - series: 'sms_jobs_finished_total{app="school-management",process="worker",type="RETENTION",outcome="succeeded"}'
+        values: '0x60'
+      - series: 'sms_jobs_finished_total{app="school-management",process="worker",type="AUDIT_CHAIN_CHECK",outcome="succeeded"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 3 3 3 3 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: SmsNightlyRetentionMissing
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: The nightly retention job has not succeeded in 26 hours (personal data kept past its period)
+      - eval_time: 30h
+        alertname: SmsNightlyAuditCheckMissing
+        exp_alerts: []
+      # the report refresh last succeeded at hour 25: still fine at hour 50, missing by hour 55
+      - eval_time: 50h
+        alertname: SmsNightlyReportRefreshMissing
+        exp_alerts: []
+      - eval_time: 55h
+        alertname: SmsNightlyReportRefreshMissing
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: The nightly report refresh has not succeeded in 26 hours; district and province reports are stale
+
+  # one broken audit chain is an incident at once
+  - interval: 1m
+    input_series:
+      - series: 'sms_audit_chain_broken_total{app="school-management",process="worker"}'
+        values: '0 0 0 1 1 1 1 1 1 1'
+      - series: 'sms_audit_anchor_mismatch_total{app="school-management",process="worker"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SmsAuditChainBroken
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: The audit hash chain is broken; audit records were changed (SEC-06). Treat as an incident.
+              runbook: deliverables/06-ops/RUNBOOK.md §5
+      - eval_time: 5m
+        alertname: SmsAuditAnchorMismatch
+        exp_alerts: []
+
+  # a PARTIAL refresh warns; a clean one does not
+  - interval: 1h
+    input_series:
+      - series: 'sms_report_refresh_runs_total{app="school-management",process="worker",status="PARTIAL"}'
+        values: '0 0 1 1 1'
+      - series: 'sms_report_refresh_runs_total{app="school-management",process="worker",status="FAILED"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SmsReportRefreshPartial
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: A report refresh run was PARTIAL; some schools kept yesterday's ID Poor and disability counts (N-06)
+      - eval_time: 3h
+        alertname: SmsReportRefreshFailed
+        exp_alerts: []
+
+  # no backup CronJob success at all is as bad as an old one
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SmsBackupTooOld
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No successful database backup in 26 hours (NFR-OPS-BACKUP)
+              runbook: src/infra/backup/README.md

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import kh.sms.shared.db.SystemScope;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,10 @@ class AuditServiceTest {
     private JdbcClient jdbc;
     @Autowired
     private AuditChainJob chainCheck;
+    @Autowired
+    private AuditAnchors anchors;
+    @Autowired
+    private kh.sms.jobs.FileStore files;
 
     @Test
     void mustRunInsideTheBusinessTransaction() {
@@ -65,6 +70,46 @@ class AuditServiceTest {
         assertThat(outcome.chains()).isGreaterThanOrEqualTo(1);
         assertThat(outcome.broken()).containsKey(school);
         assertThat(outcome.broken().get(school)).hasSize(1);
+    }
+
+    // req: SEC-06 (anchor outside the database)
+    @Test
+    void theAnchorOutsideTheDatabaseCatchesADeletedDayAndARecomputedChain() {
+        // a past day of our own, so the anchor file is new even when target/test-files survives an earlier run
+        LocalDate day = LocalDate.of(2001, 1, 1).plusDays((long) (Math.random() * 9000));
+        files.delete(AuditAnchors.key(day));
+        long school = 800_000L + (long) (Math.random() * 99_999);
+        java.sql.Timestamp at = java.sql.Timestamp.from(day.atTime(10, 0).atZone(AuditService.CHAIN_ZONE).toInstant());
+        String insert = "insert into audit_logs (created_at, school_id, action, table_name, prev_hash, hash) "
+                + "values (?, ?, 'UPDATE', 'scores', ?, ?)";
+        jdbc.sql(insert).params(at, school, null, "a".repeat(64)).update();
+        jdbc.sql(insert).params(new java.sql.Timestamp(at.getTime() + 1000), school, "a".repeat(64), "b".repeat(64))
+                .update();
+
+        // the first check writes the day's anchor: two records, last hash bbbb…
+        assertThat(SystemScope.run(() -> chainCheck.checkAnchors(day))).isEmpty();
+        assertThat(anchors.stored(day)).get()
+                .satisfies(a -> assertThat(a.get(school)).isEqualTo(new AuditAnchors.Link(2, "b".repeat(64))));
+
+        // someone with database-owner access recomputes the day after an edit: the chain looks fine, the anchor not
+        jdbc.sql("update audit_logs set hash = ? where school_id = ? and hash = ?")
+                .params("c".repeat(64), school, "b".repeat(64)).update();
+        assertThat(SystemScope.run(() -> chainCheck.checkAnchors(day.plusDays(1)))).containsEntry(day, List.of(school));
+
+        // or deletes the whole day of the school: still caught on the following nights
+        jdbc.sql("delete from audit_logs where school_id = ?").param(school).update();
+        assertThat(SystemScope.run(() -> chainCheck.checkAnchors(day.plusDays(3)))).containsEntry(day, List.of(school));
+        // an anchor is written once and never replaced by a later check
+        assertThat(anchors.write(day, Map.of())).isFalse();
+    }
+
+    @Test
+    void anchorDifferencesNameEveryChainThatChanged() {
+        var link = new AuditAnchors.Link(3, "x");
+        assertThat(AuditAnchors.differences(Map.of(1L, link, 2L, link), Map.of(1L, link, 2L, link))).isEmpty();
+        assertThat(AuditAnchors.differences(Map.of(1L, link, 2L, link), Map.of(1L, link))).containsExactly(2L);
+        assertThat(AuditAnchors.differences(Map.of(1L, link), Map.of(1L, new AuditAnchors.Link(4, "y"), 5L, link)))
+                .containsExactly(1L, 5L);
     }
 
     @Test

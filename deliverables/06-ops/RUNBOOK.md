@@ -86,11 +86,11 @@ The setting `refresh-at: "01:00"` queues one job of each type a night, across al
 ### 3.3 Weekly
 
 - [ ] Monday: read the Security workflow (runs every Monday 02:00) and the Trivy and CodeQL results. Plan fixes for HIGH and CRITICAL findings.
-- [ ] Friday: read the week's load and error trends, and check that the backup reports are present (once backups exist, §6).
+- [ ] Friday: read the week's load and error trends, and check that a backup file arrived at the backup site for every night of the week (`kubectl -n <ns> get cronjob,jobs | grep db-backup` shows the last runs).
 
 ### 3.4 Quarterly and yearly
 
-- Restore drill from backup into a separate namespace, then time it against the 4-hour RTO (NFR-OPS-BACKUP).
+- Restore drill from backup into a new database, then time it against the 4-hour RTO (NFR-OPS-BACKUP). Steps: [backup README](../../src/infra/backup/README.md#restore-also-the-quarterly-drill).
 - JWT key rotation every 90 days; the column encryption key yearly ([key-rotation runbook](../../security/runbook-key-rotation.md)).
 
 ## 4. Common tasks
@@ -129,7 +129,10 @@ ClamAV isn't answering. Uploads are refused rather than accepted unscanned. Chec
 Treat it as a security incident. Someone may have changed audit rows.
 1. Don't change anything. Record the job ID and the day it reports.
 2. Tell the PM. Follow the incident template (`templates/` incident postmortem).
-3. Compare against the backup from before that day to find the changed rows.
+3. Compare against the backup from before that day to find the changed rows. The daily anchors in object storage (`audit-anchors/<day>.json`) give each chain's row count and last hash for each day.
+
+### 5.7 Audit rows don't match the anchor (`sms.audit.anchor.mismatch` > 0)
+The nightly check compares the last 7 days with the anchors written outside the database. A mismatch means audit rows of that day were deleted, or a chain was recomputed after the fact. Handle it like §5.5. The job's summary names the day and the chains that differ.
 
 ### 5.6 Report books or PDFs fail
 The `REPORT_BOOK_PDF` job uses Chromium in the worker. Check the worker's `/tmp` space (512 Mi), its memory, and its logs. Khmer text needs the Khmer OS fonts that are in the worker image (ADR-009).
@@ -139,7 +142,7 @@ The `REPORT_BOOK_PDF` job uses Chromium in the worker. Check the worker's `/tmp`
 | # | Item | State |
 |---|---|---|
 | 1 | Data-center cluster and `DEV_KUBECONFIG` / production kubeconfig in GitHub environments | Not ready. Deploy currently skips the helm step |
-| 2 | Backups: pgBackRest full daily plus continuous WAL to a second Cambodian site, and one restore drill | Not built |
-| 3 | Alert rules: 5xx share, p95, pod restarts, failed nightly jobs, `sms.audit.chain.broken`, disk space, backup age. Send to the Telegram ops group and email | Not built. Dashboard only |
+| 2 | Backups to a second Cambodian site, and one restore drill | **Daily encrypted backup built** (Helm `backup.enabled`, [backup README](../../src/infra/backup/README.md)); every CI run restores a backup and compares all tables. Still to do: the backup key and bucket, and one drill on the real cluster. pgBackRest with continuous WAL (RPO 5 min) is set up with the data-center PostgreSQL; until then RPO is 24 h |
+| 3 | Alert rules: 5xx share, p95, pod restarts, failed nightly jobs, `sms.audit.chain.broken`, disk space, backup age. Send to the Telegram ops group and email | **Rules built and tested in CI** ([MONITORING §3](MONITORING.md)). Still to do: Alertmanager routing to Telegram and email |
 | 4 | All 14 items of the [prod-gate checklist](../../security/prod-gate-checklist.md) ticked and signed | Open |
 | 5 | Full-size load runs (PM decision P-1) | Open |

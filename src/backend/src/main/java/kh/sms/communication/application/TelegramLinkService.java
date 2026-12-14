@@ -128,6 +128,8 @@ public class TelegramLinkService {
         this.telegram = telegram;
         this.clock = clock;
         this.meters = meters;
+        // the series exists at 0 from the start, so an alert on increase() also sees the first pause
+        telegram.bots().forEach(b -> meters.counter("sms.telegram.link.paused", "bot", Integer.toString(b.id())));
     }
 
     /**
