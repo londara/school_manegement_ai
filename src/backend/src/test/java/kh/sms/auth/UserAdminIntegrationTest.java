@@ -256,6 +256,43 @@ class UserAdminIntegrationTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
     }
 
+    // req: BR-052, release re-review N-02
+    @Test
+    void noTakeoverOfAnEqualRankOrOfSomeoneWhoAlsoWorksAtAnotherSchool() throws Exception {
+        String clerk = TestAccounts.unique("schooladmin");
+        data.user(clerk, false, "SCHOOL_ADMIN", "SCHOOL", schoolA);
+        Cookie schoolAdmin = TestAccounts.cookies(mvc, clerk)[0];
+
+        // another school admin of the same school: equal rank, so no reset, disable, unlock or forced logout
+        long peer = data.user(TestAccounts.unique("peer"), false, "SCHOOL_ADMIN", "SCHOOL", schoolA);
+        mvc.perform(post("/api/v1/users/" + peer + "/reset-password").with(csrf()).cookie(schoolAdmin))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(patch("/api/v1/users/" + peer).with(csrf()).cookie(schoolAdmin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0,\"isActive\":false}"))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + peer + "/unlock").with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + peer + "/logout-all").with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        // the director (higher rank) still can
+        mvc.perform(post("/api/v1/users/" + peer + "/reset-password").with(csrf()).cookie(director))
+                .andExpect(status().isOk());
+
+        // a teacher who also teaches at school B: school A cannot reset the whole account
+        long shared = data.user(TestAccounts.unique("twoschools"), false, "TEACHER", "SCHOOL", schoolA);
+        long teacherRole = jdbc.sql("select id from roles where code = 'TEACHER'").query(Long.class).single();
+        jdbc.sql("insert into user_roles (user_id, role_id, scope_type, school_id) values (?, ?, 'SCHOOL', ?)")
+                .param(shared).param(teacherRole).param(schoolB).update();
+        String before = jdbc.sql("select password_hash from users where id = ?").param(shared)
+                .query(String.class).single();
+        mvc.perform(post("/api/v1/users/" + shared + "/reset-password").with(csrf()).cookie(director))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/users/" + shared + "/reset-password").with(csrf()).cookie(schoolAdmin))
+                .andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
+        assertThat(jdbc.sql("select password_hash from users where id = ?").param(shared)
+                .query(String.class).single()).isEqualTo(before);
+    }
+
     @Test
     void removeRole() throws Exception {
         long id = data.user(TestAccounts.unique("rm"), false, "TEACHER", "SCHOOL", schoolA);

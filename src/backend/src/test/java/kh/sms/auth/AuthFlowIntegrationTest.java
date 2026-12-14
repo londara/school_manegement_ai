@@ -225,6 +225,33 @@ class AuthFlowIntegrationTest {
                 .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
     }
 
+    // req: TM-002, release re-review N-01 (the 30 s grace must not revive a revoked device session)
+    @Test
+    void aJustRotatedTokenCannotReviveASessionAfterLogoutOrLogoutEverywhere() throws Exception {
+        String u = TestAccounts.unique("teacher");
+        teacher(u, false);
+
+        // logout of this device, then the token replaced a moment ago comes back
+        Cookie[] c = TestAccounts.cookies(mvc, u);
+        MvcResult first = mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(c[1]))
+                .andExpect(status().isOk()).andReturn();
+        mvc.perform(post("/api/v1/auth/logout").with(csrf())
+                        .cookie(first.getResponse().getCookie(SessionCookies.ACCESS))
+                        .cookie(first.getResponse().getCookie(SessionCookies.REFRESH)))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(c[1]))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+
+        // log out everywhere (also what a password reset or change does to the other devices)
+        Cookie[] d = TestAccounts.cookies(mvc, u);
+        MvcResult next = mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(d[1]))
+                .andExpect(status().isOk()).andReturn();
+        Cookie access = next.getResponse().getCookie(SessionCookies.ACCESS);
+        mvc.perform(post("/api/v1/auth/logout-all").with(csrf()).cookie(access)).andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/auth/refresh").with(csrf()).cookie(d[1]))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+    }
+
     @Test
     void logoutEverywhereEndsSessionsAndOldAccessTokens() throws Exception {
         String u = TestAccounts.unique("teacher");

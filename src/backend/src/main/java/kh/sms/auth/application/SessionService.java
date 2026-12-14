@@ -119,11 +119,14 @@ public class SessionService {
     // req: FR-AUTH-004, TC-001-07, release review MJ-01
     @Transactional
     public RefreshOutcome refresh(String rawRefresh, String ip, String userAgent) {
-        Optional<SessionRow> found = sessions.findByHash(sha256(rawRefresh));
+        String hash = sha256(rawRefresh);
+        Optional<SessionRow> found = sessions.findByHash(hash);
         if (found.isEmpty()) {
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
         }
-        SessionRow s = found.get();
+        // N-01: one refresh or revocation of a device session at a time; the row is read again under the lock
+        sessions.lockFamily(found.get().familyId());
+        SessionRow s = sessions.findByHash(hash).orElseThrow();
         Instant now = Instant.now();
         if (s.revokedAt() != null) {
             if (!"ROTATED".equals(s.revokeReason())) {
@@ -138,6 +141,11 @@ public class SessionService {
             // Just replaced: the answer with the new token was lost on a weak network, or another tab refreshed at
             // the same moment. Give this device a token again instead of logging it out (release review MJ-01).
             // The other successor is not revoked: with two answers in flight the browser may keep either cookie.
+            // But only while the device session is still live: after a logout, "log out everywhere", a password
+            // change or reuse detection, the rotated token keeps its ROTATED reason and must not revive it (N-01).
+            if (!sessions.familyLive(s.familyId())) {
+                return new RefreshOutcome(null, ErrorCode.SESSION_REVOKED);
+            }
         }
         if (!s.expiresAt().isAfter(now)) {
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
@@ -148,8 +156,7 @@ public class SessionService {
             return new RefreshOutcome(null, ErrorCode.UNAUTHENTICATED);
         }
         if (s.revokedAt() == null) {
-            // 0 rows = another request rotated this token a moment ago: the same grace as above
-            sessions.revoke(s.id(), "ROTATED");
+            sessions.revoke(s.id(), "ROTATED");   // read under the family lock: always 1 row
         }
         String refresh = newRefreshToken();
         sessions.create(s.userId(), s.familyId(), sha256(refresh), deviceName(userAgent), ip, userAgent,

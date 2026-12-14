@@ -299,6 +299,7 @@ public class UserAdminService {
         CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
         requireVisible(scope, userId);
         requireNotOutranked(caller, userId);
+        requireAccountControl(caller, scope, userId);
         UserDetail before = detail(userId);
         if (before.version() != version) {
             throw new ApiException(ErrorCode.VERSION_CONFLICT);
@@ -399,6 +400,7 @@ public class UserAdminService {
         }
         requireVisible(scope, userId);
         requireNotOutranked(caller, userId);
+        requireAccountControl(caller, scope, userId);
         String temporary = TemporaryPasswords.generate();
         accounts.setTemporaryPassword(userId, passwords.encode(temporary), expiry.fromNow());
         sessions.logoutEverywhere(userId, "PASSWORD_RESET");
@@ -416,8 +418,11 @@ public class UserAdminService {
     // req: FR-AUTH-007, API-USR-08
     @Transactional
     public UserDetail unlock(long userId) {
-        requireVisible(guard.scopeFor(USER_MANAGE), userId);
-        requireNotOutranked(kh.sms.shared.security.CurrentUsers.require(), userId);
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        requireVisible(scope, userId);
+        requireNotOutranked(caller, userId);
+        requireAccountControl(caller, scope, userId);
         accounts.unlock(userId);
         audit.record(AuditEntry.of("UNLOCK", "users", userId, null, null, Map.of("locked", false)));
         return detail(userId);
@@ -432,8 +437,11 @@ public class UserAdminService {
     // req: FR-AUTH-007, API-USR-09
     @Transactional
     public void logoutEverywhere(long userId) {
-        requireVisible(guard.scopeFor(USER_MANAGE), userId);
-        requireNotOutranked(kh.sms.shared.security.CurrentUsers.require(), userId);
+        AccessScope scope = guard.scopeFor(USER_MANAGE);
+        CurrentUser caller = kh.sms.shared.security.CurrentUsers.require();
+        requireVisible(scope, userId);
+        requireNotOutranked(caller, userId);
+        requireAccountControl(caller, scope, userId);
         sessions.logoutEverywhere(userId, "ADMIN_LOGOUT");
         audit.record(AuditEntry.of("LOGOUT_ALL", "users", userId, null, null, Map.of("sessionsRevoked", true)));
     }
@@ -538,6 +546,54 @@ public class UserAdminService {
                 .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
                 .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
         if (targetRank > callerRank) {
+            throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
+        }
+    }
+
+    /**
+     * 계정 전체에 대한 조치 보호 (재검토 N-02).
+     * Guards actions on the whole account (update or disable, password reset, unlock, log out everywhere) beyond
+     * {@link #requireNotOutranked}: unless the caller is nationwide, the target must rank below the caller (two
+     * school admins cannot take over each other), and every role of the target must be inside the caller's scope
+     * (an admin of school X cannot reset a user who also works at school Y or in a district office). Personal
+     * roles (parent, student) do not count. Role changes are checked per role elsewhere.
+     *
+     * @param caller the signed-in user
+     * @param scope  the caller's user-management scope
+     * @param userId the user being managed
+     */
+    // req: BR-052, FR-ADM-002, FR-AUTH-007, release re-review N-02
+    private void requireAccountControl(CurrentUser caller, AccessScope scope, long userId) {
+        if (scope.all() || userId == caller.userId()) {
+            return;
+        }
+        RoleCatalog roles = catalog.load();
+        int callerRank = caller.roles().stream().map(g -> roles.get(g.roleCode())).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
+                .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
+                .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
+        if (targetRank >= callerRank) {
+            throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
+        }
+        List<Object> params = new ArrayList<>();
+        params.add(userId);
+        String inSchool = "(" + inClause("ur.school_id", scope.schoolIds(), params) + " or "
+                + inClause("s.district_id", scope.districtIds(), params) + " or "
+                + inClause("sd.province_id", scope.provinceIds(), params) + ")";
+        String inDistrict = "(" + inClause("ur.district_id", scope.districtIds(), params) + " or "
+                + inClause("d.province_id", scope.provinceIds(), params) + ")";
+        String inProvince = inClause("ur.province_id", scope.provinceIds(), params);
+        String sql = "select count(*) from user_roles ur"
+                + " left join schools s on s.id = ur.school_id"
+                + " left join districts sd on sd.id = s.district_id"
+                + " left join districts d on d.id = ur.district_id"
+                + " where ur.user_id = ? and ur.scope_type <> 'SELF' and not ("
+                + "(ur.school_id is not null and " + inSchool + ")"
+                + " or (ur.school_id is null and ur.district_id is not null and " + inDistrict + ")"
+                + " or (ur.school_id is null and ur.district_id is null and ur.province_id is not null and "
+                + inProvince + "))";
+        if (jdbc.sql(sql).params(params).query(Integer.class).single() > 0) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
         }
     }

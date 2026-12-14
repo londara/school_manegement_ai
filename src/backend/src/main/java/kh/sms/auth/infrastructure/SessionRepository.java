@@ -138,8 +138,40 @@ public class SessionRepository {
      * @return revoked rows
      */
     public int revokeFamily(UUID familyId, String reason) {
+        lockFamily(familyId);
         return jdbc.sql("update user_sessions set revoked_at = current_timestamp, revoke_reason = ? "
                 + "where family_id = ? and revoked_at is null").param(reason).param(familyId).update();
+    }
+
+    /**
+     * 기기 세션(가족) 잠금.
+     * Locks a device session (family) through its first row, so a refresh and a revocation of the same family run
+     * one after the other (release re-review N-01). Revocations lock before they update; in READ COMMITTED their
+     * update then also sees a token that the refresh made.
+     *
+     * @param familyId family
+     */
+    // req: TM-002, release re-review N-01
+    public void lockFamily(UUID familyId) {
+        jdbc.sql("""
+                        select id from user_sessions
+                        where id = (select min(id) from user_sessions where family_id = ?) for update""")
+                .param(familyId).query(Long.class).list();
+    }
+
+    /**
+     * 기기 세션에 살아 있는 토큰이 있는지.
+     * Whether the family still has a live (not revoked, not expired) token.
+     *
+     * @param familyId family
+     * @return {@code true} if one is live
+     */
+    // req: TM-002, release re-review N-01
+    public boolean familyLive(UUID familyId) {
+        return jdbc.sql("""
+                        select count(*) from user_sessions
+                        where family_id = ? and revoked_at is null and expires_at > current_timestamp""")
+                .param(familyId).query(Integer.class).single() > 0;
     }
 
     /**
@@ -151,6 +183,12 @@ public class SessionRepository {
      * @param keepFamily family to keep, or {@code null}
      */
     public void revokeAllForUser(long userId, String reason, UUID keepFamily) {
+        // the families' first rows, as a refresh locks them (N-01): a refresh in flight finishes first, and the
+        // update below then also sees the token it made
+        jdbc.sql("""
+                        select id from user_sessions
+                        where id in (select min(id) from user_sessions where user_id = ? group by family_id)
+                        for update""").param(userId).query(Long.class).list();
         if (keepFamily == null) {
             jdbc.sql("update user_sessions set revoked_at = current_timestamp, revoke_reason = ? "
                     + "where user_id = ? and revoked_at is null").param(reason).param(userId).update();
