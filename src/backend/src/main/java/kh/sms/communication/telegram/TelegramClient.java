@@ -9,7 +9,7 @@ import java.time.Duration;
  * <p>Never throws for Telegram's answers: every outcome is a {@link SendResult} the sender acts on. Implementations
  * never log the token (it is part of the URL) nor the message text (personal data).
  */
-// req: ADR-006 #10, ADR-010
+// req: ADR-006 #10, ADR-010, NFR-COMPAT-03 (plain Bot API messages, shown by the official Telegram apps)
 public interface TelegramClient {
 
     /**

@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Configuration;
  * cookie and sends it with every "Try it out". Swagger UI copies the {@code XSRF-TOKEN} cookie into the
  * {@code X-XSRF-TOKEN} header itself ({@code springdoc.swagger-ui.csrf.enabled}).
  */
-// req: API §1–3 (contract-first documentation), ADR-006 #4–5 (cookies + CSRF), ADR-004 (no public exposure)
+// req: NFR-OPS-DOC, API §1–3 (contract-first documentation), ADR-006 #4–5 (cookies + CSRF), ADR-004 (no public exposure)
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
 

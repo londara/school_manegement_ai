@@ -51,8 +51,8 @@ export function newPassword(): string {
  */
 export async function login(page: Page, username: string, password: string) {
   // Each login acts as its own device. In CI every test runs on one machine, so all logins would share 127.0.0.1
-  // and the suite would hit the real per-address login limit (20 / minute, AuthController.LOGIN_PER_IP), as it did
-  // once E2E 9 was added. The backend trusts X-Forwarded-For only from internal proxies (here the Next.js server).
+  // and the suite could hit the per-address login limit (AuthController.LOGIN_PER_IP), as it did once E2E 9 was
+  // added while the limit was 20 a minute (300 since PM decision P-4). The backend trusts X-Forwarded-For only from internal proxies (here the Next.js server).
   await page.setExtraHTTPHeaders({ "x-forwarded-for": deviceAddress() });
   await page.goto("/login");
   await page.locator("#username:visible").fill(username);

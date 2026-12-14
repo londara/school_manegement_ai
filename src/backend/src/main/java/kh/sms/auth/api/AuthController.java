@@ -43,8 +43,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
-    static final int LOGIN_PER_USERNAME = 5;
-    static final int LOGIN_PER_IP = 20;
+    // PM decision P-4 (2026-12-14): a whole school can share one public address, so the address limit is high and
+    // the tight limit is per username and address. The account lock after 5 wrong passwords still caps guessing.
+    static final int LOGIN_PER_USERNAME_AND_IP = 10;
+    static final int LOGIN_PER_IP = 300;
     private static final Duration MINUTE = Duration.ofMinutes(1);
     static final int RESET_PER_USERNAME = 3;
     static final int RESET_PER_IP = 10;
@@ -177,7 +179,8 @@ public class AuthController {
             HttpServletResponse response) {
         String ip = request.getRemoteAddr();
         limiter.enforce("login:ip:" + ip, LOGIN_PER_IP, MINUTE);
-        limiter.enforce("login:user:" + body.username().toLowerCase(java.util.Locale.ROOT), LOGIN_PER_USERNAME, MINUTE);
+        limiter.enforce("login:user:" + body.username().toLowerCase(java.util.Locale.ROOT) + ":" + ip,
+                LOGIN_PER_USERNAME_AND_IP, MINUTE);
         String userAgent = request.getHeader("User-Agent");
         LoginService.Outcome outcome = login.login(body.username(), body.password(), ip, userAgent);
         if (!outcome.success()) {

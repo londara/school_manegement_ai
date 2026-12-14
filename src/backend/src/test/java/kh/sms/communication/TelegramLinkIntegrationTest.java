@@ -253,6 +253,7 @@ class TelegramLinkIntegrationTest {
         assertThat(chatOf(other)).isEqualTo(5554L);
     }
 
+    // req: NFR-SEC-CHANNEL (Telegram webhook secret)
     @Test
     void theWebhookNeedsTheSecretAndHandlesEachUpdateOnce() throws Exception {
         webhook(null, 1, 5555, "private", "hi").andExpect(status().isUnauthorized());

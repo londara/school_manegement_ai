@@ -553,8 +553,9 @@ public class UserAdminService {
     /**
      * 계정 전체에 대한 조치 보호 (재검토 N-02).
      * Guards actions on the whole account (update or disable, password reset, unlock, log out everywhere) beyond
-     * {@link #requireNotOutranked}: unless the caller is nationwide, the target must rank below the caller (two
-     * school admins cannot take over each other), and every role of the target must be inside the caller's scope
+     * {@link #requireNotOutranked}: the target must rank below the caller (two school admins cannot take over each
+     * other; the only exception is the super admin, who already controls the whole system, cross-validation
+     * CX-R2-01), and unless the caller is nationwide every role of the target must be inside the caller's scope
      * (an admin of school X cannot reset a user who also works at school Y or in a district office). Personal
      * roles (parent, student) do not count. Role changes are checked per role elsewhere.
      *
@@ -562,9 +563,9 @@ public class UserAdminService {
      * @param scope  the caller's user-management scope
      * @param userId the user being managed
      */
-    // req: BR-052, FR-ADM-002, FR-AUTH-007, release re-review N-02
+    // req: BR-052, FR-ADM-002, FR-AUTH-007, release re-review N-02, cross-validation CX-R2-01
     private void requireAccountControl(CurrentUser caller, AccessScope scope, long userId) {
-        if (scope.all() || userId == caller.userId()) {
+        if (userId == caller.userId()) {
             return;
         }
         RoleCatalog roles = catalog.load();
@@ -573,8 +574,12 @@ public class UserAdminService {
         int targetRank = jdbc.sql("select r.code from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = ?")
                 .param(userId).query(String.class).list().stream().map(roles::get).filter(Objects::nonNull)
                 .mapToInt(RoleCatalog.RoleInfo::rank).max().orElse(0);
-        if (targetRank >= callerRank) {
+        boolean superAdmin = caller.roles().stream().anyMatch(g -> "SUPER_ADMIN".equals(g.roleCode()));
+        if (!superAdmin && targetRank >= callerRank) {
             throw new ApiException(ErrorCode.ROLE_NOT_ALLOWED);
+        }
+        if (scope.all()) {
+            return;
         }
         List<Object> params = new ArrayList<>();
         params.add(userId);

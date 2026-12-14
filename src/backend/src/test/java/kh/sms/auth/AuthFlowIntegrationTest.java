@@ -104,7 +104,7 @@ class AuthFlowIntegrationTest {
         for (int i = 0; i < 5; i++) {
             assertThat(TestAccounts.login(mvc, u, "wrong-" + i).getResponse().getContentAsString())
                     .contains("INVALID_CREDENTIALS");
-            store.delete("rl:login:user:" + u.toLowerCase());
+            store.delete("rl:login:user:" + u.toLowerCase() + ":127.0.0.1");
         }
         MvcResult locked = TestAccounts.login(mvc, u, TestAccounts.PASSWORD);
         assertThat(locked.getResponse().getStatus()).isEqualTo(423);
@@ -116,7 +116,7 @@ class AuthFlowIntegrationTest {
         String ghost = TestAccounts.unique("ghost");
         for (int i = 0; i < 5; i++) {
             TestAccounts.login(mvc, ghost, "x-password-" + i);
-            store.delete("rl:login:user:" + ghost.toLowerCase());
+            store.delete("rl:login:user:" + ghost.toLowerCase() + ":127.0.0.1");
         }
         assertThat(TestAccounts.login(mvc, ghost, "x").getResponse().getStatus()).isEqualTo(423);
     }
@@ -349,17 +349,33 @@ class AuthFlowIntegrationTest {
                 .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
+    // req: NFR-SEC-RATE, PM decision P-4 (10 a minute per username and address; another address is not blocked)
     @Test
-    void loginIsRateLimitedPerUsername() throws Exception {
+    void loginIsRateLimitedPerUsernameAndAddress() throws Exception {
         String u = TestAccounts.unique("teacher");
         teacher(u, false);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 10; i++) {
             TestAccounts.login(mvc, u, "wrong");
             jdbc.sql("update users set failed_login_count = 0, locked_until = null where username = ?").param(u).update();
         }
         MvcResult limited = TestAccounts.login(mvc, u, TestAccounts.PASSWORD);
         assertThat(limited.getResponse().getStatus()).isEqualTo(429);
         assertThat(limited.getResponse().getHeader("Retry-After")).isNotBlank();
+        // the same user from another address (another school, home) still gets in
+        mvc.perform(post("/api/v1/auth/login").with(csrf()).with(r -> { r.setRemoteAddr("10.20.30.40"); return r; })
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + u + "\",\"password\":\"" + TestAccounts.PASSWORD + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    // req: NFR-SEC-RATE, PM decision P-4 (one school behind one address: 25 different users all log in)
+    @Test
+    void aWholeSchoolBehindOneAddressCanLogIn() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            String u = TestAccounts.unique("teacher");
+            teacher(u, false);
+            assertThat(TestAccounts.login(mvc, u, TestAccounts.PASSWORD).getResponse().getStatus()).isEqualTo(200);
+        }
     }
 
     @Test

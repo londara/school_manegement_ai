@@ -256,6 +256,17 @@ class UserAdminIntegrationTest {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ROLE_NOT_ALLOWED"));
     }
 
+    // req: BR-052, cross-validation CX-R2-01 (the super admin is the one exception to the strict rank rule)
+    @Test
+    void aSuperAdminCanStillResetAnotherSuperAdminAndADirectorCannotEvenSeeThem() throws Exception {
+        long other = data.user(TestAccounts.unique("superadmin"), false, "SUPER_ADMIN", "SYSTEM", null);
+        mvc.perform(post("/api/v1/users/" + other + "/reset-password").with(csrf()).cookie(admin))
+                .andExpect(status().isOk());
+        // outside the director's scope: not even shown to exist
+        mvc.perform(post("/api/v1/users/" + other + "/reset-password").with(csrf()).cookie(director))
+                .andExpect(status().isNotFound());
+    }
+
     // req: BR-052, release re-review N-02
     @Test
     void noTakeoverOfAnEqualRankOrOfSomeoneWhoAlsoWorksAtAnotherSchool() throws Exception {

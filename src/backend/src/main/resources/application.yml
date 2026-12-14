@@ -54,6 +54,7 @@ server:
     include-stacktrace: never
     include-message: never
 
+# req: FR-OPS-003, NFR-OPS-MON (health and metrics on an internal port)
 management:
   server:
     port: ${MANAGEMENT_PORT:8081}   # internal only, never routed by the ingress (threat model §3)

@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * API 문서: 켜면 공개 경로로 제공, 기본은 꺼짐.
  * API documentation: served when switched on (no login needed), absent by default.
  */
-// req: API §1–3 (documentation), ADR-004 (not exposed unless switched on)
+// req: NFR-OPS-DOC, API §1–3 (documentation), ADR-004 (not exposed unless switched on)
 class OpenApiIntegrationTest {
 
     @Test
