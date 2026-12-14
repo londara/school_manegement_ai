@@ -66,7 +66,6 @@
     "users": "Users",
     "roles": "Roles & permissions",
     "locations": "Locations",
-    "sprint": "Sprint {n}",
     "profile": "My profile",
     "logout": "Log out",
     "logoutAll": "Log out everywhere",
@@ -102,13 +101,8 @@
       "SCHOOL": "School {id}",
       "SELF": "Own data"
     },
-    "comingSoon": "Coming soon",
     "quickLinks": "Quick links",
     "noRole": "You have no role yet. Please ask your school admin."
-  },
-  "soon": {
-    "title": "This screen is coming",
-    "body": "It is planned for Sprint {n}. The menu already shows where it will be."
   },
   "schools": {
     "title": "Schools",

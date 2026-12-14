@@ -29,7 +29,6 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -38,10 +37,10 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ME_KEY, useAppLocale, useMe } from "@/hooks/use-me";
+import { ME_KEY, useMe } from "@/hooks/use-me";
 import { api, ApiError, LOGIN_REQUIRED } from "@/lib/api";
 import { errorText, toastError } from "@/lib/errors";
-import { formatNumber, type Locale } from "@/lib/khmer";
+import type { Locale } from "@/lib/khmer";
 import { menuFor, type MenuItem } from "@/lib/menu";
 import type { Me } from "@/lib/types";
 
@@ -55,7 +54,6 @@ function initials(name: string) {
 
 function NavItem({ item, pathname }: { item: MenuItem; pathname: string }) {
   const t = useTranslations("nav");
-  const locale = useAppLocale();
   const { isMobile, setOpenMobile } = useSidebar();
   const label = t(item.key);
   return (
@@ -66,11 +64,6 @@ function NavItem({ item, pathname }: { item: MenuItem; pathname: string }) {
           <span>{label}</span>
         </Link>
       </SidebarMenuButton>
-      {item.sprint && (
-        <SidebarMenuBadge className="text-muted-foreground font-normal">
-          {t("sprint", { n: formatNumber(item.sprint, locale) })}
-        </SidebarMenuBadge>
-      )}
     </SidebarMenuItem>
   );
 }

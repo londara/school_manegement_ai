@@ -60,10 +60,14 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* QA C-2 (WCAG 1.4.3, axe color-contrast): 0.52 gives 5.0:1 on --muted / --accent (0.556 gave 4.3:1, e.g. the
+     "present" chip of the attendance sheet and secondary badges) and 5.5:1 on white */
+  --muted-foreground: oklch(0.52 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  /* QA C-2 (WCAG 1.4.3): 0.52 gives 5.0:1 for destructive buttons / badges (red text on a 10 % red tint; 0.577 gave
+     4.0:1) and 6.0:1 on white */
+  --destructive: oklch(0.52 0.22 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.62 0.17 262);

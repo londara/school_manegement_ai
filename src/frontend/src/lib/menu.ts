@@ -10,8 +10,6 @@ export type MenuItem = {
   key: string;
   href: string;
   icon: MenuIcon;
-  /** Sprint in which the screen arrives; undefined = available now. */
-  sprint?: number;
 };
 
 export type MenuGroup = { key: string; items: MenuItem[] };

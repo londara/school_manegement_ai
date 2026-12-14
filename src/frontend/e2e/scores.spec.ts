@@ -2,7 +2,8 @@
 // real stack (Android emulation). FR-SCO-001/002, BR-031/033, NFR-USE-03/05.
 // Uses the synthetic data loaded by CI with --scores (src/infra/testdata): school 00003 is a high school (grades 7–12,
 // one class per grade); teacher t001 is homeroom of 7A, which has 5 synthetic students with scores of the semester 1
-// exam. The director first imports 35 more so 7A has 40. No other E2E uses school 00003.
+// exam. The director first imports 35 more so 7A has 40. No other E2E changes school 00003
+// (accessibility.spec.ts only reads the score sheet).
 import { expect, test } from "@playwright/test";
 import kmPeople from "../src/messages/km/people.json";
 import kmScores from "../src/messages/km/scores.json";

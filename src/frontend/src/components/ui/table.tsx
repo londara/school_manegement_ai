@@ -3,11 +3,36 @@
 import * as React from "react"
 import { cn } from "cn"
 
+/**
+ * 표가 가로로 넘칠 때만 컨테이너를 키보드로 포커스할 수 있게 한다 (WCAG 2.1.1, axe scrollable-region-focusable).
+ * Makes the container focusable only while the table overflows (e.g. a report book on a phone), so keyboard users
+ * can scroll it; tables that fit get no extra tab stop.
+ */
+function useScrolls(ref: React.RefObject<HTMLDivElement | null>) {
+  const [scrolls, setScrolls] = React.useState(false)
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [ref])
+  return scrolls
+}
+
+// req: NFR-USE-02, QA C-2 (WCAG 2.1 AA: a scrolling table can be reached with the keyboard)
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const scrolls = useScrolls(ref)
   return (
     <div
+      ref={ref}
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      tabIndex={scrolls ? 0 : undefined}
+      className="focus-visible:ring-ring/50 relative w-full overflow-x-auto outline-none focus-visible:ring-3"
     >
       <table
         data-slot="table"

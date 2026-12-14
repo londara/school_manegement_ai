@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { callerSchool } from "@/components/app/role-fields";
 import { SchoolDashboard } from "@/components/reports/school-dashboard";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAppLocale, useMe } from "@/hooks/use-me";
 import { formatNumber } from "@/lib/khmer";
 import { menuFor } from "@/lib/menu";
@@ -58,13 +58,8 @@ export default function HomePage() {
                     <div className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-lg">
                       <MenuIcon name={item.icon} className="size-5" />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="min-w-0 flex-1">
                       <CardTitle className="truncate">{t(`nav.${item.key}`)}</CardTitle>
-                      {item.sprint && (
-                        <CardDescription>
-                          {t("home.comingSoon")} · {t("nav.sprint", { n: formatNumber(item.sprint, locale) })}
-                        </CardDescription>
-                      )}
                     </div>
                     <ArrowRight className="text-muted-foreground size-4 transition-transform group-hover:translate-x-0.5" />
                   </CardHeader>

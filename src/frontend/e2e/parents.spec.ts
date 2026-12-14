@@ -1,12 +1,14 @@
 // req: S5-T13 / TEST-PLAN §7 — "director publishes → parent logs in on Android → sees the report book (Khmer digits) →
 // downloads the PDF; another family's child is not visible" on the real stack. FR-RES-004/005, FR-PAR-002, BR-039,
-// BR-051, API-RES-04/09, API-PAR-01..04, NFR-USE-03/05.
+// BR-051, API-RES-04/09, API-PAR-01..04, NFR-USE-03/05, NFR-USE-02 / QA C-2 (report book: axe WCAG 2.1 AA).
 // Uses the synthetic data loaded by CI with --scores --parents (src/infra/testdata): school 00006 is a high school
-// whose December test has scores for every class; its parents are syn.s00006.p0001 … No other E2E uses school 00006.
+// whose December test has scores for every class; its parents are syn.s00006.p0001 … No other E2E changes school 00006
+// (accessibility.spec.ts only reads the parent home).
 // Safe to run again: results already published are calculated again after the confirmation and published again.
 import { expect, type Page, test } from "@playwright/test";
 import kmFamily from "../src/messages/km/family.json";
 import kmScores from "../src/messages/km/scores.json";
+import { expectAccessible } from "./a11y";
 import { env, login } from "./helpers";
 
 const SCHOOL = "00006";
@@ -79,6 +81,10 @@ test("E2E 10: the director publishes; a parent on the phone reads the report boo
     await expect(page.getByRole("heading", { name: new RegExp(S.book.title) }).locator("visible=true")).toBeVisible();
     await expect(page.getByTestId("book-total").locator("visible=true")).toHaveText(KHMER_NUMBER);
     await expect(page.getByTestId("book-publication")).toHaveCount(0);   // families never see the publication time
+    // QA C-2: the report book on the phone meets WCAG 2.1 AA (freshly loaded: no hidden copies of earlier pages)
+    await page.reload();
+    await expect(page.getByTestId("book-total").locator("visible=true")).toHaveText(KHMER_NUMBER);
+    await expectAccessible(page, "report book (parent)");
 
     // 3. The PDF: made by a job the first time, then downloaded
     const download = page.waitForEvent("download", { timeout: 120_000 });

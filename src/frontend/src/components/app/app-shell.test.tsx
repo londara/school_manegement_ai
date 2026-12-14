@@ -11,17 +11,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/users",
 }));
 
-// Every screen up to Sprint 7 exists, so a screen of a later sprint is added here to test its badge.
-vi.mock("@/lib/menu", async (importOriginal) => {
-  const menu = await importOriginal<typeof import("@/lib/menu")>();
-  return {
-    ...menu,
-    menuFor: (me: Parameters<typeof menu.menuFor>[0]) => menu.menuFor(me).map((g, i) => i === 0
-      ? { ...g, items: [...g.items, { key: "schools", href: "/soon/schools", icon: "school" as const, sprint: 9 }] }
-      : g),
-  };
-});
-
 const ME = {
   id: "1", username: "director1", displayName: "Sok Dara", phone: null, email: null, preferredLanguage: "en",
   mustChangePassword: false, permissions: ["USER_MANAGE", "STUDENT_EDIT", "REPORT_VIEW_SCHOOL"],
@@ -47,15 +36,13 @@ describe("AppShell", () => {
     expect(users).toHaveAttribute("data-active", "true");
     expect(screen.getByRole("link", { name: "Students" })).toHaveAttribute("href", "/students");
     expect(screen.getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/reports");
-    expect(screen.getByRole("link", { name: "Schools" })).toHaveAttribute("href", "/soon/schools");
-    expect(screen.getByText("Sprint 9")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roles & permissions" })).not.toBeInTheDocument();
   });
 
-  it("shows sprint numbers in Khmer digits on Khmer screens", async () => {
+  it("shows the menu in Khmer on Khmer screens", async () => {
     routeFetch([BELL, ["GET", "/api/v1/me", () => json(200, ME)]]);
     renderWithProviders(<AppShell><p>body</p></AppShell>, "km");
-    expect(await screen.findByText("ដំណាក់កាល ៩")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "អ្នកប្រើប្រាស់" })).toHaveAttribute("href", "/users");
   });
 
   it("sends a first-login user to change the password before showing anything", async () => {

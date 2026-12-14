@@ -24,7 +24,7 @@ describe("Home page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Welcome, Admin" })).toBeInTheDocument();
   });
 
-  it("shows each role with its scope, and the user's menu as quick links (later sprints marked)", async () => {
+  it("shows each role with its scope, and the user's menu as quick links", async () => {
     routeFetch([["GET", "/api/v1/me", () => json(200, TEACHER)]]);
     renderWithProviders(<HomePage />);
     expect(await screen.findByText("Teacher")).toBeInTheDocument();
@@ -39,12 +39,7 @@ describe("Home page", () => {
       [expect.stringContaining("Scores"), "/scores"],
       [expect.stringContaining("My children"), "/my-children"],
     ]);
-    // "home" itself is not a quick link; every screen in the menu is there now (none "coming soon")
-    expect(screen.getByRole("link", { name: /Announcements/ })).not.toHaveTextContent("Coming soon");
-    expect(screen.getByRole("link", { name: /My children/ })).not.toHaveTextContent("Coming soon");
-    expect(screen.getByRole("link", { name: /Scores/ })).not.toHaveTextContent("Coming soon");
-    expect(screen.getByRole("link", { name: /Today/ })).not.toHaveTextContent("Coming soon");
-    expect(screen.getByRole("link", { name: /My classes/ })).not.toHaveTextContent("Coming soon");
+    // "home" itself is not a quick link
   });
 
   it("shows admin quick links only to admins", async () => {
