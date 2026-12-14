@@ -23,7 +23,7 @@ All seven sprints are closed, with 67 retrospective actions in total. Three spri
 |---|---|---|
 | S7-T01 and the full-size load runs (S7-T12) | Sprint 7 | PM decision P-1 (synthetic-user password reset) |
 | S7-T08 district form layout | Sprint 7 | Official form |
-| S7-T13 official score sheet; S5-T12; S6-T12 | Sprints 5–7 | Official MoEYS documents (P-6) |
+| S7-T13 official score sheet; S5-T12; S6-T12 | Sprints 5–7 | Official MoEYS documents (P-6): not needed now, PM decision 2026-12-14 |
 
 ## 3. Quality phase (after the build)
 

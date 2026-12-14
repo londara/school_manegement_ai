@@ -14,7 +14,7 @@
 | Promotion | Moving students to the next grade at year end, by their results |
 | Transfer | Moving a student to another school. The receiving school accepts with a code, and the history follows the student |
 | Homeroom teacher | The teacher responsible for one class |
-| MoEYS | Ministry of Education, Youth and Sport (Cambodia). Its official forms are not yet in hand (P-6). This is the team's own product, not a ministry system |
+| MoEYS | Ministry of Education, Youth and Sport (Cambodia). Its official forms are not needed for now (P-6, PM decision 2026-12-14). This is the team's own product, not a ministry system |
 | Pilot | The first 1–3 schools that use the system |
 
 ## Product and requirements terms

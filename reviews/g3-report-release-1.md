@@ -29,7 +29,7 @@
 
 | Dimension | Weight | Score | Main gap |
 |---|---|---|---|
-| Completeness | 20 % | 85 | Full-size load runs (P-1); official MoEYS forms (P-6); backups and alerts not built |
+| Completeness | 20 % | 85 | Full-size load runs (P-1); official MoEYS forms (P-6, PM decided 2026-12-14: not needed now, so no longer a gap); backups and alerts not built |
 | Traceability | 15 % | 91 | 16 in-scope requirements are met outside the code (infrastructure, legal) and have no code tag |
 | Security | 20 % | 84 | Scored with N3-01 open; it is now fixed. SEC-10 accepted to sign; N3-02 backlog |
 | Performance | 10 % | 85 | No full-size or national-scale run yet |

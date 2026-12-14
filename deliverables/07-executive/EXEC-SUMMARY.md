@@ -95,7 +95,7 @@ Attendance, scores, report books and parent messages for Cambodian public school
 | P-3 | May a school assign another school's staff member? |
 | P-4 | Login limit per network: 20 a minute is too low for shared school connections |
 | P-5 | Two features not built (school import, student lookup): build or drop |
-| P-6 | Official forms and report book from the ministry |
+| P-6 | Official forms and report book from the ministry: **decided 2026-12-14, not needed now** |
 
 ---
 

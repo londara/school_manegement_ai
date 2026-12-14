@@ -78,7 +78,7 @@ After the fixes: backend 350 tests and frontend 474 tests, 0 failures. CI for th
 | P-3 | SEC-05: may any school assign another school's staff member by civil-servant code? | Accept the risk, or limit it (for example, ask the other school first) |
 | P-4 | MN-10: login limit of 20 per minute per IP | At national scale, carrier NAT and shared school connections will hit it |
 | P-5 | API-SCH-06 (school import) and API-STU-02 (student lookup) were not built | Build them, or drop them from phase 1 (QA C-3) |
-| P-6 | Official score sheet, EXT-001, EXT-002, EXT-010, official report book; decision m-6 | Carried over since Sprint 5; needed before production |
+| P-6 | Official score sheet, EXT-001, EXT-002, EXT-010, official report book; decision m-6 | Carried over since Sprint 5. **PM decision 2026-12-14: not needed now.** Out of the pilot scope; take it up again when official forms are needed |
 
 ## 6. Skill 05 DoD
 
