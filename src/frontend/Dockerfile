@@ -3,7 +3,8 @@
 # Built in CI only (the developer PC has no Docker). The browser reaches /api through the ingress,
 # so this image needs no backend address.
 
-FROM node:26-slim AS build
+# SEC-04: base image pinned by digest (Dependabot keeps it current)
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 WORKDIR /app
 RUN npm install -g pnpm@12.16.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -12,7 +13,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
-FROM node:26-slim
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 # Security fixes Debian published after the base image was built (Trivy blocks fixable HIGH / CRITICAL, ADR-008 #3),
 # and no npm / npx / corepack in the runtime image: the standalone server does not need them.
 RUN apt-get update \

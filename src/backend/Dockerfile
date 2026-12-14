@@ -5,7 +5,8 @@
 #   worker (--target worker): the same app plus headless Chromium and the Khmer OS fonts for report book PDFs
 #          (ADR-009 #4); SPRING_PROFILES_ACTIVE=worker. The API image gets no browser.
 
-FROM eclipse-temurin:25-jdk-noble AS build
+# SEC-04: base images pinned by digest (Dependabot keeps them current)
+FROM eclipse-temurin:25-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS build
 WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
@@ -15,7 +16,7 @@ COPY src src
 RUN --mount=type=cache,target=/root/.m2 bash mvnw -B -ntp -q -DskipTests package \
  && java -Djarmode=tools -jar target/school-management-backend-*.jar extract --layers --launcher --destination /layers
 
-FROM eclipse-temurin:25-jre-noble AS base
+FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd AS base
 # Security fixes Ubuntu published after the base image was built (Trivy blocks fixable HIGH / CRITICAL, ADR-008 #3)
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
@@ -35,6 +36,8 @@ ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
 # --- worker: + chrome-headless-shell (Chrome for Testing, pinned; the version the tests ran with) + Khmer OS fonts
 FROM base AS worker
 ARG CHROME_HEADLESS_SHELL_VERSION=159.0.8154.6
+# SEC-04: SHA-256 of that version's linux64 zip; the build stops if the download differs. Update both together.
+ARG CHROME_HEADLESS_SHELL_SHA256=77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-khmeros fontconfig ca-certificates curl unzip \
@@ -42,6 +45,7 @@ RUN apt-get update \
       libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 \
  && curl -fsSL -o /tmp/chs.zip \
       "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
+ && echo "${CHROME_HEADLESS_SHELL_SHA256}  /tmp/chs.zip" | sha256sum -c - \
  && unzip -q /tmp/chs.zip -d /opt \
  && rm /tmp/chs.zip \
  && apt-get purge -y curl unzip \

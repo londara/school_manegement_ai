@@ -83,6 +83,15 @@ jobs:
           provenance: mode=max
           tags: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}:${{ steps.vars.outputs.tag }}
           cache-from: type=gha,scope=${{ matrix.name }}
+      # SEC-04: the push builds again (from cache), so the digest that was pushed is scanned too; a finding here
+      # stops the deploy below
+      - name: Scan the pushed image by digest
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.vars.outputs.registry }}/${{ matrix.name }}@${{ steps.push.outputs.digest }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
   deploy-dev:
     needs: images
