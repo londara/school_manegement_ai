@@ -23,6 +23,7 @@
 | 11 | There is an alert on `sms_telegram_link_paused_total` increasing (SEC-08: someone may be keeping parent linking switched off) | The alert rules in Prometheus | ☐ |
 | 12 | Rollback plan: the previous image digest and the Flyway forward-fix plan are written down | The release note | ☐ |
 | 13 | Each developer PC has the L1 hook installed (`hooks/pre-commit-gitleaks.sh`), and L2 (`security.yml`, `codeql.yml`) ran on the release commit | `.git/hooks/pre-commit`; the Actions runs | ☐ |
+| 14 | The backend sees the real client address behind the data-center load balancer, and a forged `X-Forwarded-For` from outside is ignored (the login limits and login history depend on it; re-review N3-03) | Log in twice from one PC, once with a forged header; `login_history.ip` shows the real address both times | ☐ |
 
 ## 2. Sign-off
 
@@ -36,8 +37,9 @@
 |---|---|---|---|---|
 | P-2 National-scale (10,000-school) load test | Needs the data-center cluster, which does not exist yet. The PM decided on 2026-12-14 that it runs before production, not before G3 | Unknown behaviour above pilot and full-size scale | Before production (national rollout) | Decided 2026-12-14 |
 | P-3 / SEC-05 Cross-school staff assignment by civil-servant code | Accepted for the pilot (PM, 2026-12-14). Only 1–3 schools; every assignment is audited | A school can attach another school's staff member to itself | Before national rollout: require the other school's approval | Decided 2026-12-14 |
+| SEC-10 Account lockout by others | Anyone who knows a username can lock that account for 15 minutes with 6 wrong passwords (deliberate: re-review N3-01 caps guessing at 5 per period). The per-address limit is 300 a minute since P-4, so one address can lock many accounts | A nuisance attacker can stop a teacher or director from logging in for 15 minutes at a time. No data is exposed. The school admin can unlock | Before national rollout: lock by account and address instead of by account only, or add a CAPTCHA after 3 failures | ☐ to sign at G3 |
 | VS-003 Single L3 approver | The pilot team is one person: the PM signs as PM, security and operations | No separation of duties at the release gate | Before national rollout: add separate security and operations sign-off | ☐ to sign at G3 |
-| N-05 Chromium without sandbox in the worker | The pilot nodes may not allow user namespaces. The worker has no signing key and limited egress (SEC-03) | A Chromium exploit through a crafted page would run as the worker user | Try `pdfNoSandbox: false` on the pilot nodes before go-live | ☐ to sign at G3 |
+| N-05 Chromium without sandbox in the worker | The pilot nodes may not allow user namespaces. The worker has no JWT signing key and limited egress (SEC-03). The report-book HTML is escaped and its CSP blocks all scripts | A Chromium exploit through a crafted page would run as the worker user. **That user still holds the DB app password, the personal-data column key, and the S3 and file-signing keys** (re-review N3-04), so an escape would expose personal data | Try `pdfNoSandbox: false` on the pilot nodes before go-live | ☐ to sign at G3 |
 
 ## 4. Still to write (audit §11)
 

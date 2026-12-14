@@ -23,7 +23,7 @@ flowchart LR
 | Step | Who | Check |
 |---|---|---|
 | 1. Pick the window | PM | Saturday 22:00 – Sunday 04:00, not in a report-book week. Tell the schools one day before |
-| 2. Prod-gate checklist | PM | All 13 items ticked, signed in its §2 table |
+| 2. Prod-gate checklist | PM | All 14 items ticked, signed in its §2 table |
 | 3. Merge to `main` | PM | CI green on all 6 jobs |
 | 4. Watch the Deploy workflow | PM | Image scan passes, helm finishes without rollback |
 | 5. Smoke test | PM | Log in as a test director, open the dashboard, open one class's attendance, and download one report book PDF |

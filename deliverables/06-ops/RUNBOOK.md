@@ -141,5 +141,5 @@ The `REPORT_BOOK_PDF` job uses Chromium in the worker. Check the worker's `/tmp`
 | 1 | Data-center cluster and `DEV_KUBECONFIG` / production kubeconfig in GitHub environments | Not ready. Deploy currently skips the helm step |
 | 2 | Backups: pgBackRest full daily plus continuous WAL to a second Cambodian site, and one restore drill | Not built |
 | 3 | Alert rules: 5xx share, p95, pod restarts, failed nightly jobs, `sms.audit.chain.broken`, disk space, backup age. Send to the Telegram ops group and email | Not built. Dashboard only |
-| 4 | All 13 items of the [prod-gate checklist](../../security/prod-gate-checklist.md) ticked and signed | Open |
+| 4 | All 14 items of the [prod-gate checklist](../../security/prod-gate-checklist.md) ticked and signed | Open |
 | 5 | Full-size load runs (PM decision P-1) | Open |
