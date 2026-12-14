@@ -570,6 +570,25 @@ class ResultApiIntegrationTest {
         mvc.perform(get("/api/v1/students/" + first + "/results").param("academicYearId", String.valueOf(year))
                 .cookie(otherParent)).andExpect(status().isNotFound());
 
+        // MN-06: after a class change the new class's result is newer but not published; the family still opens
+        // the published one (the list shows it)
+        long classC = createClass(school, "7C-moved");
+        jdbc.sql("insert into enrollments (student_id, class_id, school_id, enrolled_on, status) values (?, ?, ?, ?, "
+                + "'COMPLETED')").param(first).param(classC).param(school).param(START).update();
+        long moved = jdbc.sql("select id from enrollments where student_id = ? and class_id = ?").param(first)
+                .param(classC).query(Long.class).single();
+        jdbc.sql("""
+                        insert into student_results (academic_year_id, school_id, class_id, enrollment_id, result_type,
+                               assessment_period_id, semester_id, total_score, average, average_percent, class_rank,
+                               class_size, calculated_at)
+                        select academic_year_id, school_id, ?, ?, result_type, assessment_period_id, semester_id,
+                               total_score, average, average_percent, 1, 1, calculated_at + interval '1' minute
+                        from student_results where enrollment_id = ?""")
+                .param(classC).param(moved).param(students.get(0)).update();
+        book(parent, first).andExpect(status().isOk()).andExpect(jsonPath("$.className").value("7A"));
+        jdbc.sql("delete from student_results where enrollment_id = ?").param(moved).update();
+        jdbc.sql("delete from enrollments where id = ?").param(moved).update();
+
         // cached once published: a change in the database does not show ...
         jdbc.sql("update classes set name = '7A-renamed' where id = ?").param(classA).update();
         book(parent, first).andExpect(jsonPath("$.className").value("7A"));

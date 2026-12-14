@@ -47,22 +47,42 @@ public class JobFailure extends RuntimeException {
         this(code, Map.of(), null, null);
     }
 
-    /** @return catalog code */
+    /**
+     * 오류 목록 코드.
+     * The catalog code.
+     *
+     * @return catalog code
+     */
     public ErrorCode code() {
         return code;
     }
 
-    /** @return message arguments */
+    /**
+     * 메시지 인자.
+     * The message arguments.
+     *
+     * @return message arguments
+     */
     public Map<String, ?> args() {
         return args;
     }
 
-    /** @return summary or {@code null} */
+    /**
+     * 사용자용 요약 (없으면 {@code null}).
+     * The summary for the user.
+     *
+     * @return summary or {@code null}
+     */
     public Map<String, ?> summary() {
         return summary;
     }
 
-    /** @return file ID or {@code null} */
+    /**
+     * 내려받을 파일 ID (없으면 {@code null}).
+     * The file to download (such as the error report).
+     *
+     * @return file ID or {@code null}
+     */
     public Long fileId() {
         return fileId;
     }

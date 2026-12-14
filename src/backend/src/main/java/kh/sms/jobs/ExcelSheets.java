@@ -53,7 +53,12 @@ public final class ExcelSheets {
      */
     public record Column(String key, String labelKh, String labelEn, boolean required) {
 
-        /** @return the heading written in row 1: Khmer / English, {@code *} when required */
+        /**
+         * 1행에 쓰는 열 제목.
+         * The column heading written in row 1.
+         *
+         * @return the heading written in row 1: Khmer / English, {@code *} when required
+         */
         public String heading() {
             return labelKh + " / " + labelEn + (required ? " *" : "");
         }

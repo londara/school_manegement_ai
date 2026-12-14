@@ -1,6 +1,7 @@
 package kh.sms.db;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -376,7 +377,7 @@ class PostgresApiIntegrationTest extends PostgresApiTestBase {
         mvc.perform(json(post("/api/v1/guardians/" + mother + "/account"), directorB, "{}"))
                 .andExpect(status().isNotFound());
         mvc.perform(json(post("/api/v1/guardians/" + mother + "/account"), directorA, "{}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value("p" + mother));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value(matchesPattern("p" + mother + "-[a-z2-9]{5}")));
         assertThat(owner.sql("select user_id is not null from guardians where id = ?").param(mother)
                 .query(Boolean.class).single()).isTrue();
         mvc.perform(json(post("/api/v1/students/" + studentId + "/account"), directorA, "{}"))

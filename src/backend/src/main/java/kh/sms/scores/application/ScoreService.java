@@ -107,7 +107,12 @@ public class ScoreService {
      */
     public record Entry(long enrollmentId, BigDecimal score, Boolean absent) {
 
-        /** @return absent from the test */
+        /**
+         * 시험 결시 여부 ({@code null} 이면 아님).
+         * Whether the student was absent from the test.
+         *
+         * @return absent from the test
+         */
         public boolean isAbsent() {
             return Boolean.TRUE.equals(absent);
         }

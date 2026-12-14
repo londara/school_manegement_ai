@@ -369,7 +369,7 @@ public class TransferService {
         if (a == null || a.classId() == null) {
             throw fieldError("classId", FieldErrorCode.REQUIRED);
         }
-        record Checked(CurrentUser user, long toSchool, long yearId) {
+        record Checked(CurrentUser user, long toSchool, long yearId, LocalDate yearStart) {
         }
         Checked checked = userTx.execute(status -> {
             CurrentUser user = guard.require(MANAGE);
@@ -380,23 +380,29 @@ public class TransferService {
             guard.requireSchool(MANAGE, w.toSchoolId());
             // the class must be the receiving school's own (read in the user's scope) and of a year not yet over
             // (code review m-2: no enrollment into a past year's class)
-            record Cls(long schoolId, long yearId, LocalDate yearEnd) {
+            record Cls(long schoolId, long yearId, LocalDate yearStart, LocalDate yearEnd) {
             }
             Cls cls = jdbc.sql("""
-                            select c.school_id, c.academic_year_id, y.end_date
+                            select c.school_id, c.academic_year_id, y.start_date, y.end_date
                             from classes c join academic_years y on y.id = c.academic_year_id where c.id = ?""")
                     .param(a.classId())
-                    .query((rs, n) -> new Cls(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate())).optional()
+                    .query((rs, n) -> new Cls(rs.getLong(1), rs.getLong(2), rs.getDate(3).toLocalDate(),
+                            rs.getDate(4).toLocalDate())).optional()
                     .orElseThrow(() -> fieldError("classId", FieldErrorCode.INVALID_VALUE));
             if (cls.schoolId() != w.toSchoolId() || cls.yearEnd().isBefore(SchoolTime.today(clock))) {
                 throw fieldError("classId", FieldErrorCode.INVALID_VALUE);
             }
-            if (a.enrolledOn() != null && a.enrolledOn().isAfter(cls.yearEnd())) {
+            // MN-09 / CX-2-02: the first day lies inside the receiving class's year
+            if (a.enrolledOn() != null
+                    && (a.enrolledOn().isAfter(cls.yearEnd()) || a.enrolledOn().isBefore(cls.yearStart()))) {
                 throw new ApiException(ErrorCode.INVALID_DATE_RANGE);
             }
-            return new Checked(user, w.toSchoolId(), cls.yearId());
+            return new Checked(user, w.toSchoolId(), cls.yearId(), cls.yearStart());
         });
-        LocalDate day = a.enrolledOn() != null ? a.enrolledOn() : SchoolTime.today(clock);
+        // with no date: today, but not before the year starts (a transfer accepted in the holidays for next year)
+        LocalDate today = SchoolTime.today(clock);
+        LocalDate day = a.enrolledOn() != null ? a.enrolledOn()
+                : today.isBefore(checked.yearStart()) ? checked.yearStart() : today;
         boolean repeater = Boolean.TRUE.equals(a.repeater());
         long studentId = systemWrites.write(() -> {
             Waiting w = lockWaiting(id, version);
@@ -657,6 +663,9 @@ public class TransferService {
         audit.record(AuditEntry.of("REJECTED".equals(status) ? "REJECT" : "CANCEL", "student_transfers", w.id(),
                 "REJECTED".equals(status) ? w.toSchoolId() : w.fromSchoolId(), Map.of("status", "REQUESTED"), after));
         if (w.endedEnrollment() && w.fromEnrollmentId() != null) {
+            // the student row is locked as accept does, so a re-enrollment at the same moment waits and the check
+            // below sees it (MN-05: otherwise the partial unique index ends the request as a server error)
+            jdbc.sql("select id from students where id = ? for update").param(w.studentId()).query(Long.class).single();
             // back to ACTIVE — unless the student was enrolled again meanwhile (BR-002: one ACTIVE enrollment)
             int restored = jdbc.sql("""
                             update enrollments set status = 'ACTIVE', left_on = null, leave_reason = null,

@@ -62,12 +62,38 @@ spec:
   podSelector:
     matchLabels:
       {{- include "sms.selector" (list . "worker") | nindent 6 }}
-  policyTypes: [Ingress]
+  {{- $egress := .Values.networkPolicy.workerEgress }}
+  policyTypes: {{ if $egress.enabled }}[Ingress, Egress]{{ else }}[Ingress]{{ end }}
   ingress:
     - from:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: {{ $monNs }} }
       ports:
         - { port: {{ .Values.worker.managementPort }} }
+  {{- if $egress.enabled }}
+  # req: SEC-03 (release audit): Chromium runs in this pod, so it reaches only what the jobs need
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $egress.dnsNamespace }} }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector: {}
+      ports:
+        {{- range $egress.inNamespacePorts }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- range $egress.httpsExcept }}
+              - {{ . }}
+              {{- end }}
+      ports:
+        - { port: 443, protocol: TCP }
+  {{- end }}
 {{- end }}
 {{- end }}

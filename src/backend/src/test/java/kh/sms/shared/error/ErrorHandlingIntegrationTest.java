@@ -182,6 +182,15 @@ class ErrorHandlingIntegrationTest {
                 .andExpect(content().string(not(containsString("secret-internal-detail"))));
     }
 
+    // req: MN-05 (release review)
+    @Test
+    void aLostUniqueKeyRaceIsAConflictNotAServerError() throws Exception {
+        mvc.perform(get("/test/duplicate").header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                .andExpect(content().string(not(containsString("secret-row-value"))));
+    }
+
     /** 테스트용 컨트롤러. Test-only controller that raises each kind of error. */
     @RestController
     static class TestController {
@@ -194,6 +203,11 @@ class ErrorHandlingIntegrationTest {
         @GetMapping("/test/rate-limited")
         String rateLimited() {
             throw ApiException.rateLimited(30);
+        }
+
+        @GetMapping("/test/duplicate")
+        String duplicate() {
+            throw new org.springframework.dao.DuplicateKeyException("duplicate key value (name)=(secret-row-value)");
         }
 
         @GetMapping("/test/boom")

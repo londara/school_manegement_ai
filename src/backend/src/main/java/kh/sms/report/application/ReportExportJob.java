@@ -65,7 +65,10 @@ public class ReportExportJob implements JobHandler {
     private static final ZoneId CAMBODIA = ZoneId.of("Asia/Phnom_Penh");
     private static final DateTimeFormatter AS_OF = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
 
-    /** The two reports that can be exported. */
+    /**
+     * 내보낼 수 있는 두 보고서 (재적 / 중도탈락).
+     * The two reports that can be exported.
+     */
     public enum Report {
         /** Enrollment report (API-RPT-05). */
         ENROLLMENT,
@@ -73,7 +76,10 @@ public class ReportExportJob implements JobHandler {
         DROPOUTS
     }
 
-    /** File formats. */
+    /**
+     * 파일 형식 (엑셀 / PDF).
+     * File formats.
+     */
     public enum Format {
         /** Excel workbook. */
         XLSX,

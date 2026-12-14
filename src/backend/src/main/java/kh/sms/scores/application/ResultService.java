@@ -61,7 +61,10 @@ public class ResultService implements JobHandler {
     /** Longest a school's calculation may hold its key if the worker dies. */
     static final Duration LOCK_TTL = Duration.ofMinutes(30);
 
-    /** Result type. */
+    /**
+     * 결과 종류 (시험 1개 / 학기 / 학년).
+     * Result type.
+     */
     public enum ResultType {
         /** One test. */
         PERIOD,

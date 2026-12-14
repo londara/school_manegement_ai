@@ -3,6 +3,7 @@ package kh.sms.people;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -273,8 +274,9 @@ class StudentApiIntegrationTest {
                 .query(String.class).single();
         send(post("/api/v1/students/" + pupil + "/account"), directorA, "")
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.username").value(code.toLowerCase(java.util.Locale.ROOT)
-                        .replaceAll("[^a-z0-9._-]", "")));
+                // SEC-10: the student code and 5 random characters, so usernames cannot be guessed in a row
+                .andExpect(jsonPath("$.username").value(matchesPattern(java.util.regex.Pattern.quote(
+                        code.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "")) + "-[a-z2-9]{5}")));
         send(post("/api/v1/students/" + pupil + "/account"), directorA, "{}")
                 .andExpect(jsonPath("$.code").value("ACCOUNT_EXISTS"));
         // a username already in use

@@ -48,7 +48,10 @@ public class PromotionService implements JobHandler {
     /** Job type. */
     public static final String TYPE = "PROMOTION";
 
-    /** Year result of an enrollment. */
+    /**
+     * 재적의 학년 결과 (진급 / 유급 / 졸업).
+     * Year result of an enrollment.
+     */
     public enum YearResult {
         /** To the next grade. */
         PROMOTED,

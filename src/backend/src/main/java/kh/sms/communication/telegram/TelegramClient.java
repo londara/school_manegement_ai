@@ -40,7 +40,10 @@ public interface TelegramClient {
     sealed interface SendResult {
     }
 
-    /** Delivered to Telegram. */
+    /**
+     * 텔레그램에 전달됨.
+     * Delivered to Telegram.
+     */
     record Sent() implements SendResult {
     }
 

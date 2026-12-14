@@ -166,6 +166,26 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 동시 요청 경합으로 생긴 고유 키 위반 → {@code VERSION_CONFLICT} (MN-05).
+     * Handles a unique-key violation as {@code VERSION_CONFLICT}: two requests changed the same thing at once and
+     * this one lost (for example a re-enrollment while a transfer is cancelled, or two first publishes of a class).
+     * The user reloads and tries again; a lost race is never shown as a server error. The database message is not
+     * logged, because it can contain the row's values (SEC-07).
+     *
+     * @param ex      the exception
+     * @param request current request
+     * @param locale  reader's language
+     * @return the error response
+     */
+    // req: MN-05 (release review), A.2 VERSION_CONFLICT, ERR-07
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public ResponseEntity<ProblemDetail> handleDuplicateKey(org.springframework.dao.DuplicateKeyException ex,
+            HttpServletRequest request, Locale locale) {
+        LOG.warn("Unique key race lost, requestId={}, path={}", RequestIds.current(), request.getRequestURI());
+        return respond(ErrorCode.VERSION_CONFLICT, List.of(), request, locale);
+    }
+
+    /**
      * 예상하지 못한 오류 처리 → {@code INTERNAL_ERROR}. 스택 트레이스는 로그에만 남긴다.
      * Handles unexpected errors as {@code INTERNAL_ERROR}; the stack trace is logged, never returned.
      *

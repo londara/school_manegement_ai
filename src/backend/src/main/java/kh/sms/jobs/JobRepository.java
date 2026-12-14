@@ -137,14 +137,6 @@ public class JobRepository {
     }
 
     /**
-     * 대기 중인 작업을 최대 {@code limit}개 가져간다.
-     * Claims up to {@code limit} waiting jobs for this worker.
-     *
-     * @param workerId this worker's name
-     * @param limit    most jobs to claim
-     * @return the claimed jobs (may be empty)
-     */
-    /**
      * 시도별 잠금 표시.
      * The lock of one attempt, as {@link #claim} writes it to {@code locked_by}; pass it to the outcome updates.
      *
@@ -157,6 +149,14 @@ public class JobRepository {
         return workerId + "#" + attempt;
     }
 
+    /**
+     * 대기 중인 작업을 최대 {@code limit}개 가져간다.
+     * Claims up to {@code limit} waiting jobs for this worker.
+     *
+     * @param workerId this worker's name
+     * @param limit    most jobs to claim
+     * @return the claimed jobs (may be empty)
+     */
     // req: ADR-007 (SKIP LOCKED), NFR-SCALE
     public List<ClaimedJob> claim(String workerId, int limit) {
         // locked_by is varchar(100): pid@host (host ≤ 63) + "-" + 8 + "#attempt" stays well inside

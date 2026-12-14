@@ -29,27 +29,52 @@ public final class JobContext {
         this.json = json;
     }
 
-    /** @return job ID */
+    /**
+     * 작업 ID.
+     * The job ID.
+     *
+     * @return job ID
+     */
     public long id() {
         return id;
     }
 
-    /** @return job type */
+    /**
+     * 작업 종류.
+     * The job type.
+     *
+     * @return job type
+     */
     public String type() {
         return type;
     }
 
-    /** @return the school the job works on, or {@code null} for nationwide jobs */
+    /**
+     * 작업 대상 학교 (전국 작업은 {@code null}).
+     * The school the job works on.
+     *
+     * @return the school the job works on, or {@code null} for nationwide jobs
+     */
     public Long schoolId() {
         return schoolId;
     }
 
-    /** @return the user who asked for the job, or {@code null} for system jobs */
+    /**
+     * 작업을 요청한 사용자 (시스템 작업은 {@code null}).
+     * The user who asked for the job.
+     *
+     * @return the user who asked for the job, or {@code null} for system jobs
+     */
     public Long requestedBy() {
         return requestedBy;
     }
 
-    /** @return this attempt's number (1 = first) */
+    /**
+     * 이번 시도 번호 (1 = 첫 시도).
+     * This attempt's number.
+     *
+     * @return this attempt's number (1 = first)
+     */
     public int attempt() {
         return attempt;
     }

@@ -72,19 +72,28 @@ public final class ImportRows {
         return Locale.forLanguageTag(language);
     }
 
-    /** Adds a field problem of a row ({@code fielderror.<code>} with the field's label). */
+    /**
+     * 행의 필드 오류를 추가한다 (필드 이름을 넣은 {@code fielderror.<code>} 메시지).
+     * Adds a field problem of a row ({@code fielderror.<code>} with the field's label).
+     */
     public void field(DataRow row, String key, FieldErrorCode code, Map<String, Object> extra) {
         Map<String, Object> args = new LinkedHashMap<>(extra);
         args.put("field", label(key));
         add(row, messages.resolve("fielderror." + code.name(), args, locale));
     }
 
-    /** Adds a field problem of a row. */
+    /**
+     * 행의 필드 오류를 추가한다.
+     * Adds a field problem of a row.
+     */
     public void field(DataRow row, String key, FieldErrorCode code) {
         field(row, key, code, Map.of());
     }
 
-    /** Adds a catalog error of a row. */
+    /**
+     * 행의 오류 목록 오류를 추가한다.
+     * Adds a catalog error of a row.
+     */
     public void error(DataRow row, ErrorCode code, Map<String, ?> args) {
         add(row, messages.resolve(code.messageKey(), args, locale));
     }
@@ -97,12 +106,20 @@ public final class ImportRows {
         return messages.resolveOrDefault("field." + key, key, locale);
     }
 
-    /** @return whether any row has a problem */
+    /**
+     * 오류가 있는 행이 있는지.
+     * Whether any row has a problem.
+     *
+     * @return whether any row has a problem
+     */
     public boolean hasErrors() {
         return !errors.isEmpty();
     }
 
-    /** Required text no longer than {@code max}; returns the value or {@code null}. */
+    /**
+     * {@code max} 자 이하의 텍스트; 값 또는 {@code null} (빠졌거나 너무 길면 오류 추가).
+     * Required text no longer than {@code max}; returns the value or {@code null}.
+     */
     public String text(DataRow row, String key, boolean required, int max) {
         String value = row.get(key);
         if (value == null) {
@@ -118,7 +135,10 @@ public final class ImportRows {
         return value;
     }
 
-    /** M / F; also accepts Khmer and English words. */
+    /**
+     * 성별 M / F; 크메르어와 영어 단어도 받는다.
+     * M / F; also accepts Khmer and English words.
+     */
     public String gender(DataRow row, String key, boolean required) {
         String value = row.get(key);
         if (value == null) {
@@ -138,7 +158,10 @@ public final class ImportRows {
         };
     }
 
-    /** A date in the past (or today). */
+    /**
+     * 과거 (또는 오늘) 날짜; 미래 날짜는 오류.
+     * A date in the past (or today).
+     */
     public LocalDate pastDate(DataRow row, String key, boolean required, LocalDate today) {
         String value = row.get(key);
         if (value == null) {
@@ -159,7 +182,10 @@ public final class ImportRows {
         return date;
     }
 
-    /** An optional phone number (Khmer digits accepted). */
+    /**
+     * 선택 전화번호 (크메르 숫자도 받음); 서양 숫자로 바꿔 돌려준다.
+     * An optional phone number (Khmer digits accepted).
+     */
     public String phone(DataRow row, String key) {
         String value = row.get(key);
         if (value == null) {

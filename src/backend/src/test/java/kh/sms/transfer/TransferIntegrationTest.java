@@ -321,6 +321,28 @@ class TransferIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
     }
 
+    // req: MN-09, CX-2-02 (release review)
+    @Test
+    void aClassOfNextYearStartsTheStudentOnTheFirstDayOfThatYear() throws Exception {
+        LocalDate today = LocalDate.now();
+        String next = TestAccounts.unique("N").substring(0, 10);
+        jdbc.sql("insert into academic_years (name, start_date, end_date) values (?, ?, ?)")
+                .params(next, today.plusDays(30), today.plusDays(330)).update();
+        long nextYear = jdbc.sql("select id from academic_years where name = ?").param(next).query(Long.class).single();
+        long nextClass = createClass(schoolB, nextYear, 7, "7Next");
+        String id = requested("MID_YEAR", schoolB);
+
+        // a first day before that year starts is refused
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + nextClass
+                + ",\"enrolledOn\":\"" + today + "\"}")
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+        // with no date the student starts on the year's first day, not today
+        send(post("/api/v1/transfers/" + id + "/accept"), directorB, "{\"version\":0,\"classId\":" + nextClass + "}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        assertThat(jdbc.sql("select enrolled_on from enrollments where student_id = ? and class_id = ?")
+                .params(student, nextClass).query(LocalDate.class).single()).isEqualTo(today.plusDays(30));
+    }
+
     // req: S7-T14 security review SEC-01 (rest)
     @Test
     void afterARejectTheReceivingSchoolNoLongerSeesTheDateOfBirth() throws Exception {

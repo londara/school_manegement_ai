@@ -60,6 +60,12 @@ jobs:
             if ! git diff --quiet "$first" -- "$f"; then echo "::error file=$f::changed after its first commit"; bad=1; fi
           done
           exit $bad
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Korean + English Javadoc on public declarations (MN-07)
+        working-directory: .
+        run: node tools/check-javadoc-korean.mjs
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

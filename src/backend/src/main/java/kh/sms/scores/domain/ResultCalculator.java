@@ -33,7 +33,10 @@ public final class ResultCalculator {
     /** Intermediate divisions keep this many decimals before the final rounding. */
     private static final int WORK_SCALE = 10;
 
-    /** How equal averages are ranked. */
+    /**
+     * 동점 석차 방식 (SKIP 1, 2, 2, 4 / DENSE 1, 2, 2, 3).
+     * How equal averages are ranked.
+     */
     public enum TieRule {
         /** 1, 2, 2, 4 (BR-036). */
         SKIP,
@@ -54,7 +57,12 @@ public final class ResultCalculator {
     public record Settings(int decimals, boolean absentAsZero, TieRule ties, BigDecimal[] semesterWeights,
             BigDecimal[] yearWeights) {
 
-        /** PM decisions 2026-12-08: 2 decimals, absent = 0, ties skip, equal weights. */
+        /**
+         * 기본 설정: 소수 2자리, 결시 = 0, 동점 SKIP, 같은 가중치.
+         * PM decisions 2026-12-08: 2 decimals, absent = 0, ties skip, equal weights.
+         *
+         * @return the default settings
+         */
         public static Settings defaults() {
             return new Settings(2, true, TieRule.SKIP, new BigDecimal[] {BigDecimal.ONE, BigDecimal.ONE},
                     new BigDecimal[] {BigDecimal.ONE, BigDecimal.ONE});
@@ -157,13 +165,19 @@ public final class ResultCalculator {
     public record Band(long id, BigDecimal minPercent, BigDecimal maxPercent) {
     }
 
-    /** Scores missing for some students: the calculation refuses to guess. */
+    /**
+     * 일부 학생의 점수가 빠짐: 계산하지 않는다.
+     * Scores missing for some students: the calculation refuses to guess.
+     */
     public static final class IncompleteScoresException extends RuntimeException {
 
         private static final long serialVersionUID = 1L;
         private final transient List<Long> subjectIds;
 
         /**
+         * 점수가 빠진 과목으로 예외를 만든다.
+         * Creates the exception for the subjects with a missing score.
+         *
          * @param subjectIds subjects with a missing score
          */
         public IncompleteScoresException(List<Long> subjectIds) {
@@ -171,7 +185,12 @@ public final class ResultCalculator {
             this.subjectIds = List.copyOf(subjectIds);
         }
 
-        /** @return subjects with a missing score */
+        /**
+         * 점수가 빠진 과목 ID.
+         * The subjects with a missing score.
+         *
+         * @return subjects with a missing score
+         */
         public List<Long> subjectIds() {
             return subjectIds;
         }
@@ -180,6 +199,9 @@ public final class ResultCalculator {
     private final Settings settings;
 
     /**
+     * 계산 설정으로 계산기를 만든다.
+     * Creates the calculator with its settings.
+     *
      * @param settings calculation settings
      */
     public ResultCalculator(Settings settings) {

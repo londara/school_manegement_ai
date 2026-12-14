@@ -22,7 +22,10 @@ public record VirusScanProperties(
         @DefaultValue("3310") int port,
         @DefaultValue("15s") Duration timeout) {
 
-    /** Scanner kind. */
+    /**
+     * 검사기 종류 (검사 안 함 / ClamAV).
+     * Scanner kind.
+     */
     public enum Mode {
         /** No scanning. */
         NONE,

@@ -32,7 +32,10 @@ public record FileProperties(
         String signingKey,
         @DefaultValue("false") boolean generateIfMissing) {
 
-    /** Where files are kept. */
+    /**
+     * 파일 저장 위치 (로컬 디스크 / S3).
+     * Where files are kept.
+     */
     public enum Store {
         LOCAL,
         S3

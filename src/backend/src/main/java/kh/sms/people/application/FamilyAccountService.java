@@ -1,5 +1,6 @@
 package kh.sms.people.application;
 
+import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +40,10 @@ public class FamilyAccountService {
      */
     public record NewLogin(String userId, String username, String temporaryPassword) {
     }
+
+    private static final String SUFFIX_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+    private static final int SUFFIX_LENGTH = 5;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final JdbcClient jdbc;
     private final AccessGuard guard;
@@ -86,7 +91,7 @@ public class FamilyAccountService {
      * Creates a parent login for a guardian.
      *
      * @param guardianId guardian
-     * @param username   username, or {@code null} for {@code p<guardianId>}
+     * @param username   username, or {@code null} for {@code p<guardianId>-<5 random characters>}
      * @return the login with its temporary password
      */
     // req: API-STU-10, FR-PAR-002
@@ -101,7 +106,9 @@ public class FamilyAccountService {
             throw new ApiException(ErrorCode.ACCOUNT_EXISTS);
         }
         requireAllChildrensSchools(guardianId);
-        String name = username == null || username.isBlank() ? "p" + guardianId : username.strip();
+        // SEC-10: a random suffix, so nobody can walk p1, p2, p3… and lock the accounts
+        String name = username == null || username.isBlank()
+                ? "p" + guardianId + "-" + usernameSuffix() : username.strip();
         Created user = newUser(name, (String) g[0], (String) g[1], "PARENT");
         // only if still without a login: two staff at once cannot leave a second working account (review M3)
         if (jdbc.sql("""
@@ -118,7 +125,7 @@ public class FamilyAccountService {
      * Creates a student login; only for a student currently in grade 10, 11 or 12 (AMB-004).
      *
      * @param studentId student
-     * @param username  username, or {@code null} for the student code in lower case
+     * @param username  username, or {@code null} for the student code in lower case and 5 random characters
      * @return the login with its temporary password
      */
     // req: FR-PAR-003, AMB-004
@@ -141,7 +148,8 @@ public class FamilyAccountService {
             throw new ApiException(ErrorCode.STUDENT_LOGIN_NOT_ALLOWED);
         }
         String name = username == null || username.isBlank()
-                ? ((String) s[1]).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "") : username.strip();
+                ? ((String) s[1]).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "") + "-" + usernameSuffix()
+                : username.strip();
         Created user = newUser(name, (String) s[0], null, "STUDENT");
         if (jdbc.sql("""
                         update students set user_id = ?, version = version + 1, updated_at = current_timestamp
@@ -241,6 +249,22 @@ public class FamilyAccountService {
     }
 
     private record Created(long userId, String temporaryPassword) {
+    }
+
+    /**
+     * 기본 사용자 이름의 무작위 꼬리 (SEC-10).
+     * Five random characters for a default username (about 28 million choices, no look-alike characters), so
+     * default parent and student usernames cannot be guessed in a row and locked out. Package-private for the test.
+     *
+     * @return the suffix
+     */
+    // req: SEC-10 (release audit), FR-PAR-002, FR-PAR-003
+    static String usernameSuffix() {
+        StringBuilder sb = new StringBuilder(SUFFIX_LENGTH);
+        for (int i = 0; i < SUFFIX_LENGTH; i++) {
+            sb.append(SUFFIX_ALPHABET.charAt(RANDOM.nextInt(SUFFIX_ALPHABET.length())));
+        }
+        return sb.toString();
     }
 
     private Created newUser(String username, String displayName, String phone, String role) {

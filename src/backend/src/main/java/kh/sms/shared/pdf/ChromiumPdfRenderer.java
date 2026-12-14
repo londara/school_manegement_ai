@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -23,13 +24,18 @@ import org.springframework.stereotype.Component;
  * set, so one start). Each render gets its own temporary folder (page, profile, output) that is deleted
  * afterwards; the process runs with a time limit and is killed after it (the job then retries, ADR-007); at most
  * {@code maxConcurrent} renders run at once. The page can reach nothing outside: no proxy, no extensions, no
- * background networking, and the HTML itself has a Content-Security-Policy that blocks every load.
+ * background networking, and the HTML itself has a Content-Security-Policy that blocks every load. The process
+ * gets a clean environment, so no secret of the worker reaches it.
  */
 // req: ADR-009 #2 #3 #5, FR-RES-004, S5-T06
 @Component
 public class ChromiumPdfRenderer implements PdfRenderer {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChromiumPdfRenderer.class);
+
+    /** Environment names Chromium may keep: none of them holds a secret. */
+    private static final List<String> SAFE_ENV =
+            List.of("PATH", "LANG", "LC_ALL", "TZ", "FONTCONFIG_PATH", "FONTCONFIG_FILE", "SystemRoot");
 
     private final PdfProperties properties;
     private final Semaphore slots;
@@ -68,10 +74,11 @@ public class ChromiumPdfRenderer implements PdfRenderer {
             Path page = dir.resolve("page.html");
             Path out = dir.resolve("out.pdf");
             Files.writeString(page, html, StandardCharsets.UTF_8);
-            Process process = new ProcessBuilder(command(binary, dir, page, out))
+            ProcessBuilder builder = new ProcessBuilder(command(binary, dir, page, out))
                     .redirectErrorStream(true)
-                    .redirectOutput(dir.resolve("chromium.log").toFile())
-                    .start();
+                    .redirectOutput(dir.resolve("chromium.log").toFile());
+            cleanEnvironment(builder.environment(), System.getenv(), dir);
+            Process process = builder.start();
             if (!process.waitFor(waitMillis, TimeUnit.MILLISECONDS)) {
                 process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
@@ -91,6 +98,30 @@ public class ChromiumPdfRenderer implements PdfRenderer {
             slots.release();
             delete(dir);
         }
+    }
+
+    /**
+     * Chromium 환경 변수 정리: 비밀 값이 들어 있는 작업자 환경을 넘기지 않는다 (SEC-03).
+     * Gives Chromium a clean environment: the worker's environment holds the database password, the JWT private
+     * key, the column keys and the S3 keys, and a renderer bug could read them from {@code /proc/self/environ}.
+     * Only a few harmless names are copied; HOME and the temporary folder point into the render's own folder.
+     * Package-private for the test.
+     *
+     * @param env    the child's environment, changed in place
+     * @param parent the worker's environment
+     * @param dir    the render's temporary folder
+     */
+    // req: SEC-03 (release audit), ADR-009 #3
+    static void cleanEnvironment(Map<String, String> env, Map<String, String> parent, Path dir) {
+        env.clear();
+        for (String name : SAFE_ENV) {
+            String value = parent.get(name);
+            if (value != null) {
+                env.put(name, value);
+            }
+        }
+        env.put("HOME", dir.toString());
+        env.put("TMPDIR", dir.toString());
     }
 
     /** The command line; package-private for the test. */

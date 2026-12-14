@@ -61,6 +61,13 @@ networkPolicy:
   enabled: true
   ingressControllerNamespace: ingress-nginx
   monitoringNamespace: monitoring
+  # Worker egress (SEC-03): the worker runs Chromium, so it may only reach DNS, the data stores in its own
+  # namespace and HTTPS on the internet (Telegram), never private addresses or the cloud metadata service.
+  workerEgress:
+    enabled: true
+    dnsNamespace: kube-system
+    inNamespacePorts: [6432, 5432, 6379, 8333, 3310]   # PgBouncer, PostgreSQL, Redis, SeaweedFS S3, ClamAV
+    httpsExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
 
 podSecurity:
   runAsNonRoot: true

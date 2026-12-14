@@ -404,7 +404,7 @@ public class ReportBookService {
             boolean familyOnly) {
         CurrentUser user = CurrentUsers.require();
         // the latest of the student's results of that kind (a class change during the year leaves two)
-        Found found = jdbc.sql("""
+        List<Found> results = jdbc.sql("""
                         select id, enrollment_id, class_id, school_id, academic_year_id, published_at from student_results
                         where academic_year_id = ? and enrollment_id in (select id from enrollments where student_id = ?)
                           and result_type = ? and assessment_period_id is not distinct from ?
@@ -413,15 +413,17 @@ public class ReportBookService {
                 .param(yearId).param(studentId).param(type.name()).param(period).param(semester)
                 .query((rs, n) -> new Found(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5),
                         rs.getTimestamp(6)))
-                .list().stream().findFirst().orElse(null);
+                .list();
+        Found found = results.isEmpty() ? null : results.get(0);
         boolean staff = !familyOnly && found != null && staffSees(user, found.schoolId());
         if (!staff) {
             if (!familySees(user, studentId)) {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
-            if (found == null || found.publishedAt() == null) {
-                throw new ApiException(ErrorCode.RESULT_NOT_PUBLISHED);
-            }
+            // MN-06: a family sees the latest *published* result; after a class change the new class's result
+            // may not be published yet while the old class's is (the list shows that one, so opening it must work)
+            found = results.stream().filter(r -> r.publishedAt() != null).findFirst()
+                    .orElseThrow(() -> new ApiException(ErrorCode.RESULT_NOT_PUBLISHED));
         }
         return new Allowed(found, staff);
     }

@@ -1,6 +1,7 @@
 package kh.sms.shared.pdf;
 
 /**
+ * HTML 페이지를 A4 PDF 로 만드는 렌더러.
  * HTML → PDF.
  * Turns a complete HTML page (server-made, every value escaped, no scripts, no outside links) into an A4 PDF.
  */
