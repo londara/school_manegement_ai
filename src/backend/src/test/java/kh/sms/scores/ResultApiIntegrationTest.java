@@ -713,8 +713,8 @@ class ResultApiIntegrationTest {
         me(parent, "/children/" + first + "/attendance?month=December").andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.errors[0].field").value("month"));
 
+        // the summary read above is cached for a minute; publishing drops it, so the parent sees the result at once
         publish(director).andExpect(status().isOk());
-        store.clear();   // the summary is cached for a minute
         me(parent, "/children/" + first + "/summary")
                 .andExpect(jsonPath("$.latestResult.resultType").value("PERIOD"))
                 .andExpect(jsonPath("$.latestResult.nameEn").value("December test"))

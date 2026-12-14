@@ -712,10 +712,15 @@ public class ResultService implements JobHandler {
     }
 
     /**
-     * Drops the family summaries (60 s cache, FamilyService) of the class's students after the withdrawal commits:
-     * a withdrawn result must disappear from the parents' home screens at once (S5-T13 security review F2).
+     * 반의 가족 요약 캐시 삭제 (커밋 후).
+     * Drops the family summaries (60 s cache, FamilyService) of the class's students after the transaction commits:
+     * a withdrawn result must disappear from the parents' home screens at once (S5-T13 security review F2), and a
+     * published one must appear at once (families are told "results ready" right away).
+     *
+     * @param classId class
      */
-    private void forgetFamilySummaries(long classId) {
+    // req: S5-T13 F2, FR-RES-003
+    void forgetFamilySummaries(long classId) {
         List<Long> studentIds = jdbc.sql("select distinct student_id from enrollments where class_id = ?")
                 .param(classId).query(Long.class).list();
         Runnable forget = () -> studentIds.forEach(id -> ReportBookService.familySummaryKeys(id).forEach(store::delete));

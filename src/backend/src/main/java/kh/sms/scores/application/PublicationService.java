@@ -179,6 +179,8 @@ public class PublicationService {
                 before, after));
         // FR-PAR-005: families hear about it from a job (in-app + Telegram); a republish says "corrected"
         ready.schedule(cls.schoolId(), id, done.publishCount());
+        // the parents' home screens show it at once, not after their 60 s summary cache runs out
+        results.forgetFamilySummaries(cls.id());
         return done;
     }
 
